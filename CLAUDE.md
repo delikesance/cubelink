@@ -41,7 +41,7 @@ Lanceur Minecraft pour jouer entre amis (Tauri 2 + Rust + React/TypeScript). Ce 
 ## Vérification
 - Le plus ciblé d'abord : `cargo test -p <crate> --lib <module>`, `npx vitest run <fichier>`, dans le même script que l'édition.
 - Petit changement : `bash scripts/verify.sh --quick`. Avant la PR : `bash scripts/verify.sh --full` (fmt, clippy `-D warnings`, `cargo test --workspace`, tsc, vitest, `cargo deny check`). Le tampon `.git/cubelink-verify.stamp` dit si l'arbre est déjà vert : ne pas relancer. Rapport final : skill `cubelink-verify`.
-- La CI lance aussi `xvfb-run -a cargo test --workspace` sous Linux et les E2E simulés sous Windows.
+- La CI (`.github/workflows/ci.yml`) ne lance que ce qu'une PR touche (`scripts/ci-plan.mjs`) ; ses tests Rust passent par cargo-nextest (`.config/nextest.toml`, Linux sous Xvfb) et les E2E simulés tournent sous Windows. Un test sensible à la charge doit tenir quand d'autres binaires de test tournent en même temps.
 - `npm run e2e` reconstruit front et binaire (incrémental) ; `CUBELINK_E2E_SKIP_BUILD=1` réutilise le binaire (`[e2e] binaire : …` affiche chemin et date).
 - Un test qui échoue se corrige et se relance, sans demander.
 - Les tests réseau et jeu réels sont voulus ici (prime sur `rules/testing.md`).

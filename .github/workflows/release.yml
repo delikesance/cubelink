@@ -95,6 +95,10 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Windows Defender analyse chaque fichier écrit par rustc : coupé sur ce runner jetable, la compilation va plus vite.
+      - name: Antivirus en pause (runner jetable)
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22, cache: npm }
       - name: Rust (rust-toolchain.toml)
@@ -103,6 +107,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ runner.os }}
+          # Le profil de release vit dans Cargo.toml : il change, le cache aussi (sinon un cache périmé passe pour valide).
+          key: ${{ hashFiles('Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci --ignore-scripts
       - name: Version
@@ -157,6 +163,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ runner.os }}
+          # Le profil de release vit dans Cargo.toml : il change, le cache aussi (sinon un cache périmé passe pour valide).
+          key: ${{ hashFiles('Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Dépendances système
         run: bash scripts/ci-apt.sh

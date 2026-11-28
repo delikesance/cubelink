@@ -1755,9 +1755,10 @@ async fn un_membre_qui_ne_fait_que_rejoindre_libere_les_vieilles_versions() {
     let detail = || b.node.st.hearth.detail(&g).unwrap();
     let d = detail();
     assert!(d.versions.iter().all(|v| v.available), "Bob a les trois mondes");
-    // La place mesurée, ce sont les blobs (3 x 60 Ko), pas les quelques Ko d'en-têtes du dossier du groupe.
-    assert!(d.settings.disk_bytes >= 180_000, "les blobs comptent : {}", d.settings.disk_bytes);
-    let full = d.settings.disk_bytes;
+    // La place mesurée, ce sont les blobs (3 x 60 Ko), pas les quelques Ko d'en-têtes du dossier du groupe. L'écriture des
+    // blobs peut finir juste après « monde complet » (machine chargée) : on attend qu'elle soit comptée.
+    wait_for("blobs comptés", 30, || detail().settings.disk_bytes >= 180_000).await;
+    let full = detail().settings.disk_bytes;
 
     // Récent : rien n'est libéré, même 13 jours plus tard.
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
@@ -2021,7 +2022,8 @@ async fn exporter_en_monde_solo_et_jouer_depuis_une_version() {
     assert!(a.node.st.hearth_play_from_version(&id, &vs[1].id().to_hex()).await.unwrap_err().contains("tourne déjà"));
     a.close_game();
     wait_for("serveur arrêté", 30, || a.state_of(&g) != HearthStateKind::Hosting).await;
-    assert!(a.rt().is_fork(&g), "la partie depuis la n° 2 est une branche à côté de la n° 3");
+    // La partie se publie en tâche de fond après l'arrêt : la fourche apparaît alors (n° 2 suivie de la partie, à côté de la n° 3).
+    wait_for("la partie depuis la n° 2 forme une branche à côté de la n° 3", 30, || a.rt().is_fork(&g)).await;
     let heads: Vec<u64> = { let mut h: Vec<u64> = a.rt().heads_of(&g).unwrap().iter().map(|v| v.header.number).collect(); h.sort(); h };
     assert_eq!(heads, vec![3, 3]);
     let err = a.node.st.hearth_play_from_version(&id, &vs[1].id().to_hex()).await.unwrap_err();

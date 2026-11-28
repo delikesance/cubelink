@@ -1,21 +1,7 @@
-# Profil des pré-versions canary (canary.yml : `tauri build -- --config <ce fichier>`) : AUCUNE optimisation, pour compiler
-# vite. Seules les dépendances inutilisables sans optimisation le restent, comme en `[profile.dev]` (Cargo.toml) :
-# Argon2id (sauvegarde d'identité), rendu du rideau de chargement, la Scène. Les vraies releases (main) gardent
-# `[profile.release]` : opt-level 3 et LTO léger.
+# Profil des pré-versions canary (canary.yml : `tauri build -- --config <ce fichier>`). Le code garde l'optimisation de
+# vitesse des releases (opt-level de [profile.release], Cargo.toml) ; seul le travail sur le binaire final saute : pas de
+# LTO, pas de strip, 256 unités de compilation en parallèle. Binaire plus gros, sans importance pour une pré-version.
 [profile.release]
-opt-level = 0
 lto = false
+strip = false
 codegen-units = 256
-
-[profile.release.package.argon2]
-opt-level = 3
-[profile.release.package.blake2]
-opt-level = 3
-[profile.release.package.tiny-skia]
-opt-level = 3
-[profile.release.package.ab_glyph_rasterizer]
-opt-level = 3
-[profile.release.package.ab_glyph]
-opt-level = 3
-[profile.release.package.cubelink-host]
-opt-level = 3

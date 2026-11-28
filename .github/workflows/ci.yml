@@ -1,17 +1,30 @@
-# Vérifications à chaque pull request et à chaque push vers `canary` et `main`.
-# Les jobs tournent EN PARALLÈLE (le front est rapide, le Rust est la partie longue).
-# Sur un push vers `canary`, la pré-version canary (canary.yml) n'est publiée que si les vérifications passent ;
-# sur un push vers `main`, c'est la release (release.yml) : rien n'est publié tant qu'une vérification est rouge.
-# Actions épinglées par SHA (le commentaire donne la version) : dependabot.yml les tient à jour.
+# Vérifications à chaque pull request, à chaque push vers `canary` et `main`, et chaque nuit.
+# Principe : ne vérifier que ce qu'un changement touche, et jamais deux fois le même arbre de fichiers.
+# - `plan` lit les fichiers modifiés (scripts/ci-plan.mjs, testé) et dit quels jobs tournent : une PR du front ne compile
+#   pas le Rust, une doc seule ne lance rien. Un fichier inconnu (workflow, script) réveille tout, par prudence.
+# - Un run vert dépose l'artefact `ci-verified-<arbre>` (job `verified`). Un push dont l'arbre a déjà été vérifié (la PR
+#   fusionnée sans que la base ait bougé, ou `canary` fusionnée dans `main`) saute les vérifications : la pré-version ou
+#   la release part aussitôt.
+# - Un job Rust par système (clippy puis tests). Les tests passent par cargo-nextest (.config/nextest.toml) : tous les
+#   binaires de test en parallèle, au lieu de l'un après l'autre.
+# - Caches : un par système pour les vérifications, partagé avec les E2E (qui ne l'écrivent pas). Il n'est écrit que par
+#   `canary` et par le passage de nuit (sur `main`, la branche par défaut : lisible par toutes les PR).
+# Sur un push vers `canary`, la pré-version (canary.yml) n'est publiée que si les vérifications passent ; sur un push vers
+# `main`, c'est la release (release.yml). Actions épinglées par SHA (le commentaire donne la version) : dependabot.yml les tient
+# à jour.
 name: ci
 
 on:
   push:
     branches: [canary, main]
-    # Une doc seule ne relance pas tout (ni ne publie de pré-version identique). Les PR, elles, sont toujours vérifiées.
+    # Une doc seule ne relance pas tout (ni ne publie de pré-version identique).
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
   pull_request:
     branches: [canary, main]
+  # Chaque nuit : tout est vérifié sur `main` (dérive des dépendances, alertes RustSec) et les caches sont rafraîchis.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,11 +37,73 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: 0          # inutile en CI et alourdit le cache
-  CARGO_PROFILE_DEV_DEBUG: 0    # pas d'infos de debogage : compilation et cache nettement plus legers
+  CARGO_PROFILE_DEV_DEBUG: 0    # pas d'infos de débogage : compilation et cache nettement plus légers
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.p.outputs.skip }}
+      tree: ${{ steps.p.outputs.tree }}
+      rust: ${{ steps.p.outputs.rust }}
+      front: ${{ steps.p.outputs.front }}
+      e2e: ${{ steps.p.outputs.e2e }}
+      agent: ${{ steps.p.outputs.agent }}
+      deps: ${{ steps.p.outputs.deps }}
+      advisories: ${{ steps.p.outputs.advisories }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tests du plan
+        run: node --test scripts/ci-plan.test.mjs
+      - name: Jobs à lancer
+        id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          none='rust=false\nfront=false\ne2e=false\nagent=false\ndeps=false\n'
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            printf 'skip=false\nrust=true\nfront=true\ne2e=true\nagent=true\ndeps=true\nadvisories=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = push ]; then
+            # Artefacts de ce dépôt seulement : une PR venue d'un fork ne peut pas se déclarer vérifiée.
+            seen=$(gh api "repos/$REPO/actions/artifacts?name=ci-verified-$tree&per_page=50" \
+              --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $REPO_ID)] | length")
+            if [ "$seen" -gt 0 ]; then
+              echo "Arbre $tree déjà vérifié : vérifications sautées."
+              printf "skip=true\n$none" >> "$GITHUB_OUTPUT"; echo advisories=false >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Arbre jamais vérifié (fusion sur une base qui avait bougé, push direct) : tout est vérifié, sans filtre.
+            printf 'skip=false\nrust=true\nfront=true\ne2e=true\nagent=true\ndeps=true\nadvisories=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
+            [ "$(printf '%s' "$files" | grep -c '' || true)" -ge 3000 ] && files=''
+          fi
+          echo "Fichiers modifiés :"; printf '%s\n' "$files"
+          plan=$(printf '%s\n' "$files" | node scripts/ci-plan.mjs)
+          echo "Plan :"; echo "$plan"
+          { echo skip=false; echo "$plan"; echo "advisories=$(printf '%s\n' "$plan" | sed -n 's/^deps=//p')"; } >> "$GITHUB_OUTPUT"
+
   front:
+    needs: plan
+    if: ${{ needs.plan.outputs.front == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -42,6 +117,8 @@ jobs:
   agent-lan-java8:
     # L'agent LAN est compilé --release 8 avec un JDK 17 (build.sh) puis exécuté sur de vrais JVM 8 et 17 (stubs legacy
     # SRG 1.7.10 / 1.12.2 et stubs modernes) : un UnsupportedClassVersionError ou une régression Java 8 casse la CI.
+    needs: plan
+    if: ${{ needs.plan.outputs.agent == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -62,9 +139,12 @@ jobs:
           # Garde-fou : le test doit avoir tourné sur un vrai Java 8, pas seulement 17.
           echo "$out" | grep -q 'Java 8 reel : TESTE'
 
-  clippy-windows:
+  # Clippy puis tests, sur la même machine : un seul runner et un seul cache par système.
+  rust-windows:
+    needs: plan
+    if: ${{ needs.plan.outputs.rust == 'true' }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installe le compilateur de rust-toolchain.toml (version et composants).
@@ -73,50 +153,21 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-clippy-win
-          save-if: ${{ github.event_name == 'push' }}
+          shared-key: ci-windows
+          save-if: ${{ github.event_name == 'schedule' || github.ref == 'refs/heads/canary' }}
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with: { tool: cargo-nextest }
       - name: Agent LAN (JDK 17 préinstallé sur le runner)
         shell: bash
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo nextest run --workspace --profile ci
 
-  tests-windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rust (rust-toolchain.toml)
-        shell: bash
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ci-test-win
-          save-if: ${{ github.event_name == 'push' }}
-      - name: Agent LAN (JDK 17 préinstallé sur le runner)
-        shell: bash
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
-      - run: cargo test --workspace
-
-  # Linux : clippy et tests complets. Les scénarios X11 de la Scène (host/tests) ouvrent de vraies fenêtres :
-  # ils tournent sous un serveur X virtuel (xvfb-run).
-  clippy-linux:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rust (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ci-clippy-linux
-          save-if: ${{ github.event_name == 'push' }}
-      - name: Dépendances système
-        run: bash scripts/ci-apt.sh
-      - name: Agent LAN (JDK 17 préinstallé sur le runner)
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-
-  tests-linux:
+  # Les scénarios X11 de la Scène (host/tests) ouvrent de vraies fenêtres : ils tournent sous un serveur X virtuel (xvfb-run),
+  # un à la fois (groupe `scene` de .config/nextest.toml).
+  rust-linux:
+    needs: plan
+    if: ${{ needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
@@ -125,28 +176,36 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-test-linux
-          save-if: ${{ github.event_name == 'push' }}
+          shared-key: ci-linux
+          save-if: ${{ github.event_name == 'schedule' || github.ref == 'refs/heads/canary' }}
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with: { tool: cargo-nextest }
       - name: Dépendances système (avec Xvfb)
         run: bash scripts/ci-apt.sh xvfb openbox
       - name: Agent LAN (JDK 17 préinstallé sur le runner)
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       # CUBELINK_REQUIRE_WM : sans openbox, le test X11 du mode transitoire échoue au lieu de s'ignorer en silence
-      - run: xvfb-run -a cargo test --workspace
+      - run: xvfb-run -a cargo nextest run --workspace --profile ci
         env:
           CUBELINK_REQUIRE_WM: "1"
       # Scène X11 sur deux moniteurs : la racine doit faire 3840x1080 d'emblée (sous l'écran par défaut, le test s'ignore)
       # CUBELINK_REQUIRE_MULTIHEAD : si le serveur refuse de décrire deux moniteurs, le test échoue au lieu de s'ignorer
-      - run: xvfb-run -a -s "-screen 0 3840x1080x24" cargo test -p cubelink-host --test x11_fullscreen_multihead
+      - run: xvfb-run -a -s "-screen 0 3840x1080x24" cargo nextest run --profile ci -p cubelink-host --test x11_fullscreen_multihead
         env:
           CUBELINK_REQUIRE_MULTIHEAD: "1"
 
   # E2E Playwright en mode simulé : l'app Tauri réelle (deux profils) contre de faux serveurs locaux
   # (auth, Mojang, Modrinth) et un faux Java. Le harnais pilote WebView2 par CDP : Windows seulement.
-  # Les scénarios réels (E2E_REAL, E2E_MC, E2E_SLOW) s'ignorent d'eux-mêmes sans leur variable.
+  # Non bloquant et seulement sur les PR : il n'occupe pas de runner pendant une publication.
+  # Le binaire se construit dans `target` (CUBELINK_E2E_TARGET_DIR) pour reprendre les dépendances du cache de rust-windows.
   e2e-windows:
+    needs: plan
+    if: ${{ github.event_name == 'pull_request' && needs.plan.outputs.e2e == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      CUBELINK_E2E_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -156,8 +215,8 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-e2e-win
-          save-if: ${{ github.event_name == 'push' }}
+          shared-key: ci-windows
+          save-if: false
       - run: npm ci --ignore-scripts
       - name: Agent LAN (JDK 17 préinstallé sur le runner)
         shell: bash
@@ -182,10 +241,10 @@ jobs:
   # Essai réel Linux, NON BLOQUANT (ticket #129) : l'app Tauri réelle sous Xvfb + openbox. bindings-real.mjs la pilote par
   # WebDriver (tauri-driver + WebKitWebDriver) et vérifie que chaque commande atteint Rust avec les bons arguments ;
   # background.sh vérifie tray/autostart/instance unique et « fermer = masquer ». Le binaire est le build debug (il charge
-  # l'interface depuis Vite, que les deux scripts démarrent eux-mêmes). Premier essai : jamais prouvé vert, donc
-  # `continue-on-error` et absent de `needs` (canary, release). Le promouvoir en bloquant (le remettre dans `needs` des deux
-  # jobs) seulement après un run vert, sur confirmation du mainteneur, comme `e2e-windows`.
+  # l'interface depuis Vite, que les deux scripts démarrent eux-mêmes). Sur les PR, et la nuit pour garder tauri-driver en cache.
   e2e-linux:
+    needs: plan
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'schedule') && needs.plan.outputs.e2e == 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     continue-on-error: true
@@ -199,14 +258,19 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-e2e-linux
-          save-if: ${{ github.event_name == 'push' }}
+          shared-key: ci-linux
+          save-if: false
+          cache-bin: false
+      - name: tauri-driver en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-${{ env.TAURI_DRIVER_VERSION }}-${{ runner.os }}
       - name: Dépendances système (Xvfb, openbox, WebDriver)
         run: bash scripts/ci-apt.sh xvfb webkit2gtk-driver openbox xdotool wmctrl x11-utils dbus-x11 python3-gi
       - run: npm ci --ignore-scripts
       - name: Agent LAN (JDK 17 préinstallé sur le runner)
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
-      # rust-cache met aussi en cache ~/.cargo/bin (cache-bin) : l'installation (longue) n'a lieu qu'au premier run.
       - name: Installe tauri-driver
         run: command -v tauri-driver || cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
       - name: Binaire debug
@@ -226,8 +290,10 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Licences, sources et crates interdites (deny.toml). Bloquant.
+  # Licences, sources et crates interdites (deny.toml). Bloquant, seulement quand les dépendances changent.
   deny:
+    needs: plan
+    if: ${{ needs.plan.outputs.deps == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -236,9 +302,11 @@ jobs:
         with:
           command: check bans licenses sources
 
-  # Vulnérabilités connues (base RustSec). Séparé de `deny` : une alerte peut tomber n'importe quel jour sans
-  # changement de code, elle doit se voir mais ne bloque pas la publication canary.
+  # Vulnérabilités connues (base RustSec) : chaque nuit et quand les dépendances changent. Non bloquant : une alerte peut
+  # tomber n'importe quel jour sans changement de code.
   advisories:
+    needs: plan
+    if: ${{ needs.plan.outputs.advisories == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -247,15 +315,33 @@ jobs:
         with:
           command: check advisories
 
-  # Pré-version canary : seulement après un push sur `canary` et si les vérifications ont réussi.
-  # `e2e-windows` n'en fait pas (encore) partie, par décision du mainteneur (2026-11-14) : des scénarios ne suivaient plus
-  # l'interface actuelle (ticket #66, specs remises à jour ; pas de nombre en dur, `playwright test --list` donne le compte).
-  # `e2e-linux` (essai réel Linux) est dans le même cas.
-  # Le job tourne toujours ; le remettre dans `needs` dès qu'un run Windows complet est vert (ici et dans `release`, qui a la
-  # même liste), sur confirmation du mainteneur.
+  # Tout ce qui devait tourner a réussi : l'arbre est marqué vérifié (30 jours), pour qu'un push du même arbre ne refasse
+  # rien. Jamais pour une PR venue d'un fork, ni pour le passage de nuit.
+  verified:
+    needs: [plan, front, agent-lan-java8, rust-windows, rust-linux, deny]
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      needs.plan.outputs.skip != 'true' &&
+      (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "${{ needs.plan.outputs.tree }}" > tree.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-verified-${{ needs.plan.outputs.tree }}
+          path: tree.txt
+          retention-days: 30
+
+  # Pré-version canary : après un push sur `canary`, si rien de bloquant n'a échoué (vérifié ici ou déjà vérifié).
+  # `e2e-windows`, `e2e-linux` et `advisories` ne bloquent pas.
   canary:
-    needs: [front, agent-lan-java8, clippy-windows, tests-windows, clippy-linux, tests-linux, deny]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/canary'
+    needs: [plan, front, agent-lan-java8, rust-windows, rust-linux, deny]
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      github.event_name == 'push' && github.ref == 'refs/heads/canary'
     permissions:
       contents: write
     uses: ./.github/workflows/canary.yml
@@ -263,12 +349,14 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
-  # Release : seulement après un push sur `main` et si les vérifications ont réussi (mêmes jobs que canary, mêmes
-  # exceptions : `e2e-windows` et `advisories` ne bloquent pas). release.yml n'a plus de déclencheur `push` propre.
+  # Release : après un push sur `main`, mêmes conditions que canary. release.yml n'a pas de déclencheur `push` propre.
   # Le job appelant doit porter `contents: write` : un workflow appelé ne peut pas élargir les permissions de l'appelant.
   release:
-    needs: [front, agent-lan-java8, clippy-windows, tests-windows, clippy-linux, tests-linux, deny]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, front, agent-lan-java8, rust-windows, rust-linux, deny]
+    if: >-
+      always() && needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     uses: ./.github/workflows/release.yml

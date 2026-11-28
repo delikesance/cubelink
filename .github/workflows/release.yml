@@ -103,6 +103,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ runner.os }}
+          # Le profil de release vit dans Cargo.toml : il change, le cache aussi (sinon un cache périmé passe pour valide).
+          key: ${{ hashFiles('Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci --ignore-scripts
       - name: Version
@@ -157,6 +159,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ runner.os }}
+          # Le profil de release vit dans Cargo.toml : il change, le cache aussi (sinon un cache périmé passe pour valide).
+          key: ${{ hashFiles('Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Dépendances système
         run: bash scripts/ci-apt.sh

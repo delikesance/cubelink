@@ -501,7 +501,9 @@ mod tests {
     fn fast_cfg() -> PresenceConfig {
         PresenceConfig {
             interval: Duration::from_secs(3600),
-            timeout: Duration::from_millis(500),
+            // Large : en CI, nextest fait tourner d'autres binaires de test en même temps (charge CPU), et une sonde
+            // locale à 500 ms y échouait parfois. Un pair arrêté coûte deux délais, soit quelques secondes de test.
+            timeout: Duration::from_secs(2),
             failures_to_offline: 2,
             max_concurrent: 8,
         }

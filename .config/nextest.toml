@@ -1,0 +1,18 @@
+# cargo-nextest : la CI lance les tests de tous les binaires en parallèle (cargo test les enchaîne un par un).
+# Les scénarios de la Scène (cubelink-host) ouvrent de vraies fenêtres (X11, Win32) : un seul à la fois.
+
+[test-groups]
+scene = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "package(cubelink-host)"
+test-group = "scene"
+
+[profile.default]
+slow-timeout = { period = "60s" }
+
+[profile.ci]
+# Tous les échecs d'un passage sont rapportés, pas seulement le premier.
+fail-fast = false
+# Aucune relance automatique : un test instable doit se voir.
+retries = 0

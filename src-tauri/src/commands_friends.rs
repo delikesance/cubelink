@@ -28,6 +28,9 @@ pub struct RequestsPage {
 
 const MAX_PAGE: usize = 500;
 
+/// Refus d'une demande à quelqu'un qui est déjà ami ; l'écran d'ajout y reconnaît le cas « mettre à jour ses adresses ».
+pub const ALREADY_FRIEND_MSG: &str = "cette personne est déjà dans vos amis";
+
 fn valid_key(k: &str) -> Result<(), String> {
     if k.len() == 64 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         Ok(())
@@ -132,6 +135,15 @@ impl AppState {
 
     /// Validation locale du code (sans réseau) : format, pas soi-même, pas déjà ami.
     pub fn check_friend_code(&self, code: &str) -> Result<FriendCodePayload, String> {
+        let (payload, key) = self.parse_other_code(code)?;
+        if self.friends.is_friend(&key).map_err(|e| user_msg(&e))? {
+            return Err(ALREADY_FRIEND_MSG.into());
+        }
+        Ok(payload)
+    }
+
+    /// Décode un code ami qui n'est pas le nôtre : (charge utile, clé hex).
+    pub(crate) fn parse_other_code(&self, code: &str) -> Result<(FriendCodePayload, String), String> {
         let payload = friend_code::parse(code).map_err(|e| match e {
             // Code d'une autre version : le dire plutôt que « invalide » (le code est correct, le format a changé).
             Error::Invalid(m) if m == friend_code::LEGACY_CODE_MSG || m == friend_code::NEWER_CODE_MSG => m,
@@ -141,10 +153,7 @@ impl AppState {
         if key == self.identity.public_key_hex() {
             return Err("c'est votre propre code ami".into());
         }
-        if self.friends.is_friend(&key).map_err(|e| user_msg(&e))? {
-            return Err("cette personne est déjà dans vos amis".into());
-        }
-        Ok(payload)
+        Ok((payload, key))
     }
 
     pub async fn friend_send_request(&self, code: &str) -> Result<VerifyCode, String> {

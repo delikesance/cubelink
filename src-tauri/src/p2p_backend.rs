@@ -117,6 +117,9 @@ pub trait P2pBackend: Send + Sync {
     /// Jeton courant de notre code ami : seules les nouvelles demandes qui le portent sont admises. Appelé à
     /// chaque régénération du code.
     fn set_code_token(&self, _token: p2p_lib::friend_code::Token) {}
+    /// Remplace les adresses mémorisées d'un ami (clé hex) par celles de son code ami actuel, puis le sonde tout de
+    /// suite. Par défaut : sans effet.
+    fn refresh_friend_addrs(&self, _public_key: String, _addrs: Vec<std::net::SocketAddr>) {}
     /// Envoie une demande d'ami ; renvoie le code de vérification à comparer.
     fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, Result<VerifyCode, String>>;
     /// Annule la demande d'ami envoyée à ce pair (clé publique hex) : le pair est libéré tout de suite.

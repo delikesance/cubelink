@@ -7,6 +7,7 @@ pub mod bindings;
 pub mod commands_art;
 pub mod commands_auth;
 pub mod commands_browse;
+pub mod commands_friend_refresh;
 pub mod commands_friends;
 pub mod commands_game;
 pub mod commands_hearth;
@@ -81,6 +82,7 @@ macro_rules! commands {
             commands_friends::friend_list,
             commands_friends::friend_send_request,
             commands_friends::friend_cancel_request,
+            commands_friend_refresh::friend_refresh_from_code,
             commands_friends::friend_requests,
             commands_friends::friend_accept,
             commands_friends::friend_refuse,

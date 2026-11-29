@@ -939,6 +939,24 @@ impl P2pBackend for IrohBackend {
         self.friends_svc.set_code_token(token);
     }
 
+    fn refresh_friend_addrs(&self, public_key: String, addrs: Vec<SocketAddr>) {
+        let Some(key) = hex::decode(&public_key).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()) else {
+            return;
+        };
+        let Ok(id) = EndpointId::from_bytes(&key) else {
+            return;
+        };
+        // Les nouvelles IP passent en tête (voir `merge_ips`) ; présence, transport et base sont mis à jour d'un coup.
+        self.book.remember(addr_of_ips(id, &addrs));
+        // Sans attendre le prochain tour de sonde : l'ami redevient « en ligne » dès que l'adresse répond.
+        let presence = self.presence.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                presence.probe_now(key).await;
+            });
+        }
+    }
+
     fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, std::result::Result<VerifyCode, String>> {
         Box::pin(async move {
             let _ = self.friends_svc.set_name(&my_name);

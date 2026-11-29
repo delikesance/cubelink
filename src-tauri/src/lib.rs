@@ -15,6 +15,7 @@ pub mod commands_host;
 pub mod commands_instances;
 pub mod commands_packs;
 pub mod commands_join;
+pub mod join_progress;
 pub mod commands_settings;
 pub mod commands_update;
 pub mod deeplink;

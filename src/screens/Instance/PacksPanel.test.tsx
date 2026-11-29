@@ -65,7 +65,21 @@ describe("Packs & shaders", () => {
     expect(onBrowse).toHaveBeenCalledWith("mod");
   });
 
-  it.each(["iris-1.7.jar", "Oculus-mc1.20.jar.disabled"])("pas de note avec %s", async (file) => {
+  it("un Iris désactivé ne compte pas : la note reste", async () => {
+    setup({ modsList: async () => [{ ...mod("iris-1.7.jar.disabled"), enabled: false }] });
+    expect(await screen.findByText(/Les shaders demandent Iris/)).toBeTruthy();
+  });
+
+  it("un dossier se retire en deux clics (confirmation), un .zip en un seul", async () => {
+    const { services } = setup({ packsList: async (_id, kind) => (kind === "resourcepack" ? [{ file: "Mon pack", size: 0, is_dir: true, custom: false }] : []) });
+    const spy = vi.spyOn(services, "packsRemove").mockResolvedValue(undefined);
+    fireEvent.click(await screen.findByRole("button", { name: "Retirer Mon pack" }));
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmer le retrait du dossier Mon pack" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(ID, "resourcepack", "Mon pack"));
+  });
+
+  it.each(["iris-1.7.jar", "Oculus-mc1.20.jar", "OptiFine_1.20.1_HD_U_I6.jar"])("pas de note avec %s", async (file) => {
     const modsList = vi.fn(async () => [mod(file)]);
     setup({ modsList });
     await waitFor(() => expect(modsList).toHaveBeenCalled());

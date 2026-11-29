@@ -64,7 +64,8 @@ pub fn list(game_dir: &Path, kind: PackKind) -> Result<Vec<PackEntry>> {
     let mut out: Vec<PackEntry> = rd
         .flatten()
         .filter_map(|e| {
-            let file = e.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
+            // Seuls les noms que `remove` accepte sont listés : un « Retirer » ne doit jamais aboutir à un refus.
+            let file = e.file_name().into_string().ok().filter(|n| !n.starts_with('.') && mods::validate_file_name(n).is_ok())?;
             let meta = std::fs::metadata(e.path()).ok()?;
             if !(meta.is_dir() || (meta.is_file() && is_zip(&file))) {
                 return None;
@@ -144,6 +145,29 @@ mod tests {
     fn put(game: &Path, dir: &str, name: &str, body: &[u8]) {
         std::fs::create_dir_all(game.join(dir)).unwrap();
         std::fs::write(game.join(dir).join(name), body).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retirer_un_lien_vers_un_dossier_ne_touche_pas_a_sa_cible() {
+        let (d, g) = setup();
+        let target = d.path().join("ailleurs");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("precieux.txt"), b"x").unwrap();
+        std::fs::create_dir_all(g.join("resourcepacks")).unwrap();
+        std::os::unix::fs::symlink(&target, g.join("resourcepacks").join("Lien")).unwrap();
+        remove(&g, PackKind::Resourcepack, "Lien").unwrap();
+        assert!(!g.join("resourcepacks/Lien").exists());
+        assert!(target.join("precieux.txt").is_file());
+    }
+
+    #[test]
+    fn un_nom_que_remove_refuserait_n_est_pas_liste() {
+        let (_d, g) = setup();
+        put(&g, "resourcepacks", "ok.zip", b"1");
+        put(&g, "resourcepacks", "Pack v1..2.zip", b"1");
+        let names: Vec<String> = list(&g, PackKind::Resourcepack).unwrap().into_iter().map(|p| p.file).collect();
+        assert_eq!(names, vec!["ok.zip".to_string()]);
     }
 
     #[test]

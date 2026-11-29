@@ -15,7 +15,8 @@ export interface PacksPanelProps {
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^[a-zéèêàçùîô' -]{3,24}\s:\s+/, "");
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const isZip = (p: string) => /\.zip$/i.test(p);
-const hasIris = (files: string[]) => files.some((f) => /iris|oculus/i.test(f));
+// Chargeurs de shaders ACTIFS (un .jar.disabled ne charge rien) : Iris, Oculus ou OptiFine.
+const hasShaderLoader = (mods: { file: string; enabled: boolean }[]) => mods.some((m) => m.enabled && /iris|oculus|optifine/i.test(m.file));
 
 const SECTIONS: Record<PackKind, { title: string; empty: string; list: string }> = {
   resourcepack: { title: "Packs de ressources", empty: "Aucun pack de ressources.", list: "Packs de ressources installés" },
@@ -27,6 +28,9 @@ function PackSection({ services, instanceId, kind, onBrowse, children }: {
 }) {
   const [packs, setPacks] = useState<PackEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Un dossier (pack décompressé, parfois modifié à la main) se retire en deux clics ; un retrait à la fois.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const { title, empty, list } = SECTIONS[kind];
 
   useEffect(() => {
@@ -54,12 +58,16 @@ function PackSection({ services, instanceId, kind, onBrowse, children }: {
     } catch (e) { setError(errMsg(e)); }
   };
 
-  const remove = async (file: string) => {
+  const remove = async (p: PackEntry) => {
     setError(null);
+    if (p.is_dir && confirming !== p.file) { setConfirming(p.file); return; }
+    setConfirming(null);
+    setRemoving(p.file);
     try {
-      await services.packsRemove(instanceId, kind, file);
-      setPacks((cur) => (cur ?? []).filter((p) => p.file !== file));
+      await services.packsRemove(instanceId, kind, p.file);
+      setPacks((cur) => (cur ?? []).filter((x) => x.file !== p.file));
     } catch (e) { setError(errMsg(e)); }
+    finally { setRemoving(null); }
   };
 
   return (
@@ -86,7 +94,11 @@ function PackSection({ services, instanceId, kind, onBrowse, children }: {
                     {p.custom && <span className="dr-chip">Personnalisé</span>}
                   </span>
                 </span>
-                <Button variant="secondary" aria-label={`Retirer ${p.file}`} onClick={() => { void remove(p.file); }}>Retirer</Button>
+                <Button
+                  variant="secondary" disabled={removing !== null}
+                  aria-label={confirming === p.file ? `Confirmer le retrait du dossier ${p.file}` : `Retirer ${p.file}`}
+                  onClick={() => { void remove(p); }}
+                >{confirming === p.file ? "Confirmer le retrait" : "Retirer"}</Button>
               </li>
             ))}
           </ul>
@@ -99,7 +111,7 @@ function PackSection({ services, instanceId, kind, onBrowse, children }: {
 export function PacksPanel({ services, instanceId, onBrowse }: PacksPanelProps) {
   const [needsIris, setNeedsIris] = useState(false);
   const checkIris = useCallback(() => {
-    services.modsList(instanceId).then((m) => setNeedsIris(!hasIris(m.map((x) => x.file))), () => setNeedsIris(false));
+    services.modsList(instanceId).then((m) => setNeedsIris(!hasShaderLoader(m)), () => setNeedsIris(false));
   }, [services, instanceId]);
   useEffect(checkIris, [checkIris]);
 
@@ -110,7 +122,7 @@ export function PacksPanel({ services, instanceId, onBrowse }: PacksPanelProps) 
         <PackSection services={services} instanceId={instanceId} kind="shader" onBrowse={() => onBrowse("shader")}>
           {needsIris && (
             <p className="ipg-packs-note" role="note">
-              Les shaders demandent Iris (ou Oculus).{" "}
+              Les shaders demandent Iris (ou Oculus), installé et activé.{" "}
               <Button variant="secondary" onClick={() => onBrowse("mod")}>Trouver Iris</Button>
             </p>
           )}

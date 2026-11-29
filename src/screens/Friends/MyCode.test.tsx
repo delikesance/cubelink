@@ -72,7 +72,7 @@ describe("Mon code ami", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
     const svc = fake();
     mount(svc);
-    await screen.findByLabelText(/Mon code ami : mcl1-/);
+    await screen.findByLabelText(/Mon code ami : mcl2-/);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copier mon lien" })); });
     expect(screen.getByText(/Copie du lien impossible/)).toBeTruthy();
   });
@@ -81,7 +81,7 @@ describe("Mon code ami", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
     const svc = fake();
     mount(svc);
-    await screen.findByLabelText(/Mon code ami : mcl1-/);
+    await screen.findByLabelText(/Mon code ami : mcl2-/);
     fireEvent.click(screen.getByRole("button", { name: "Copier" }));
     expect(await screen.findByText(/Copie impossible/)).toBeTruthy();
   });
@@ -122,7 +122,7 @@ describe("Mon code ami", () => {
     const group = screen.getByRole("group");
     fireEvent.click(within(group).getByRole("button", { name: "Générer un nouveau code" }));
     await waitFor(() => expect(screen.queryByText(old)).toBeNull());
-    expect(screen.getByLabelText(/Mon code ami : mcl1-/)).toBeTruthy();
+    expect(screen.getByLabelText(/Mon code ami : mcl2-/)).toBeTruthy();
     expect(screen.queryByRole("group")).toBeNull();
   });
 
@@ -136,6 +136,6 @@ describe("Mon code ami", () => {
     mount(svc);
     expect((await screen.findByRole("alert")).textContent).toContain("Service ami indisponible.");
     fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
-    expect(await screen.findByLabelText(/Mon code ami : mcl1-/)).toBeTruthy();
+    expect(await screen.findByLabelText(/Mon code ami : mcl2-/)).toBeTruthy();
   });
 });

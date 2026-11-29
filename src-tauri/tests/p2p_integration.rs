@@ -50,6 +50,7 @@ impl Node {
         let opts = IrohOptions {
             manifest_unknown_finder: pre,
             portmap: false,
+            dht: false,
             unknown_finder: unknown,
             resume: ResumeConfig {
                 retry: RetryPolicy { max_retries: 5, base: Duration::from_millis(20), cap: Duration::from_millis(100), jitter: 0.0 },

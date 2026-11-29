@@ -93,7 +93,7 @@ describe("faux service", () => {
   it("code ami : régénération et envoi", async () => {
     const s = svc();
     const a = await s.friendMyCode();
-    expect(a.startsWith("mcl1-")).toBe(true);
+    expect(a.startsWith("mcl2-")).toBe(true);
     expect(await s.friendRegenerateCode()).not.toBe(a);
     await expect(s.friendSendRequest("nimporte")).rejects.toThrow("Code ami invalide.");
     expect(await s.friendSendRequest(a)).toMatch(/^[0-9A-F]{4}( · [0-9A-F]{4}){3}$/);

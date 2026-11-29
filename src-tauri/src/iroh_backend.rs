@@ -89,6 +89,9 @@ pub struct IrohOptions {
     pub resume: ResumeConfig,
     pub friend: FriendConfig,
     pub presence: PresenceConfig,
+    /// Publie nos adresses dans la DHT Mainline et y cherche celles des amis (#136) ; le code ami est alors court, sans
+    /// adresse. `false` dans les tests : rien sur Internet, et le code porte les adresses (format v2).
+    pub dht: bool,
     /// Délai sans octet reçu avant l'échec `failed` d'un transfert d'invité.
     pub inactivity: Duration,
     /// Délai sans octet reçu avant d'interrompre le fichier en cours pour re-résoudre l'hôte et reprendre.
@@ -99,6 +102,7 @@ impl Default for IrohOptions {
     fn default() -> Self {
         Self {
             portmap: true,
+            dht: true,
             unknown_finder: default_unknown(),
             manifest_unknown_finder: default_manifest_unknown(),
             resume: ResumeConfig::default(),
@@ -460,7 +464,7 @@ impl IrohBackend {
         // Port UDP fixe (choisi au premier lancement) : les adresses mémorisées par les amis ne se périment plus à chaque
         // démarrage ; occupé, repli sur un port libre.
         let port = relay::load_or_pick_port(&st.paths.p2p);
-        let endpoint = relay::build_endpoint(secret, alpns, Some(port)).await.map_err(|e| user_msg(&e))?;
+        let endpoint = relay::build_endpoint_with(secret, alpns, Some(port), opts.dht).await.map_err(|e| user_msg(&e))?;
         // Sans relais, Iroh n'ouvre pas de port sur la box : on le fait toujours (sauf dans les tests, `opts.portmap`).
         let portmap = opts.portmap
             .then(|| p2p_lib::portmap::DirectPortmap::spawn(endpoint.clone()))
@@ -929,8 +933,12 @@ impl P2pBackend for IrohBackend {
     }
 
     fn code_hints(&self) -> (Option<String>, Vec<String>) {
-        // Les IP sont le seul moyen de nous joindre (aucun relais, aucune découverte) : elles partent dans le code ami,
-        // donc chez quiconque le reçoit (un ami). L'adresse ouverte sur la box et l'IPv6 globale passent en premier.
+        // Avec la DHT, nos adresses y sont publiées : le code reste court, sans IP (`mcl2-`).
+        if self.opts.dht {
+            return (None, vec![]);
+        }
+        // Sans DHT (tests) : les IP sont le seul moyen de nous joindre, elles partent dans le code ami (format v2).
+        // L'adresse ouverte sur la box et l'IPv6 globale passent en premier.
         let info = relay::endpoint_addr_info(&self.endpoint.addr(), self.mapped_addr());
         (None, info.addrs)
     }

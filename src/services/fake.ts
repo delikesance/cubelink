@@ -733,10 +733,10 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     netTest: async () => ({ ipv6: false, ipv4_public: false, port_mapped: true }),
     cacheSize: async () => cacheBytes,
     cacheClear: async () => { const freed = cacheBytes; cacheBytes = 0; return freed; },
-    friendMyCode: async () => `mcl1-${hex(codeN * 7, 24)}`,
-    friendMyLink: async () => `cubelink://add/mcl1-${hex(codeN * 7, 24)}`,
+    friendMyCode: async () => `mcl2-${hex(codeN * 7, 24)}`,
+    friendMyLink: async () => `cubelink://add/mcl2-${hex(codeN * 7, 24)}`,
     friendTakePendingLink: async () => { const l = pendingLink; pendingLink = null; return l; },
-    friendRegenerateCode: async () => { codeN += 1; return `mcl1-${hex(codeN * 7, 24)}`; },
+    friendRegenerateCode: async () => { codeN += 1; return `mcl2-${hex(codeN * 7, 24)}`; },
     friendList: async () => friends.map((f) => ({ friend: { ...f.friend }, presence: f.presence, in_game: f.in_game, last_seen: f.last_seen })),
     friendInvite: async (pk) => {
       if (!friends.some((f) => f.friend.public_key === pk)) throw new Error("Ami introuvable.");
@@ -1050,7 +1050,7 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     friendSendRequest: async (code) => {
       // Comme `friend_code::parse` : le lien cubelink://add/<code> (ou l'ancien launcher://add/) vaut le code.
       const bare = code.trim().replace(/^(cubelink|launcher):\/\/add\//i, "").replace(/\/$/, "");
-      if (!/^mcl1-[0-9a-f]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
+      if (!/^mcl[12]-[0-9a-z-]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
       const key = bare.toLowerCase();
       if (sentRequests.has(key)) throw new Error("Une demande est déjà en cours pour ce pair.");
       sentRequests.add(key);

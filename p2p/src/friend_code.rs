@@ -16,6 +16,8 @@ use core_lib::types::{Error, Result};
 use data_encoding::BASE32_NOPAD;
 
 const PREFIX: &str = "mcl1-";
+/// Code court (v3) : clé publique, jeton court et CRC-16, sans aucune adresse (retrouvées par la DHT Mainline).
+const SHORT_PREFIX: &str = "mcl2-";
 /// Schéma propre de Cubelink, enregistré auprès du système (« Copier mon lien », clic sur un lien reçu).
 pub const LINK_SCHEME: &str = "cubelink";
 /// Préfixe du lien ami produit : `cubelink://add/<code>`.
@@ -25,8 +27,15 @@ const LEGACY_LINK_PREFIX: &str = "launcher://add/";
 const FORMAT_VERSION: u8 = 2;
 /// Dernière version sans jeton (ancienne application).
 const LEGACY_VERSION: u8 = 1;
-/// Longueur du jeton, en octets.
+/// Longueur du jeton, en octets (champ du protocole d'ajout d'ami).
 pub const TOKEN_LEN: usize = 16;
+/// Octets significatifs d'un jeton court (code `mcl2-`) : le reste du jeton vaut zéro. 48 bits suffisent : le jeton
+/// coupe les anciens codes diffusés, il n'authentifie rien (l'identité est prouvée par les signatures).
+pub const SHORT_TOKEN_LEN: usize = 6;
+/// Clé (32) + jeton court (6) + CRC-16 (2) : 40 octets, soit exactement 64 caractères base32 sans bourrage.
+const SHORT_RAW_LEN: usize = 32 + SHORT_TOKEN_LEN + 2;
+/// Taille des groupes du code court affiché.
+const SHORT_GROUP: usize = 8;
 /// Jeton aléatoire d'un code ami.
 pub type Token = [u8; TOKEN_LEN];
 /// Message affiché pour un code d'une ancienne version (sans jeton).
@@ -64,12 +73,56 @@ fn push_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-/// Génère un jeton aléatoire neuf.
+/// CRC-16/CCITT-FALSE : détecte toute erreur de frappe sur un caractère (rafale de 16 bits au plus).
+fn crc16(data: &[u8]) -> u16 {
+    let mut crc = 0xFFFFu16;
+    for &b in data {
+        crc ^= u16::from(b) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+/// Génère un jeton aléatoire neuf, court (voir [`SHORT_TOKEN_LEN`]) : il tient dans un code `mcl2-`.
 pub fn new_token() -> Token {
     use rand::Rng;
     let mut t = [0u8; TOKEN_LEN];
-    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut t);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut t[..SHORT_TOKEN_LEN]);
     t
+}
+
+/// Vrai si le jeton tient dans un code court (octets au-delà de [`SHORT_TOKEN_LEN`] nuls).
+pub fn is_short_token(t: &Token) -> bool {
+    t[SHORT_TOKEN_LEN..].iter().all(|&b| b == 0)
+}
+
+/// Code court `mcl2-` : clé publique, jeton court, CRC-16. Les adresses et le relais ne sont jamais écrits.
+fn encode_short(p: &FriendCodePayload) -> String {
+    let mut buf = Vec::with_capacity(SHORT_RAW_LEN);
+    buf.extend_from_slice(&p.public_key);
+    buf.extend_from_slice(&p.token[..SHORT_TOKEN_LEN]);
+    let crc = crc16(&buf);
+    buf.extend_from_slice(&crc.to_be_bytes());
+    let raw = BASE32_NOPAD.encode(&buf).to_ascii_lowercase();
+    let groups: Vec<&str> = raw.as_bytes().chunks(SHORT_GROUP).map(|c| std::str::from_utf8(c).expect("base32 ascii")).collect();
+    format!("{SHORT_PREFIX}{}", groups.join("-"))
+}
+
+fn parse_short(body: &str) -> Result<FriendCodePayload> {
+    let bytes = BASE32_NOPAD.decode(body.to_ascii_uppercase().as_bytes()).map_err(|_| invalid("base32 invalide"))?;
+    if bytes.len() != SHORT_RAW_LEN {
+        return Err(invalid(if bytes.len() < SHORT_RAW_LEN { "données tronquées" } else { "trop long" }));
+    }
+    let (data, crc_bytes) = bytes.split_at(SHORT_RAW_LEN - 2);
+    if crc16(data).to_be_bytes() != crc_bytes {
+        return Err(invalid("somme de contrôle fausse"));
+    }
+    let public_key: [u8; 32] = data[..32].try_into().expect("32 octets");
+    let mut token = [0u8; TOKEN_LEN];
+    token[..SHORT_TOKEN_LEN].copy_from_slice(&data[32..]);
+    Ok(FriendCodePayload { public_key, token, relay: None, addrs: vec![] })
 }
 
 /// Compare deux jetons en temps constant.
@@ -77,9 +130,13 @@ pub fn token_eq(a: &Token, b: &Token) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Encode un payload. Les champs hors bornes (relais ou adresse > 64 octets,
-/// au-delà de 8 adresses) sont ignorés pour que le code reste parsable.
+/// Encode un payload. Jeton court sans adresse : code court `mcl2-` (les adresses viennent de la DHT). Sinon (ancien
+/// jeton long, ou indices d'adresses quand la DHT est coupée, en test) : format v2 `mcl1-`, dont les champs hors bornes
+/// (relais ou adresse > 64 octets, au-delà de 8 adresses) sont ignorés.
 pub fn encode(p: &FriendCodePayload) -> String {
+    if is_short_token(&p.token) && p.addrs.is_empty() {
+        return encode_short(p);
+    }
     let mut buf = vec![FORMAT_VERSION];
     buf.extend_from_slice(&p.token);
     buf.extend_from_slice(&p.public_key);
@@ -144,6 +201,13 @@ pub fn parse(input: &str) -> Result<FriendCodePayload> {
     s.make_ascii_lowercase();
     let s = s.strip_prefix(LINK_PREFIX).or_else(|| s.strip_prefix(LEGACY_LINK_PREFIX)).unwrap_or(&s);
     let s = s.strip_suffix('/').unwrap_or(s);
+    if let Some(short) = s.strip_prefix(SHORT_PREFIX) {
+        let body: String = short.chars().filter(|&c| c != '-').collect();
+        if body.len() > MAX_NORMALIZED_LEN || !body.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7')) {
+            return Err(invalid("caractère hors alphabet"));
+        }
+        return parse_short(&body);
+    }
     let body = s.strip_prefix(PREFIX).ok_or_else(|| invalid("préfixe mcl1- attendu"))?;
     let body: String = body.chars().filter(|&c| c != '-').collect();
     if body.len() > MAX_NORMALIZED_LEN {
@@ -301,6 +365,64 @@ mod tests {
         assert!(!token_eq(&a.token, &b.token));
     }
 
+    // --- format court (mcl2-) ---
+
+    fn short_sample() -> FriendCodePayload {
+        let mut token = [0u8; TOKEN_LEN];
+        token[..SHORT_TOKEN_LEN].copy_from_slice(&[9, 8, 7, 6, 5, 4]);
+        FriendCodePayload { public_key: [7; 32], token, relay: None, addrs: vec![] }
+    }
+
+    #[test]
+    fn short_code_is_short_and_roundtrips() {
+        let p = short_sample();
+        let c = encode(&p);
+        assert!(c.starts_with("mcl2-"), "{c}");
+        let body: String = c[5..].chars().filter(|&ch| ch != '-').collect();
+        assert_eq!(body.len(), 64, "clé (32) + jeton (6) + CRC-16 (2) = 40 octets = 64 caractères : {c}");
+        assert!(c.len() <= 5 + 64 + 7, "{c}");
+        assert_eq!(parse(&c).unwrap(), p);
+        assert_eq!(parse(&c.to_uppercase()).unwrap(), p);
+        assert_eq!(parse(&encode_link(&p)).unwrap(), p);
+        assert_eq!(parse(&format!("mcl2-{}", c[5..].replace('-', ""))).unwrap(), p);
+    }
+
+    #[test]
+    fn short_code_ignores_relay_and_addresses_force_v2() {
+        let p = FriendCodePayload { relay: Some("relay.example".into()), ..short_sample() };
+        let back = parse(&encode(&p)).unwrap();
+        assert!(back.relay.is_none(), "{back:?}");
+        // Indices d'adresses (DHT coupée) : format v2, qui les garde, avec le jeton court.
+        let hinted = FriendCodePayload { addrs: vec!["203.0.113.5:4433".into()], ..short_sample() };
+        let c = encode(&hinted);
+        assert!(c.starts_with("mcl1-"), "{c}");
+        assert_eq!(parse(&c).unwrap(), hinted);
+    }
+
+    #[test]
+    fn new_tokens_are_short() {
+        let t = new_token();
+        assert!(is_short_token(&t));
+        assert_ne!(t, new_token());
+        assert!(!is_short_token(&[3; TOKEN_LEN]));
+        assert!(encode(&sample()).starts_with("mcl1-"), "un ancien jeton long garde le format v2");
+    }
+
+    #[test]
+    fn short_code_rejections() {
+        let c = encode(&short_sample());
+        let body: String = c[5..].chars().filter(|&ch| ch != '-').collect();
+        assert!(parse(&format!("mcl2-{}", &body[..63])).is_err(), "tronqué");
+        assert!(parse(&format!("mcl2-{body}aa")).is_err(), "trop long");
+        assert!(parse(&format!("mcl2-{}", body.replace(|_: char| true, "a"))).is_err(), "somme de contrôle");
+        assert!(parse(&format!("mcl1-{body}")).is_err(), "préfixe et format mélangés");
+    }
+
+    #[test]
+    fn crc16_known_vector() {
+        assert_eq!(crc16(b"123456789"), 0x29B1);
+    }
+
     #[test]
     fn crc_known_vector() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
@@ -336,6 +458,22 @@ mod tests {
             let mut b = body.clone();
             b[i] = new;
             let modified = format!("mcl1-{}", b.into_iter().collect::<String>());
+            prop_assert!(parse(&modified).is_err());
+        }
+
+        #[test]
+        fn short_code_modified_char_rejected(key in any::<[u8; 32]>(), tok in any::<[u8; SHORT_TOKEN_LEN]>(), idx in 0usize..64, repl in 0usize..32) {
+            let mut token = [0u8; TOKEN_LEN];
+            token[..SHORT_TOKEN_LEN].copy_from_slice(&tok);
+            let p = FriendCodePayload { public_key: key, token, relay: None, addrs: vec![] };
+            let code = encode(&p);
+            prop_assert_eq!(parse(&code).unwrap(), p);
+            let mut body: Vec<char> = code[5..].chars().filter(|&c| c != '-').collect();
+            let alphabet: Vec<char> = "abcdefghijklmnopqrstuvwxyz234567".chars().collect();
+            let mut new = alphabet[repl];
+            if new == body[idx] { new = alphabet[(repl + 1) % 32]; }
+            body[idx] = new;
+            let modified = format!("mcl2-{}", body.into_iter().collect::<String>());
             prop_assert!(parse(&modified).is_err());
         }
 

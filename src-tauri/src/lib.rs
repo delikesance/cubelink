@@ -213,6 +213,8 @@ pub(crate) fn iroh_options(h: &test_hooks::Hooks) -> iroh_backend::IrohOptions {
     // Mode test : ne rien ouvrir sur la box de la machine de test (UPnP / NAT-PMP / PCP).
     if h.test_mode {
         o.portmap = false;
+        // Ni publication dans la DHT ni recherche sur Internet : le code ami porte les adresses (format v2).
+        o.dht = false;
     }
     o
 }

@@ -150,6 +150,7 @@ Workspace Rust `core` (logique), `p2p` (réseau), `host` (la Scène, §6.1), `sr
 | Modrinth, import `.mrpack`, parcours du catalogue | fait | `core/src/providers/`, `mrpack.rs`, `browse.rs` |
 | CurseForge | client présent (sans avoir revérifié sa couverture) | `core/src/providers/curseforge*.rs` |
 | Mods d'une instance (liste, activer, retirer, ajouter) | fait | `core/src/mods.rs` |
+| Packs de ressources et shaders d'une instance (liste, retirer, ajouter un .zip) | fait | `core/src/packs.rs` |
 | Art d'instance (image auto du modpack, image perso) | fait | `core/src/art.rs` |
 | Identité, code ami, ajout à double sens, présence | fait | `p2p/src/identity.rs`, `friend_*.rs`, `presence.rs` |
 | Sauvegarde et restauration de l'identité (`.cubelink-id`) | fait (export, import, redémarrage ; Windows non essayé en réel) | `p2p/src/identity_backup.rs`, `src-tauri/src/commands_identity.rs` |

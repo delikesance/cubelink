@@ -161,6 +161,12 @@ export const commands = {
 	modsRemove: (instanceId: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mods_remove", { instance_id: instanceId, file }, options),
 	/**  Ajoute un jar à l'instance (chemin absolu). */
 	modsAdd: (instanceId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ModEntry>("mods_add", { instance_id: instanceId, path }, options),
+	/**  Packs de ressources (`resourcepack`) ou shaders (`shader`) d'une instance. */
+	packsList: (instanceId: string, kind: string, options?: InvokeOptions) => __TAURI_INVOKE<PackEntry[]>("packs_list", { instance_id: instanceId, kind }, options),
+	/**  Ajoute un pack de ressources ou un shader (.zip, chemin absolu) à l'instance. */
+	packsAdd: (instanceId: string, kind: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PackEntry>("packs_add", { instance_id: instanceId, kind, path }, options),
+	/**  Retire un pack de ressources ou un shader de l'instance. */
+	packsRemove: (instanceId: string, kind: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("packs_remove", { instance_id: instanceId, kind, file }, options),
 	/**  Partage le monde LAN avec les amis (`world_port` 0 : fichiers seulement). Normalement automatique. */
 	hostStartSharing: (instanceId: string, worldPort: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("host_start_sharing", { instance_id: instanceId, world_port: worldPort }, options),
 	/**  Arrête le partage hôte. */
@@ -1445,6 +1451,17 @@ export type NetTest = {
 	ipv4_public: boolean,
 	/**  La box a ouvert le port UDP de Cubelink (UPnP, NAT-PMP ou PCP). */
 	port_mapped: boolean,
+};
+
+export type PackEntry = {
+	/**  Nom du fichier ou du dossier. */
+	file: string,
+	/**  Taille en octets (0 pour un dossier). */
+	size: number,
+	/**  Pack décompressé (dossier). */
+	is_dir: boolean,
+	/**  Ajouté à la main par l'utilisateur. */
+	custom: boolean,
 };
 
 /**

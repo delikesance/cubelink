@@ -131,6 +131,9 @@ export function createTauriServices(): Services {
     modpackUpdateUndo: (instanceId, backupId) => commands.modpackUpdateUndo(instanceId, backupId),
     modsRemove: (instanceId, file) => done(commands.modsRemove(instanceId, file)),
     modsAdd: (instanceId, path) => commands.modsAdd(instanceId, path),
+    packsList: (instanceId, kind) => commands.packsList(instanceId, kind),
+    packsAdd: (instanceId, kind, path) => commands.packsAdd(instanceId, kind, path),
+    packsRemove: (instanceId, kind, file) => done(commands.packsRemove(instanceId, kind, file)),
     pickFiles: async ({ extensions, multiple }) => {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const r = await open({ multiple: !!multiple, directory: false, filters: [{ name: "Fichiers", extensions }] });

@@ -13,6 +13,7 @@ pub mod commands_hearth;
 pub mod commands_identity;
 pub mod commands_host;
 pub mod commands_instances;
+pub mod commands_packs;
 pub mod commands_join;
 pub mod commands_settings;
 pub mod commands_update;
@@ -117,6 +118,9 @@ macro_rules! commands {
             commands_browse::mods_toggle,
             commands_browse::mods_remove,
             commands_browse::mods_add,
+            commands_packs::packs_list,
+            commands_packs::packs_add,
+            commands_packs::packs_remove,
             commands_host::host_start_sharing,
             commands_host::host_stop_sharing,
             commands_host::host_state,

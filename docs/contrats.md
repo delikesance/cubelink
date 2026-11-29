@@ -82,6 +82,9 @@ Arguments : clés JSON envoyées à Tauri (snake_case) et leur type TypeScript. 
 | `mods_toggle` | `instance_id: string`, `file: string`, `enabled: boolean` | — | Active ou désactive un mod (`.disabled`). |
 | `mods_remove` | `instance_id: string`, `file: string` | — | Supprime un mod de l'instance. |
 | `mods_add` | `instance_id: string`, `path: string` | `ModEntry` | Ajoute un jar à l'instance (chemin absolu). |
+| `packs_list` | `instance_id: string`, `kind: string` | `PackEntry[]` | Packs de ressources (`resourcepack`) ou shaders (`shader`) d'une instance. |
+| `packs_add` | `instance_id: string`, `kind: string`, `path: string` | `PackEntry` | Ajoute un pack de ressources ou un shader (.zip, chemin absolu) à l'instance. |
+| `packs_remove` | `instance_id: string`, `kind: string`, `file: string` | — | Retire un pack de ressources ou un shader de l'instance. |
 | `host_start_sharing` | `instance_id: string`, `world_port: number` | — | Partage le monde LAN avec les amis (`world_port` 0 : fichiers seulement). Normalement automatique. |
 | `host_stop_sharing` | — | — | Arrête le partage hôte. |
 | `host_state` | — | `HostState_Serialize \| null` | État du partage hôte, `None` si rien n'est partagé. |

@@ -28,6 +28,7 @@ pub mod loader;
 pub mod providers;
 pub mod browse;
 pub mod mods;
+pub mod packs;
 pub mod mod_icon;
 pub mod mod_meta;
 pub mod version_range;

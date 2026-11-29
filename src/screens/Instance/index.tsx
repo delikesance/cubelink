@@ -1,4 +1,4 @@
-// Page d'un modpack (route `instance?id=…&tab=…`) : en-tête (jouer, amis sur le pack), onglets Aperçu · Mods · Réglages · Logs.
+// Page d'un modpack (route `instance?id=…&tab=…`) : en-tête (jouer, amis sur le pack), onglets Aperçu · Mods · Packs & shaders · Réglages · Logs.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import "./instance.css";
 import { useScreenTitle, useShell } from "../../app/context";
@@ -16,6 +16,7 @@ import { LogsPanel } from "../Main/LogsPanel";
 import { Modal } from "../Main/Modal";
 import { ModsPanel } from "../Main/ModsPanel";
 import { PackUpdate } from "./PackUpdate";
+import { PacksPanel } from "./PacksPanel";
 import { ICONS, Icon } from "../../ui";
 import { SettingsDialog } from "../Main/SettingsDialog";
 import { Viewer } from "../Main/Viewer";
@@ -36,6 +37,7 @@ const clock = (ms: number) => {
 const TABS = [
   { id: "apercu", label: "Aperçu" },
   { id: "mods", label: "Mods" },
+  { id: "packs", label: "Packs & shaders" },
   { id: "reglages", label: "Réglages" },
   { id: "logs", label: "Logs" },
 ] as const;
@@ -363,6 +365,9 @@ export default function InstancePage() {
             onBrowse={() => navigate("browse", { kind: "mod", instance: inst.id })}
             autoFix={autoFix} onAutoFixed={() => setAutoFix(false)}
           />
+        )}
+        {tab === "packs" && (
+          <PacksPanel services={services} instanceId={inst.id} onBrowse={(kind) => navigate("browse", { kind, instance: inst.id })} />
         )}
         {tab === "reglages" && (
           <SettingsDialog

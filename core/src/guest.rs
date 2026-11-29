@@ -1,7 +1,8 @@
 //! Tâche N15 : profil invité isolé.
 //!
 //! Une instance `guest` reçoit uniquement les fichiers du manifeste de l'hôte (mods, config,
-//! resourcepacks, shaderpacks, kubejs, defaultconfigs), placés par hardlink/copie depuis le cache. Aucun `options.txt`,
+//! resourcepacks, shaderpacks, kubejs, defaultconfigs), placés par hardlink/copie depuis le cache. Aucun `options.txt` de l'hôte
+//! (les options du joueur viennent de sa précédente instance invitée, voir `guest_settings`),
 //! `saves/` ni compte n'est hérité. Les références du cache sont tracées dans `guest.json`
 //! (à côté du dossier de jeu) pour être libérées à la suppression.
 
@@ -31,10 +32,16 @@ pub struct GuestPlan {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct GuestMeta {
-    host: String,
+pub(crate) struct GuestMeta {
+    pub(crate) host: String,
     /// Hash de chaque fichier dont une référence du cache a été prise.
     refs: Vec<String>,
+    /// Clé publique de l'hôte (absente des anciens `guest.json`).
+    #[serde(default)]
+    pub(crate) host_key: String,
+    /// Nom du modpack reçu (absent des anciens `guest.json`).
+    #[serde(default)]
+    pub(crate) pack: String,
 }
 
 pub fn required_loader(m: &Manifest) -> LoaderSpec {
@@ -77,7 +84,31 @@ pub fn create_guest_instance(
         DEFAULT_GUEST_RAM_MB,
         InstanceKind::Guest,
     )?;
-    let meta = GuestMeta { host: host_label.chars().filter(|c| !c.is_control()).take(64).collect(), refs: vec![] };
+    let meta = GuestMeta {
+        host: host_label.chars().filter(|c| !c.is_control()).take(64).collect(),
+        refs: vec![],
+        host_key: String::new(),
+        pack: manifest.name.clone(),
+    };
+    if let Err(e) = write_meta(store, &inst.id, &meta) {
+        let _ = store.delete(&inst.id);
+        return Err(e);
+    }
+    Ok(inst)
+}
+
+/// Comme `create_guest_instance`, en retenant la clé publique de l'hôte (reprise des réglages personnels).
+pub fn create_guest_instance_from_host(
+    store: &InstanceStore,
+    manifest: &Manifest,
+    host_label: &str,
+    host_key: &str,
+    store_root: &Path,
+    index: &StoreIndex,
+) -> Result<Instance> {
+    let inst = create_guest_instance(store, manifest, host_label, store_root, index)?;
+    let mut meta = read_meta(store, &inst.id)?;
+    meta.host_key = host_key.chars().filter(char::is_ascii_hexdigit).take(128).collect();
     if let Err(e) = write_meta(store, &inst.id, &meta) {
         let _ = store.delete(&inst.id);
         return Err(e);
@@ -199,7 +230,7 @@ fn check_dest(canon_game: &Path, rel: &str) -> Result<PathBuf> {
     Ok(cur)
 }
 
-fn sanitize_name(name: &str) -> String {
+pub(crate) fn sanitize_name(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c })
@@ -222,7 +253,7 @@ fn meta_path(store: &InstanceStore, id: &str) -> Result<PathBuf> {
     Ok(gd.parent().map(|p| p.join(GUEST_META)).unwrap_or_else(|| PathBuf::from(GUEST_META)))
 }
 
-fn read_meta(store: &InstanceStore, id: &str) -> Result<GuestMeta> {
+pub(crate) fn read_meta(store: &InstanceStore, id: &str) -> Result<GuestMeta> {
     let bytes = fs::read(meta_path(store, id)?)?;
     serde_json::from_slice(&bytes).map_err(|e| Error::Invalid(format!("guest.json corrompu : {e}")))
 }

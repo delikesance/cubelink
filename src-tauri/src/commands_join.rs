@@ -379,11 +379,17 @@ impl AppState {
         };
         phase(TransferPhase::Verifying);
         let host_label = self.friends.get_friend(key).ok().flatten().map(|f| f.name).unwrap_or_else(|| "ami".into());
-        let inst = guest::create_guest_instance(&self.instances, &manifest, &host_label, &self.paths.store, &self.store)
+        let inst = guest::create_guest_instance_from_host(&self.instances, &manifest, &host_label, key, &self.paths.store, &self.store)
             .map_err(|e| self.join_fail("Création de l'instance invitée", &format!("monde {:?}, minecraft {}", manifest.name, manifest.minecraft), &e, Stage::Install))?;
         if let Err(e) = guest::install_manifest_files(&self.instances, &inst, &manifest, &self.paths.store, &self.store) {
             let _ = guest::remove_guest_instance(&self.instances, &inst.id, &self.store);
             return Err(self.join_fail("Installation des fichiers", &format!("instance {}, {} fichier(s) du manifeste", inst.id, manifest.files.len()), &e, Stage::Install));
+        }
+        // Touches et options du joueur : reprises de sa précédente instance invitée de ce modpack (sinon remises à zéro).
+        match core_lib::guest_settings::carry_personal_settings(&self.instances, &inst.id, key, &manifest) {
+            Ok(Some(from)) => tracing::info!("join : réglages personnels repris de l'instance {from}"),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("join : réglages personnels non repris ({e})"),
         }
         // Avertissement fiable : sha1 locaux des jars reçus, côté invité.
         if let Ok(gd) = self.instances.game_dir(&inst.id) {

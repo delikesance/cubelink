@@ -96,11 +96,18 @@ fn install_failed_message(linux: bool) -> String {
     }
 }
 
-/// `$APPIMAGE` et son dossier sont-ils modifiables (l'updater écrit un fichier voisin puis renomme) ?
+/// `$APPIMAGE` peut-il être remplacé ? L'updater la renomme puis écrit la nouvelle à sa place : seul le dossier doit
+/// accepter l'écriture. On n'ouvre jamais l'AppImage elle-même : elle tourne, et Linux refuse de l'ouvrir en écriture
+/// (ETXTBSY), ce qui la faisait passer à tort pour un paquet en lecture seule.
 fn appimage_writable(appimage: &str) -> bool {
     let p = std::path::Path::new(appimage);
-    let dir_ok = p.parent().and_then(|d| std::fs::metadata(d).ok()).is_some_and(|m| !m.permissions().readonly());
-    dir_ok && std::fs::OpenOptions::new().append(true).open(p).is_ok()
+    let (Some(dir), true) = (p.parent(), p.is_file()) else { return false };
+    let probe = dir.join(format!(".cubelink-probe-{}", std::process::id()));
+    let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
+    if created {
+        let _ = std::fs::remove_file(&probe);
+    }
+    created
 }
 
 /// Nom (sans dossier) du paquet en cache pour `version` : seuls les caractères sûrs sont gardés.
@@ -565,6 +572,35 @@ pub fn setup(app: &tauri::App, test_mode: bool) {
 
 #[cfg(test)]
 mod tests {
+    /// Régression : une AppImage en cours d'exécution ne s'ouvre pas en écriture (ETXTBSY), mais l'updater la
+    /// remplace par renommage : elle doit être jugée modifiable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_running_is_still_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Cubelink.AppImage");
+        std::fs::copy("/bin/sleep", &exe).unwrap();
+        let mut child = std::process::Command::new(&exe).arg("30").spawn().unwrap();
+        let writable = super::appimage_writable(exe.to_str().unwrap());
+        child.kill().unwrap();
+        let _ = child.wait();
+        assert!(writable);
+    }
+
+    /// Un dossier en lecture seule empêche le renommage : pas modifiable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_in_readonly_dir_is_not_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Cubelink.AppImage");
+        std::fs::write(&exe, b"x").unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let writable = super::appimage_writable(exe.to_str().unwrap());
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!writable);
+    }
+
     use super::*;
 
     const NIX: &str = "/nix/store/abc-cubelink-0.1.14-extracted/bin/cubelink";

@@ -18,6 +18,8 @@ export function UpdateSection() {
   const [err, setErr] = useState("");
   // L'âge du dernier contrôle se rafraîchit à la minute près.
   const [now, setNow] = useState(() => Date.now() / 1000);
+  // Une erreur de clic ne survit pas au changement d'état (téléchargement lancé, prêt…).
+  useEffect(() => { setErr(""); }, [st?.phase]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 60_000); return () => clearInterval(t); }, []);
   const phase = st?.phase ?? "idle";
   const busy = phase === "checking" || phase === "downloading";
@@ -32,7 +34,7 @@ export function UpdateSection() {
   if (phase === "checking") text = "Recherche en cours…";
   else if (phase === "up_to_date") text = st?.last_checked ? `Cubelink est à jour. ${checkedAgo(st.last_checked, now)}.` : "Cubelink est à jour.";
   else if (phase === "managed_by_store") text = "Les mises à jour passent par le Microsoft Store.";
-  else if (phase === "available") text = `Nouvelle version ${v} disponible.`;
+  else if (phase === "available") text = `Nouvelle version ${v} disponible. ${st?.message ?? ""}`.trim();
   else if (phase === "downloading") text = `Téléchargement de la version ${v}…`;
   else if (phase === "ready") text = `Version ${v} prête à installer.`;
   else if (phase === "available_manual") text = `Nouvelle version ${v} disponible. ${st?.message ?? ""}`.trim();
@@ -44,7 +46,7 @@ export function UpdateSection() {
         <div className="set-txt">
           <b>Mise à jour</b>
           <span>Version installée&nbsp;: {st?.current ?? "…"}</span>
-          <span role="status" aria-live="polite" className={phase === "error" || err ? "set-error" : undefined}>{err || text}</span>
+          <span role="status" aria-live="polite" className={phase === "error" || err || (phase === "available" && st?.message) ? "set-error" : undefined}>{err || text}</span>
           {phase === "downloading" && <ProgressBar value={pct} label="Téléchargement de la mise à jour" showValue />}
         </div>
         {/* Une version est déjà trouvée (proposée, en téléchargement ou prête) : chercher à nouveau n'apporterait rien ; sous le Store, il n'y a rien à chercher. */}

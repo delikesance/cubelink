@@ -108,6 +108,14 @@ describe("bannière de mise à jour", () => {
     fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
     expect(screen.queryByRole("region", { name: "Mise à jour" })).toBeNull();
   });
+  it("téléchargement en échec : la bannière reste, avec la raison, et permet de réessayer", async () => {
+    const fake = createFakeServices({ tickMs: 0 });
+    render(<Shell services={fake} />);
+    await waitFor(() => expect(screen.getByRole("main")).toBeTruthy());
+    act(() => fake.emitUpdateState({ phase: "available", version: "0.2.0", message: "Impossible de joindre le serveur de mises à jour." }));
+    expect(screen.getByRole("region", { name: "Mise à jour" }).textContent).toMatch(/Impossible de joindre/);
+    expect(screen.getByRole("button", { name: "Télécharger" })).toBeTruthy();
+  });
   it("pendant le téléchargement : progression ; une fois prête : installe au clic, fermable", async () => {
     const fake = createFakeServices({ tickMs: 0 });
     render(<Shell services={fake} />);

@@ -45,7 +45,7 @@ export function UpdateBanner({ services }: { services: Services }) {
   const pct = st?.total ? Math.round((st.downloaded / st.total) * 100) : null;
   const title = stage === "offer" ? `Mise à jour ${version} disponible` : stage === "downloading" ? `Mise à jour ${version}` : `Mise à jour${version ? ` ${version}` : ""} prête`;
   let text = "";
-  if (stage === "offer") text = "Télécharge-la quand tu veux : rien n'est téléchargé sans ton accord.";
+  if (stage === "offer") text = st?.message || "Télécharge-la quand tu veux : rien n'est téléchargé sans ton accord.";
   else if (stage === "downloading") text = pct === null ? "Téléchargement…" : `Téléchargement… ${pct} %`;
   else if (busy && hosting) text = "Arrêt du serveur de groupe, monde publié…";
   else if (hosting) text = "Redémarre Cubelink pour l'installer. Le serveur de ton groupe sera arrêté proprement et le monde publié.";
@@ -58,7 +58,7 @@ export function UpdateBanner({ services }: { services: Services }) {
       </span>
       <div className="update-banner-body">
         <strong className="update-banner-title">{title}</strong>
-        <span className={`update-banner-txt${error ? " is-error" : ""}`} role="status">{error || text}</span>
+        <span className={`update-banner-txt${error || (stage === "offer" && st?.message) ? " is-error" : ""}`} role="status">{error || text}</span>
       </div>
       <div className="update-banner-actions">
         <Button variant="secondary" onClick={() => setDismissed(key)}>Plus tard</Button>

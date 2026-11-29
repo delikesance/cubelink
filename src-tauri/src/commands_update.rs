@@ -6,8 +6,7 @@
 //! (`update_check`) vérifie à la demande, sans télécharger non plus.
 //! Le paquet téléchargé est écrit dans le dossier de cache (pas gardé en RAM : l'app reste des jours dans la zone de
 //! notification) et relu à l'installation, où `Update::install` revérifie sa signature. En phase `ready`, les contrôles
-//! continuent : une version plus récente supprime le paquet prêt et est proposée à son tour (nouvel accord requis), un
-//! contrôle sans résultat le laisse intact.
+//! continuent mais ne touchent jamais au paquet prêt : une version plus récente sera proposée après son installation.
 //! L'installation est refusée tant qu'une partie, un téléchargement de monde ou un partage est en cours ; un serveur de
 //! groupe actif est arrêté proprement (monde publié, bail relâché) juste avant. État publié par `update://state`, relu par `update_state`.
 use std::path::{Path, PathBuf};
@@ -159,13 +158,12 @@ fn may_start_download(phase: UpdatePhase) -> bool {
     phase == UpdatePhase::Available
 }
 
-/// Pure : en phase `ready` (version `ready`), faut-il remplacer le paquet par la version trouvée `found` ?
-/// Rien trouvé ou même version : non. Version différente (le manifeste ne propose que du plus récent) : oui.
-fn needs_redownload(ready: Option<&str>, found: Option<&str>) -> bool {
-    match found {
-        None => false,
-        Some(f) => ready != Some(f),
-    }
+/// Pure : un téléchargement en échec revient à la version proposée, avec la raison : le joueur peut réessayer.
+fn after_download_failure(s: &mut UpdateState, msg: String) {
+    s.phase = UpdatePhase::Available;
+    s.message = Some(msg);
+    s.downloaded = 0;
+    s.total = None;
 }
 
 /// Contrat avec le front (`UpdateState` dans `src/services/types.ts`).
@@ -327,15 +325,11 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
         Ok(Some(update)) => {
             let (version, notes) = (update.version.clone(), update.body.clone());
             if was_ready {
-                // L'utilisateur a pu installer ou relancer entre-temps : on ne remplace que si c'est toujours `ready`.
+                // Le paquet prêt (téléchargé avec l'accord du joueur) est gardé : la version plus récente sera proposée
+                // après son installation, jamais téléchargée d'office ni à sa place.
+                ctl.busy.store(false, Ordering::SeqCst);
                 let snap = ctl.snapshot();
-                if snap.phase != UpdatePhase::Ready || !needs_redownload(snap.version.as_deref(), Some(&version)) {
-                    ctl.busy.store(false, Ordering::SeqCst);
-                    return if snap.phase == UpdatePhase::Ready { ctl.set(app, |s| s.last_checked = Some(now_secs())) } else { snap };
-                }
-                if let Some(old) = lock(&ctl.pkg).take() {
-                    let _ = std::fs::remove_file(old);
-                }
+                return if snap.phase == UpdatePhase::Ready { ctl.set(app, |s| s.last_checked = Some(now_secs())) } else { snap };
             }
             if let Some(p) = ctl.packaged {
                 ctl.busy.store(false, Ordering::SeqCst);
@@ -430,10 +424,8 @@ async fn download(app: &AppHandle, ctl: &Arc<UpdateCtl>) {
         Err(e) => {
             tracing::warn!("mise à jour : téléchargement impossible : {e}");
             let msg = friendly(&e);
-            ctl.set(app, |s| {
-                s.phase = UpdatePhase::Error;
-                s.message = Some(msg);
-            });
+            *lock(&ctl.update) = Some(update);
+            ctl.set(app, |s| after_download_failure(s, msg));
         }
     }
 }
@@ -622,10 +614,16 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn appimage_running_is_still_writable() {
+        let Some(sleep) = ["/bin/sleep", "/usr/bin/sleep", "/run/current-system/sw/bin/sleep"].into_iter().find(|p| std::path::Path::new(p).is_file()) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("Cubelink.AppImage");
-        std::fs::copy("/bin/sleep", &exe).unwrap();
-        let mut child = std::process::Command::new(&exe).arg("30").spawn().unwrap();
+        std::fs::copy(sleep, &exe).unwrap();
+        // Un fork d'un autre test peut tenir brièvement le fichier ouvert en écriture (ETXTBSY au lancement) : on réessaie.
+        let mut child = (0..20)
+            .find_map(|_| std::process::Command::new(&exe).arg("30").spawn().map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50))).ok())
+            .expect("lancement du faux binaire");
         let writable = super::appimage_writable(exe.to_str().unwrap());
         child.kill().unwrap();
         let _ = child.wait();
@@ -636,7 +634,11 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn appimage_in_readonly_dir_is_not_writable() {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // En root, un dossier 0o555 reste modifiable : le test n'a pas de sens.
+        if std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0) {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("Cubelink.AppImage");
         std::fs::write(&exe, b"x").unwrap();
@@ -718,11 +720,11 @@ mod tests {
     }
 
     #[test]
-    fn ready_ne_remplace_que_par_une_autre_version() {
-        assert!(!needs_redownload(Some("0.2.0"), None), "rien trouvé : on garde le paquet prêt");
-        assert!(!needs_redownload(Some("0.2.0"), Some("0.2.0")), "même version : pas de retéléchargement");
-        assert!(needs_redownload(Some("0.2.0"), Some("0.2.2")), "version plus récente : on remplace");
-        assert!(needs_redownload(None, Some("0.2.2")));
+    fn failed_download_stays_offered_with_its_reason() {
+        let mut s = super::UpdateState::new("0.1.0".into(), super::UpdatePhase::Downloading);
+        super::after_download_failure(&mut s, "Réseau coupé.".into());
+        assert_eq!(s.phase, super::UpdatePhase::Available);
+        assert_eq!(s.message.as_deref(), Some("Réseau coupé."));
     }
 
     #[test]

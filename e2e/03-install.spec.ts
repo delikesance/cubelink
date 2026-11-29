@@ -7,7 +7,6 @@ import {
   suspendProcess, resumeProcess, guestInstance, sha256File, walk, type Progress,
 } from './helpers/e2e2-common';
 
-test.describe.configure({ mode: 'serial' });
 test.setTimeout(240_000);
 
 // Fichiers volumineux (5 x 24 Mo) : ~3 s de transfert en local ; A est gele (suspendu) pour avoir le temps d'agir.

@@ -356,6 +356,7 @@ impl AppState {
         let manifest = hm.manifest;
         let mh = core_lib::manifest::manifest_hash(&manifest);
         let id = format!("{}-{}", &key[..16], &mh[..16]);
+        let (plan_bytes, plan_files) = (plan.to_receive_bytes, plan.to_receive.len() as u32);
         let res = self.backend().receive_files(key.to_string(), id.clone(), plan, cb.clone(), control.clone()).await;
         if control.is_cancelled() {
             return Err(failure_message(&Error::Cancelled, Stage::Receive));
@@ -366,7 +367,11 @@ impl AppState {
             .map_err(|e| self.join_fail("Contrôle du cache", "plan après réception", &e, Stage::Install))?;
         if missing.to_receive_count > 0 {
             tracing::warn!("join : {} objet(s) manquant(s) dans le cache après réception, nouvelle réception", missing.to_receive_count);
-            let again = self.backend().receive_files(key.to_string(), format!("{id}-r"), missing, cb, control.clone()).await;
+            // Seconde passe rapportée au premier plan : la barre ne repart pas de zéro (crate::join_progress).
+            let shown = crate::join_progress::Shown::from_last(lock(last).as_ref(), plan_bytes, plan_files);
+            let first_cb = cb.clone();
+            let cb2: ProgressFn = Arc::new(move |p| first_cb(crate::join_progress::continue_from(p, shown)));
+            let again = self.backend().receive_files(key.to_string(), format!("{id}-r"), missing, cb2, control.clone()).await;
             if control.is_cancelled() {
                 return Err(failure_message(&Error::Cancelled, Stage::Receive));
             }

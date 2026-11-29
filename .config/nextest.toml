@@ -8,6 +8,12 @@ scene = { max-threads = 1 }
 filter = "package(cubelink-host)"
 test-group = "scene"
 
+# Les scénarios réseau de bout en bout (hearth_flow, jusqu'à ~2 min chacun) partent en premier : lancés en fin de
+# passage, ils allongeaient la queue de ~2 min alors que les autres binaires avaient fini.
+[[profile.default.overrides]]
+filter = "binary(hearth_flow) | binary(hearth_net) | binary(join_errors) | binary(launcher_import)"
+priority = 100
+
 [profile.default]
 slow-timeout = { period = "60s" }
 

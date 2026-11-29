@@ -1331,6 +1331,11 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
       setUpdate({ last_checked: Math.floor(Date.now() / 1000), ...updateCheckPatch });
       return { ...updateSt };
     },
+    updateDownload: async () => {
+      if (updateSt.phase !== "available") throw new Error("Aucune mise à jour à télécharger.");
+      setUpdate({ phase: "downloading", downloaded: 0, total: null });
+      return { ...updateSt };
+    },
     updateInstall: async () => {
       if (updateSt.phase !== "ready") throw new Error("Aucune mise à jour prête à installer.");
     },

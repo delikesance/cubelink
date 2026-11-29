@@ -213,6 +213,7 @@ export function createTauriServices(): Services {
     onTransferErrorDetails: (cb) => on("transfer://error_details", cb),
     updateState: () => commands.updateState(),
     updateCheck: () => commands.updateCheck(),
+    updateDownload: () => commands.updateDownload(),
     updateInstall: () => done(commands.updateInstall()),
     onUpdateState: (cb) => on("update://state", cb),
     onTunnelState: (cb) => on("tunnel://state", cb),

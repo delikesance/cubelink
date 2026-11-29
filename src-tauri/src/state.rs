@@ -280,17 +280,14 @@ impl P2pBackend for PendingBackend {
             None => *lock(&self.name) = Some(name.to_string()),
         }
     }
-    fn code_hints(&self) -> (Option<String>, Vec<String>) {
-        self.current().map(|b| b.code_hints()).unwrap_or((None, vec![]))
-    }
     fn set_code_token(&self, token: p2p_lib::friend_code::Token) {
         if let Some(b) = self.current() {
             b.set_code_token(token);
         }
     }
-    fn refresh_friend_addrs(&self, public_key: String, addrs: Vec<std::net::SocketAddr>) {
+    fn recontact_friend(&self, public_key: String) {
         if let Some(b) = self.current() {
-            b.refresh_friend_addrs(public_key, addrs);
+            b.recontact_friend(public_key);
         }
     }
     fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, Result<VerifyCode, String>> {

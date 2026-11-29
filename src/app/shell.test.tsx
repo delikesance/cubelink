@@ -42,7 +42,7 @@ describe("routeur", () => {
   });
 
   describe("lien ami ouvert depuis le système", () => {
-    const LINK = "cubelink://add/mcl1-0123456789abcdef0123";
+    const LINK = "cubelink://add/mcl2-0123456789abcdef0123";
     const field = () => screen.findByLabelText("Code ami de ton ami") as Promise<HTMLInputElement>;
 
     it("Cubelink ouvert : Paramètres > Amis, champ prérempli, rien d'envoyé", async () => {
@@ -89,7 +89,7 @@ describe("routeur", () => {
   });
 
   it("lien ami pendant un transfert : l'utilisateur reste sur l'écran, le lien est repris à la sortie", async () => {
-    const LINK = "cubelink://add/mcl1-0123456789abcdef0123";
+    const LINK = "cubelink://add/mcl2-0123456789abcdef0123";
     const svc = createFakeServices({ tickMs: 0 });
     render(<Shell services={svc} />);
     go("#/join");

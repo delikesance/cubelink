@@ -268,7 +268,7 @@ export interface Services {
   friendSendRequest(code: string): Promise<VerifyCode>;
   /** Annule la demande envoyée avec ce code : le pair est libéré tout de suite, la demande disparaît chez lui. Idempotent. */
   friendCancelRequest(code: string): Promise<void>;
-  /** Reprend les adresses du code ami actuel d'un ami déjà accepté et le recontacte ; rend son nom. Un code court sans adresse sonde l'ami via la DHT. Refusé si ce n'est pas un ami. */
+  /** Reprend les adresses du code ami actuel d'un ami déjà accepté et le recontacte ; rend son nom. Recontacte l'ami (ses adresses viennent de la DHT). Refusé si ce n'est pas un ami. */
   friendRefreshFromCode(code: string): Promise<string>;
   friendRequests(q: FriendRequestsQuery): Promise<FriendRequestsPage>;
   friendAccept(publicKey: string): Promise<void>;

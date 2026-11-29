@@ -16,7 +16,6 @@ use p2p_lib::friends_db::FriendsDb;
 use p2p_lib::identity::Identity;
 use p2p_lib::manifest_channel::{fetch_manifest, ManifestServer, MANIFEST_ALPN};
 use p2p_lib::presence::{PresenceService, PRESENCE_ALPN};
-use p2p_lib::relay::{endpoint_addr_from_payload, endpoint_addr_info};
 use p2p_lib::transfer::send::{
     AllowList, BlobTransport, FetchRequest, Host, IrohTransport, ServeIndex, ServeLimits, CONTROL_ALPN,
 };
@@ -126,13 +125,14 @@ async fn one_router_carries_every_protocol() {
         .accept(PRESENCE_ALPN, guest.presence.handler())
         .spawn();
 
-    // Adresse de l'hôte via le code ami (EndpointAddrInfo -> payload -> EndpointAddr).
-    let payload = endpoint_addr_info(&host.ep.addr(), None).into_payload(host.ident.public_key().to_bytes(), host.friends.code_token());
-    assert!(!payload.addrs.is_empty());
+    // Code ami de l'hôte : sa clé seule. L'invité trouve son adresse par la découverte (ici un annuaire en mémoire,
+    // la DHT en production).
+    let payload = friend_code::FriendCodePayload { public_key: host.ident.public_key().to_bytes(), token: host.friends.code_token() };
     let code = friend_code::encode(&payload);
-    let parsed = friend_code::parse(&code).unwrap();
-    let host_addr = endpoint_addr_from_payload(&parsed).unwrap();
-    assert_eq!(host_addr.id, host.ep.id());
+    let book = iroh::address_lookup::MemoryLookup::new();
+    book.add_endpoint_info(host.ep.addr());
+    guest.ep.address_lookup().unwrap().add(book);
+    let host_addr = iroh::EndpointAddr::new(host.ep.id());
 
     // 1) ami : l'invité demande, l'hôte accepte.
     guest.friends.send_request(&code).await.unwrap();

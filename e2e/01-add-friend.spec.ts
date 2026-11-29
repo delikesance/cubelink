@@ -61,7 +61,7 @@ test('T1 negatif : code invalide, soi-meme, refus', async ({ world }) => {
   await appB.page.getByRole('button', { name: 'Envoyer la demande' }).click();
   await expect(appB.page.getByText(/Ce code n'est pas reconnu/)).toBeVisible();
   await expect(appB.page.getByLabel(/^Code de vérification : /)).toHaveCount(0);
-  await input.fill('mcl1-court');
+  await input.fill('mcl2-court');
   await appB.page.getByRole('button', { name: 'Envoyer la demande' }).click();
   await expect(appB.page.getByText(/Ce code n'est pas reconnu/)).toBeVisible();
   expect((await invoke<{ total: number }>(appA.page, 'friend_requests', { offset: 0, limit: 5 })).total).toBe(0);

@@ -42,7 +42,7 @@ Les secrets ne sont donnés qu'aux étapes `tauri build` (jamais dans l'environn
 - Le schéma est déclaré dans `tauri.conf.json` (`plugins.deep-link.desktop.schemes`) : le bundler l'écrit dans le MSI (registre) et dans le `.desktop` des .deb/.rpm/AppImage (`MimeType=x-scheme-handler/cubelink`). `scripts/rpm-smoke.sh` vérifie le `.desktop` du .rpm.
 - MSIX : `uap:Protocol` dans `packaging/msix/AppxManifest.xml`. L'AppImage se réenregistre à chaque démarrage (`~/.local/share/applications/cubelink-handler.desktop`, `xdg-mime`) ; le MSI se réenregistre au démarrage s'il manque (clé du registre de l'utilisateur).
 - Essai réel Linux (démarrage à froid avec le lien, second lancement transmis à l'instance ouverte) : `xvfb-run -a dbus-run-session -- node e2e/linux/friend-link-real.mjs`. Non vérifié en réel : clic depuis un navigateur, registre MSI, MSIX (le lien arrive-t-il en argument de ligne de commande), .rpm.
-- Discord ne rend pas un schéma inconnu cliquable : le code `mcl1-…` reste le moyen principal de partage ; une page de redirection statique reste à faire.
+- Discord ne rend pas un schéma inconnu cliquable : le code `mcl2-…` reste le moyen principal de partage ; une page de redirection statique reste à faire.
 
 ## Limites connues
 - MSI : installation « par machine » (demande les droits administrateur) ; l'ancien NSIS s'installait par utilisateur.

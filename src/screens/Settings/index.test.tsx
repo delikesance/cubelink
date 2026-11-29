@@ -32,9 +32,11 @@ describe("test de connexion", () => {
     expect(lbl({ ipv6: true, port_mapped: false })).toBe("ok:Probablement joignable");
     expect(lbl({ ipv4_public: true, port_mapped: false })).toBe("ok:Probablement joignable");
     expect(lbl({ ipv6: true })).toBe("ok:Joignable");
-    expect(lbl({ port_mapped: false })).toBe("warn:Peu joignable");
+    expect(lbl({ port_mapped: false })).toBe("warn:Joignable sous condition");
     const w = netVerdict({ ipv6: false, ipv4_public: false, port_mapped: false });
-    expect(w.summary).toMatch(/même réseau local/);
+    // Un ami joignable te rejoint quand même (la présence garde un passage ouvert vers lui) : ne pas prétendre le contraire.
+    expect(w.summary).toMatch(/s'il est lui-même joignable/);
+    expect(w.summary).not.toMatch(/ne peuvent pas se connecter à toi/);
     expect(JSON.stringify(w)).not.toMatch(/relais de secours|n0/i);
   });
 
@@ -45,7 +47,7 @@ describe("test de connexion", () => {
     render(<Shell services={services} />);
     goTab("Réseau");
     fireEvent.click(await screen.findByRole("button", { name: "Tester ma connexion" }));
-    expect(await screen.findByText("Peu joignable")).toBeTruthy();
+    expect(await screen.findByText("Joignable sous condition")).toBeTruthy();
     expect(screen.getByText(/non ouvert/)).toBeTruthy();
     expect(spy).toHaveBeenCalledTimes(1);
   });

@@ -97,7 +97,9 @@ export interface NetVerdict { tone: NetTone; label: string; summary: string; che
 /**
  * Aucun relais ni serveur tiers : tes amis ne te joignent que par une adresse directe (IPv6 globale, IPv4 publique ou
  * port ouvert sur ta box). On ne peut pas vérifier depuis l'appareil qu'un pare-feu ne la filtre pas : d'où
- * « probablement ». Sans aucune de ces adresses, tu ne peux te connecter qu'à un ami qui, lui, est joignable.
+ * « probablement ». Sans aucune de ces adresses, un ami joignable peut quand même te rejoindre : les sondes de présence
+ * sortantes (`p2p/src/presence.rs`) gardent un passage ouvert dans tes NAT vers son adresse. Seuls deux amis tous deux
+ * dans ce cas ne peuvent pas se connecter.
  */
 export function netVerdict(t: NetTest): NetVerdict {
   const checks: NetCheck[] = [
@@ -112,7 +114,7 @@ export function netVerdict(t: NetTest): NetVerdict {
   if (t.ipv6 || t.ipv4_public) {
     return v("ok", "Probablement joignable", "Tu as une adresse publique : tes amis devraient pouvoir se connecter directement à toi, sauf si un pare-feu la bloque.");
   }
-  return v("warn", "Peu joignable", "Tes amis ne peuvent pas se connecter à toi, sauf sur le même réseau local. Toi, tu peux rejoindre un ami qui est joignable. Active l'UPnP sur ta box ou l'IPv6 pour y remédier.");
+  return v("warn", "Joignable sous condition", "Pas d'adresse publique ni de port ouvert : un ami peut quand même te rejoindre s'il est lui-même joignable, car Cubelink garde un passage ouvert avec lui. Entre deux amis dans ton cas, la connexion échoue. Active l'UPnP sur ta box ou l'IPv6 pour être joignable par tous.");
 }
 
 /** Icônes Iconoir (trait) : réussite, avertissement, échec, non mesuré. */

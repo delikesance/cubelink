@@ -288,6 +288,11 @@ impl P2pBackend for PendingBackend {
             b.set_code_token(token);
         }
     }
+    fn refresh_friend_addrs(&self, public_key: String, addrs: Vec<std::net::SocketAddr>) {
+        if let Some(b) = self.current() {
+            b.refresh_friend_addrs(public_key, addrs);
+        }
+    }
     fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, Result<VerifyCode, String>> {
         Box::pin(async move { self.wait().await?.send_request(target, my_name).await })
     }

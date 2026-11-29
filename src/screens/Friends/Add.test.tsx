@@ -180,12 +180,49 @@ describe("onglet Ajouter un ami", () => {
   });
 
   it("erreur du service affichée en alerte, champ conservé", async () => {
-    setup({ friendSendRequest: async () => { throw new Error("Ce code est déjà dans ta liste d'amis."); } });
+    setup({ friendSendRequest: async () => { throw new Error("Une demande est déjà en cours pour ce pair."); } });
     fireEvent.change(input(), { target: { value: VALID } });
     fireEvent.click(sendBtn());
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toMatch(/déjà dans ta liste/);
+    expect(alert.textContent).toMatch(/déjà en cours/);
     await waitFor(() => expect(input().value).toBe(VALID));
+  });
+
+
+  it("code d'un ami déjà présent : « Déjà dans tes amis. » puis mise à jour de ses adresses", async () => {
+    const refresh = vi.fn(async () => "Alex");
+    setup({
+      friendSendRequest: async () => { throw new Error("cette personne est déjà dans vos amis"); },
+      friendRefreshFromCode: refresh,
+    });
+    fireEvent.change(input(), { target: { value: `  ${VALID} ` } });
+    fireEvent.click(sendBtn());
+    expect(await screen.findByText("Déjà dans tes amis.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mettre à jour ses adresses" }));
+    expect(await screen.findByText("Adresses de Alex mises à jour : Cubelink le recontacte.")).toBeTruthy();
+    expect(refresh).toHaveBeenCalledWith(VALID);
+  });
+
+  it("mise à jour refusée : l'erreur du service est affichée, le bouton reste", async () => {
+    setup({
+      friendSendRequest: async () => { throw new Error("cette personne est déjà dans vos amis"); },
+      friendRefreshFromCode: async () => { throw new Error("Ce code ami ne contient aucune adresse : demande à ton ami de te renvoyer son code actuel."); },
+    });
+    fireEvent.change(input(), { target: { value: VALID } });
+    fireEvent.click(sendBtn());
+    fireEvent.click(await screen.findByRole("button", { name: "Mettre à jour ses adresses" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/aucune adresse/);
+    expect(screen.getByRole("button", { name: "Mettre à jour ses adresses" })).toBeTruthy();
+  });
+
+  it("modifier le code fait disparaître la proposition", async () => {
+    setup({ friendSendRequest: async () => { throw new Error("cette personne est déjà dans vos amis"); } });
+    fireEvent.change(input(), { target: { value: VALID } });
+    fireEvent.click(sendBtn());
+    await screen.findByText("Déjà dans tes amis.");
+    fireEvent.change(input(), { target: { value: VALID + "0" } });
+    expect(screen.queryByText("Déjà dans tes amis.")).toBeNull();
   });
 
   it("Coller : lit le presse-papiers, repli silencieux sinon", async () => {

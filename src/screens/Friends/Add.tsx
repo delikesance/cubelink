@@ -4,6 +4,7 @@ import { useServices } from "../../app/context";
 import { takeFriendLink, usePendingFriendLink } from "../../app/friendLink";
 import { clearOutgoing, trackOutgoing, type Outgoing, useOutgoing, useOutgoingIntake } from "../../app/outgoingRequest";
 import { Button } from "../../ui";
+import AlreadyFriend, { isAlreadyFriendError } from "./AlreadyFriend";
 
 const ErrIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></svg>
@@ -33,7 +34,9 @@ function messageOf(e: unknown): string {
 type Status =
   | { step: "idle" }
   | { step: "sending" }
-  | { step: "error"; message: string };
+  | { step: "error"; message: string }
+  /** Le code est celui d'un ami déjà accepté : on propose de mettre ses adresses à jour. */
+  | { step: "already" };
 
 export default function Add() {
   const services = useServices();
@@ -68,7 +71,7 @@ export default function Add() {
     setValue(link);
     setTouched(true);
     setFromLink(true);
-    setStatus((s) => (s.step === "error" ? { step: "idle" } : s));
+    setStatus((s) => (s.step === "error" || s.step === "already" ? { step: "idle" } : s));
     if (outgoing?.step === "answered") clearOutgoing();
     inputRef.current?.focus();
   }, [incoming, busy, outgoing]);
@@ -88,7 +91,7 @@ export default function Add() {
   const onChange = (v: string) => {
     setValue(v);
     setFromLink(false);
-    if (status.step === "error") setStatus({ step: "idle" });
+    if (status.step === "error" || status.step === "already") setStatus({ step: "idle" });
   };
 
   const paste = async () => {
@@ -124,7 +127,8 @@ export default function Add() {
     } catch (e) {
       // Annulé pendant l'envoi (déjà revenu au champ) ou écran quitté : rien à afficher.
       if (!alive.current || gen !== generation.current) return;
-      setStatus({ step: "error", message: messageOf(e) });
+      const message = messageOf(e);
+      setStatus(isAlreadyFriendError(message) ? { step: "already" } : { step: "error", message });
     }
   };
 
@@ -200,6 +204,8 @@ export default function Add() {
       )}
       {fieldError && <p id="add-error" className="add-error"><ErrIcon />{fieldError}</p>}
       {serviceError && <p id="add-svc-error" className="add-error" role="alert"><ErrIcon />{serviceError}</p>}
+
+      {status.step === "already" && <AlreadyFriend key={value.trim()} code={value.trim()} />}
 
       {outgoing?.step === "sent" && (
         <div className="add-sent">

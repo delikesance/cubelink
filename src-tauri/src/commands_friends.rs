@@ -55,7 +55,9 @@ impl AppState {
         let stored = std::fs::read_to_string(&self.paths.code_token_file)
             .ok()
             .and_then(|s| hex::decode(s.trim()).ok())
-            .and_then(|b| friend_code::Token::try_from(b).ok());
+            .and_then(|b| friend_code::Token::try_from(b).ok())
+            // Ancien jeton long (codes `mcl1-` d'avant la DHT) : il ne tient pas dans un code court, il est remplacé.
+            .filter(friend_code::is_short_token);
         let token = stored.unwrap_or_else(|| {
             let t = friend_code::new_token();
             // Écriture ratée : le jeton reste valable pour cette session (le code affiché et le jeton
@@ -135,7 +137,7 @@ impl AppState {
         let payload = friend_code::parse(code).map_err(|e| match e {
             // Code d'une autre version : le dire plutôt que « invalide » (le code est correct, le format a changé).
             Error::Invalid(m) if m == friend_code::LEGACY_CODE_MSG || m == friend_code::NEWER_CODE_MSG => m,
-            _ => "code ami invalide : vérifiez qu'il commence par mcl1-".to_string(),
+            _ => "code ami invalide : vérifiez qu'il commence par mcl2- (ou mcl1-)".to_string(),
         })?;
         let key = payload.public_key.iter().map(|b| format!("{b:02x}")).collect::<String>();
         if key == self.identity.public_key_hex() {
@@ -183,7 +185,7 @@ impl AppState {
     /// lui. Idempotent (rien en cours, ou déjà décidée : `Ok`). Pas de vérification « déjà ami » ici : on peut annuler
     /// juste après une acceptation.
     pub fn friend_cancel_request(&self, code: &str) -> Result<(), String> {
-        let payload = friend_code::parse(code).map_err(|_| "code ami invalide : vérifiez qu'il commence par mcl1-".to_string())?;
+        let payload = friend_code::parse(code).map_err(|_| "code ami invalide : vérifiez qu'il commence par mcl2- (ou mcl1-)".to_string())?;
         let key = hex::encode(payload.public_key);
         self.backend().cancel_request(&key);
         Ok(())
@@ -249,7 +251,7 @@ pub async fn net_test(state: State<'_, Arc<AppState>>) -> Result<crate::p2p_back
     state.backend().net_test().await
 }
 
-/// Mon code ami (`mcl1-…`, format v2) : clé publique, **jeton aléatoire de 16 octets** (fichier `p2p/friend_code_token`, créé au premier appel), indices de connexion. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes.
+/// Mon code ami court (`mcl2-…`, 64 caractères) : clé publique et **jeton aléatoire de 6 octets** (fichier `p2p/friend_code_token`, créé au premier appel ; un ancien jeton long est remplacé), sans aucune adresse : l'ami retrouve nos adresses dans la DHT Mainline. Sans DHT (mode test), format v2 `mcl1-…` avec les adresses IP. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
 pub fn friend_my_code(state: State<'_, Arc<AppState>>) -> Result<FriendCode, String> {
@@ -434,6 +436,21 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&st.paths.code_token_file).unwrap(), hex::encode(t_b));
         let (st2, _) = test_state(dir.path());
         assert_eq!(friend_code::parse(&st2.friend_my_code().0).unwrap().token, t_b);
+    }
+
+    /// Un ancien jeton long (codes `mcl1-` d'avant la DHT) ne tient pas dans un code court : il est remplacé, une fois.
+    #[test]
+    fn ancien_jeton_long_remplace_par_un_jeton_court() {
+        let dir = tempfile::tempdir().unwrap();
+        let (st, _) = test_state(dir.path());
+        std::fs::write(&st.paths.code_token_file, hex::encode([7u8; friend_code::TOKEN_LEN])).unwrap();
+        let code = st.friend_my_code().0;
+        assert!(code.starts_with("mcl2-"), "{code}");
+        let t = friend_code::parse(&code).unwrap().token;
+        assert!(friend_code::is_short_token(&t));
+        assert_eq!(std::fs::read_to_string(&st.paths.code_token_file).unwrap(), hex::encode(t));
+        let (st2, _) = test_state(dir.path());
+        assert_eq!(st2.friend_my_code().0, code, "stable ensuite");
     }
 
     #[test]

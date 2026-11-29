@@ -34,7 +34,7 @@ Pas de compte Cubelink, pas de serveur à louer, pas de téléchargement manuel.
 | | |
 |---|---|
 | **Rejoindre en un clic** | Le profil invité est isolé de tes instances : le bon loader, la bonne version de Java, les mods de l'hôte (configs, `kubejs/` et `defaultconfigs/` compris). Seuls les fichiers qui te manquent sont transférés, par morceaux vérifiés par hash (SHA-256). |
-| **Pair-à-pair** | Connexions QUIC directes entre amis ([Iroh](https://www.iroh.computer/)), sans relais ni annuaire tiers (aucun serveur n'est contacté pour relier deux amis). Le port est ouvert sur la box (UPnP). Limite assumée : deux amis tous deux derrière un NAT strict ou un CGNAT, sans IPv6 ni UPnP, peuvent ne pas se joindre, en attendant la découverte par DHT Mainline (#136) et des relais Cubelink. |
+| **Pair-à-pair** | Connexions QUIC directes entre amis ([Iroh](https://www.iroh.computer/)), sans relais. Les adresses se retrouvent par la DHT Mainline (le réseau BitTorrent), à partir de la seule clé publique : le code ami est court (`mcl2-…`). Le port est ouvert sur la box (UPnP). Deux amis tous deux derrière un pare-feu ou un NAT fermé se rejoignent en s'envoyant leur demande en même temps. |
 | **Modpacks et mods** | Parcourir Modrinth et CurseForge, installer un modpack, importer un `.mrpack`, activer, retirer ou ajouter des mods à une instance. |
 | **Cache par hash** | Un fichier n'est téléchargé qu'une seule fois, puis partagé entre les instances par lien physique. |
 | **Compte Microsoft** | Connexion directe entre ton appareil et Microsoft : Cubelink ne voit jamais ton mot de passe. Plusieurs comptes possibles. |
@@ -164,7 +164,7 @@ Le dépôt est prêt pour les agents : [`CLAUDE.md`](CLAUDE.md) décrit le flux 
 - [x] La Scène : le jeu dans la fenêtre du lanceur (Windows, Linux X11)
 - [ ] Essai réel à deux machines distantes, pour valider le jeu à plusieurs de bout en bout
 - [ ] Validation de la version Linux
-- [ ] Retrouver un ami dont l'adresse a changé par la DHT Mainline, sans serveur tiers (aujourd'hui : indices du code ami et adresses mémorisées)
+- [x] Retrouver un ami dont l'adresse a changé par la DHT Mainline, sans serveur du projet
 
 L'état détaillé vit dans [`plan.md`](plan.md) et [`docs/architecture.md`](docs/architecture.md).
 

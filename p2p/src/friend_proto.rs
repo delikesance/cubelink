@@ -34,6 +34,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 
 use crate::friend_code;
+use crate::friend_crossing::{crossing, Crossing};
 use crate::friends_db::{Direction, FriendsDb};
 use crate::identity::Identity;
 use crate::presence::{observed_addr, AddrSink};
@@ -70,6 +71,18 @@ pub const TOKEN_REFUSED: u32 = 2;
 const TOKEN_REFUSED_REASON: &[u8] = b"code ami perime";
 /// Code de fermeture applicatif : le demandeur a annulé sa demande (distinct de `TOKEN_REFUSED`).
 const CANCELLED: u32 = 3;
+/// Code de fermeture applicatif : l'ami nous envoie aussi une demande, c'est la sienne qui est gardée.
+const CROSSED: u32 = 4;
+const CROSSED_REASON: &[u8] = b"demandes croisees";
+/// Pause entre deux tentatives de connexion pendant la composition : doublée à chaque échec, plafonnée.
+const DIAL_PAUSE: Duration = Duration::from_secs(2);
+const DIAL_PAUSE_MAX: Duration = Duration::from_secs(10);
+/// Fréquence à laquelle une tentative en cours vérifie qu'elle n'a pas été annulée.
+const DIAL_CHECK: Duration = Duration::from_millis(200);
+/// Notre demande cède devant celle de l'ami, envoyée au même moment.
+pub const CROSSED_MSG: &str = "Ton ami t'a envoyé sa demande en même temps : elle t'attend dans tes demandes d'ami. Compare le code de vérification, puis accepte-la.";
+/// Ami resté injoignable pendant toute la fenêtre de composition.
+pub const UNREACHABLE_MSG: &str = "Ton ami est injoignable pour l'instant (hors ligne, ou un pare-feu bloque Cubelink chez lui). Demande-lui de coller ton code et d'envoyer sa demande en même temps que toi : vos deux demandes s'ouvriront le passage.";
 /// Message montré à l'utilisateur quand l'hôte refuse notre jeton.
 pub const STALE_CODE_MSG: &str = "Ce code ami n'est plus valide : demande à ton ami de te renvoyer son code actuel.";
 
@@ -110,6 +123,9 @@ pub struct FriendConfig {
     pub io_timeout: Duration,
     /// Durée d'attente de la décision de l'utilisateur.
     pub decision_ttl: Duration,
+    /// Durée pendant laquelle une demande recompose un ami injoignable (adresse pas encore trouvée dans la DHT,
+    /// pare-feu fermé) : assez pour que l'ami, prévenu, envoie la sienne et que les deux se croisent.
+    pub dial_window: Duration,
 }
 
 impl Default for FriendConfig {
@@ -122,6 +138,7 @@ impl Default for FriendConfig {
             max_concurrent_handshakes: 32,
             io_timeout: Duration::from_secs(15),
             decision_ttl: Duration::from_secs(600),
+            dial_window: Duration::from_secs(120),
         }
     }
 }
@@ -311,11 +328,11 @@ fn check_header(m: &Msg, expected_from: Option<&[u8; 32]>, me: &[u8; 32]) -> Res
     Ok(())
 }
 
-/// L'hôte a-t-il refusé notre jeton (fermeture applicative [`TOKEN_REFUSED`]) ? L'erreur du flux peut
-/// arriver avant l'enregistrement de la raison de fermeture : on attend brièvement.
-async fn token_refused(conn: &Connection) -> bool {
+/// L'hôte a-t-il fermé avec ce code applicatif ([`TOKEN_REFUSED`], [`CROSSED`]) ? L'erreur du flux peut arriver avant
+/// l'enregistrement de la raison de fermeture : on attend brièvement.
+async fn closed_with(conn: &Connection, code: u32) -> bool {
     let is_refusal = |c: &Connection| {
-        matches!(c.close_reason(), Some(ConnectionError::ApplicationClosed(a)) if u64::from(a.error_code) == u64::from(TOKEN_REFUSED))
+        matches!(c.close_reason(), Some(ConnectionError::ApplicationClosed(a)) if u64::from(a.error_code) == u64::from(code))
     };
     if is_refusal(conn) {
         return true;
@@ -368,9 +385,14 @@ struct State {
 }
 
 /// Demande sortante en cours : sa génération, et de quoi l'annuler quand elle attend la décision.
+#[derive(Default)]
 struct Outgoing {
     id: u64,
     cancel: Option<oneshot::Sender<()>>,
+    /// La connexion vers l'ami a abouti (voir [`crate::friend_crossing`]).
+    connected: bool,
+    /// L'ami nous a envoyé sa demande au même moment et c'est la sienne qui est gardée.
+    superseded: bool,
 }
 
 struct Shared {
@@ -490,6 +512,12 @@ impl Shared {
             conn.close(TOKEN_REFUSED.into(), TOKEN_REFUSED_REASON);
             return Err(Error::Auth("jeton du code ami absent ou périmé".into()));
         }
+        // Demande croisée (voir `friend_crossing`) : refus immédiat si la nôtre est gardée ; sinon la nôtre ne cède
+        // qu'une fois celle-ci admise et sa poignée de main faite (plus bas), jamais pour une demande qui échoue.
+        if self.crossing_for(&peer, &m1.from) == Crossing::KeepMine {
+            conn.close(CROSSED.into(), CROSSED_REASON);
+            return Err(Error::Other("demandes croisées : la nôtre est gardée".into()));
+        }
         let adm = self.admit(&peer, commit_a)?;
 
         let nonce_b = random32();
@@ -512,6 +540,10 @@ impl Shared {
         write_frame(send, &self.sign(m1.from, Body::Reveal { session, nonce: nonce_b })).await?;
         // Poignée de main terminée : la suite (SQLite, attente de décision) ne coûte plus de CPU de handshake.
         drop(permit);
+        if !self.yield_to_incoming(&peer, &m1.from) {
+            conn.close(CROSSED.into(), CROSSED_REASON);
+            return Err(Error::Other("demandes croisées : la nôtre est gardée".into()));
+        }
 
         let code = verify_code(&self.me, &m1.from, &nonce_b, &nonce_a);
         let req = FriendRequest { public_key: peer.clone(), name: name.clone(), verify_code: code, received_at: now_secs() as i64 };
@@ -554,6 +586,31 @@ impl Shared {
         let _ = d.reply.send(written.map_err(|e| Error::Network(e.to_string())));
         conn.close(0u32.into(), b"done");
         Ok(())
+    }
+
+    /// Décision de croisement pour une demande reçue de `peer`, sans rien changer ([`crate::friend_crossing`]).
+    fn crossing_for(&self, peer: &str, from: &[u8; 32]) -> Crossing {
+        let st = lock(&self.state);
+        crossing(st.outgoing.get(peer).map(|o| o.connected), &self.me, from)
+    }
+
+    /// Demande reçue admise et poignée de main faite : notre demande vers ce pair, s'il y en a une, cède. Réévaluée ici
+    /// (notre connexion a pu aboutir entre-temps). Faux : la nôtre est gardée, celle-ci doit être refusée.
+    fn yield_to_incoming(&self, peer: &str, from: &[u8; 32]) -> bool {
+        let mut st = lock(&self.state);
+        let Some(o) = st.outgoing.get_mut(peer) else {
+            return true;
+        };
+        match crossing(Some(o.connected), &self.me, from) {
+            Crossing::KeepMine => false,
+            Crossing::None | Crossing::StopDialing | Crossing::YieldMine => {
+                o.superseded = true;
+                if let Some(tx) = o.cancel.take() {
+                    let _ = tx.send(());
+                }
+                true
+            }
+        }
     }
 
     /// Retire une demande qui ne peut plus être décidée (flux fermé, délai écoulé, écriture échouée) et
@@ -720,7 +777,7 @@ impl FriendService {
         }
         // Sans relais ni annuaire (#55), seules les IP du code permettent de joindre le pair. Un code d'une ancienne
         // version n'a que le relais n0 de son auteur : inutilisable, on le dit en clair plutôt que d'échouer en réseau.
-        if !payload.addrs.iter().any(|a| a.parse::<SocketAddr>().is_ok()) {
+        if !friend_code::is_short_token(&payload.token) && !payload.addrs.iter().any(|a| a.parse::<SocketAddr>().is_ok()) {
             return Err(Error::Invalid(OLD_CODE_MESSAGE.into()));
         }
         let peer = hex::encode(peer_bytes);
@@ -734,7 +791,7 @@ impl FriendService {
             }
             st.next_out += 1;
             let id = st.next_out;
-            st.outgoing.insert(peer.clone(), Outgoing { id, cancel: None });
+            st.outgoing.insert(peer.clone(), Outgoing { id, ..Outgoing::default() });
             id
         };
         let guard = OutGuard { shared: sh.clone(), peer: peer.clone(), id: out_id };
@@ -747,10 +804,7 @@ impl FriendService {
         }
 
         let t = sh.cfg.io_timeout;
-        let conn = tokio::time::timeout(t * 2, self.endpoint.connect(addr, ALPN))
-            .await
-            .map_err(|_| Error::Network("connexion : délai dépassé".into()))?
-            .map_err(net)?;
+        let conn = self.dial(addr, &peer, out_id).await?;
         let (mut send, mut recv) = tokio::time::timeout(t, conn.open_bi())
             .await
             .map_err(|_| Error::Network("délai dépassé".into()))?
@@ -766,7 +820,7 @@ impl FriendService {
         let frame = match first {
             Ok(f) => f,
             // L'hôte a fermé avec le code « jeton périmé » : message clair plutôt qu'une erreur réseau.
-            Err(e) => return Err(if token_refused(&conn).await { Error::Other(STALE_CODE_MSG.into()) } else { e }),
+            Err(e) => return Err(self.handshake_error(&conn, &peer, out_id, e).await),
         };
         let m = decode(&frame)?;
         check_header(&m, Some(&peer_bytes), &sh.me)?;
@@ -800,6 +854,10 @@ impl FriendService {
         {
             let mut st = lock(&sh.state);
             match st.outgoing.get_mut(&peer) {
+                Some(o) if o.id == out_id && o.superseded => {
+                    conn.close(CANCELLED.into(), b"annulee");
+                    return Err(Error::Other(CROSSED_MSG.into()));
+                }
                 Some(o) if o.id == out_id => o.cancel = Some(cancel_tx),
                 _ => return Err(Error::Other("Demande annulée.".into())),
             }
@@ -842,12 +900,90 @@ impl FriendService {
             if cancelled {
                 // Flux et connexion fermés sans décision : chez l'ami, la demande disparaît (`RequestRemoved`).
                 conn.close(CANCELLED.into(), b"annulee");
+                // Cédée à la demande croisée de l'ami (rare : les deux connexions avaient abouti) : l'interface, qui
+                // attendait une réponse, est prévenue ; la demande de l'ami s'affiche à côté.
+                if lock(&shared.state).outgoing.get(&hex::encode(peer_bytes)).is_some_and(|o| o.id == out_id && o.superseded) {
+                    (shared.sink)(FriendEvent::Expired(hex::encode(peer_bytes)));
+                }
             } else {
                 let _ = send.finish();
                 conn.close(0u32.into(), b"ok");
             }
         });
         Ok(code)
+    }
+
+    /// Compose l'ami jusqu'à le joindre, pendant `dial_window` : son adresse peut tarder à venir de la DHT, et un pare-feu
+    /// fermé s'ouvre dès que l'ami nous compose à son tour (demandes croisées). S'arrête si la demande est annulée ou
+    /// si celle de l'ami, arrivée entre-temps, est gardée.
+    async fn dial(&self, addr: EndpointAddr, peer: &str, out_id: u64) -> Result<Connection> {
+        let sh = &self.shared;
+        let deadline = Instant::now() + sh.cfg.dial_window;
+        let mut pause = DIAL_PAUSE;
+        loop {
+            self.still_dialing(peer, out_id)?;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Error::Other(UNREACHABLE_MSG.into()));
+            }
+            let attempt = tokio::time::timeout(sh.cfg.io_timeout.min(left), self.endpoint.connect(addr.clone(), ALPN));
+            tokio::pin!(attempt);
+            // Une annulation (ou la demande croisée de l'ami) arrête la tentative en cours sans attendre son délai.
+            let outcome = loop {
+                tokio::select! {
+                    r = &mut attempt => break r,
+                    () = tokio::time::sleep(DIAL_CHECK) => self.still_dialing(peer, out_id)?,
+                }
+            };
+            match outcome {
+                Ok(Ok(conn)) => {
+                    let mut st = lock(&sh.state);
+                    return match st.outgoing.get_mut(peer) {
+                        Some(o) if o.id == out_id && !o.superseded => {
+                            o.connected = true;
+                            Ok(conn)
+                        }
+                        Some(o) if o.id == out_id => Err(Error::Other(CROSSED_MSG.into())),
+                        _ => Err(Error::Other("Demande annulée.".into())),
+                    };
+                }
+                Ok(Err(e)) => tracing::debug!("ami pas encore joignable : {e}"),
+                Err(_) => tracing::debug!("ami pas encore joignable : délai de connexion"),
+            }
+            self.pause(pause.min(deadline.saturating_duration_since(Instant::now())), peer, out_id).await?;
+            pause = (pause * 2).min(DIAL_PAUSE_MAX);
+        }
+    }
+
+    /// Attend `d` entre deux tentatives, en s'arrêtant dès que la demande n'est plus à composer.
+    async fn pause(&self, d: Duration, peer: &str, out_id: u64) -> Result<()> {
+        let until = Instant::now() + d;
+        while Instant::now() < until {
+            tokio::time::sleep(DIAL_CHECK.min(until.saturating_duration_since(Instant::now()))).await;
+            self.still_dialing(peer, out_id)?;
+        }
+        Ok(())
+    }
+
+    /// Erreur si la demande n'est plus à composer : annulée, remplacée, ou cédée à la demande croisée de l'ami.
+    fn still_dialing(&self, peer: &str, out_id: u64) -> Result<()> {
+        match lock(&self.shared.state).outgoing.get(peer) {
+            Some(o) if o.id == out_id && o.superseded => Err(Error::Other(CROSSED_MSG.into())),
+            Some(o) if o.id == out_id => Ok(()),
+            _ => Err(Error::Other("Demande annulée.".into())),
+        }
+    }
+
+    /// Message d'un échec de poignée de main : jeton refusé, demande croisée gardée chez l'ami, ou erreur brute.
+    async fn handshake_error(&self, conn: &Connection, peer: &str, out_id: u64, e: Error) -> Error {
+        if closed_with(conn, TOKEN_REFUSED).await {
+            return Error::Other(STALE_CODE_MSG.into());
+        }
+        let superseded = lock(&self.shared.state).outgoing.get(peer).is_some_and(|o| o.id == out_id && o.superseded);
+        if superseded || closed_with(conn, CROSSED).await {
+            return Error::Other(CROSSED_MSG.into());
+        }
+        e
     }
 
     /// Annule la demande envoyée à ce pair (clé publique hex). Le pair est libéré tout de suite (une nouvelle
@@ -981,6 +1117,90 @@ mod tests {
 
     async fn send_raw(s: &mut SendStream, frame: &[u8]) {
         let _ = write_frame(s, frame).await;
+    }
+
+    // --- composition répétée et demandes croisées ---
+
+    /// Code court (sans adresse) du nœud : il ne se joint que par un service de découverte.
+    fn short_code(n: &Node) -> String {
+        friend_code::encode(&friend_code::FriendCodePayload { public_key: n.pk(), token: n.svc.code_token(), relay: None, addrs: vec![] })
+    }
+
+    fn quick(dial: Duration) -> FriendConfig {
+        FriendConfig { io_timeout: Duration::from_secs(2), dial_window: dial, ..FriendConfig::default() }
+    }
+
+    /// L'ami n'est pas joignable au premier essai (adresse inconnue) : la demande recompose jusqu'à le joindre.
+    #[tokio::test]
+    async fn dial_retries_until_peer_becomes_reachable() {
+        let a = Node::with_config("A", quick(Duration::from_secs(30))).await;
+        let b = Node::new("B").await;
+        let book = iroh::address_lookup::MemoryLookup::new();
+        a.ep.address_lookup().unwrap().add(book.clone());
+        let code = short_code(&b);
+        let send = tokio::spawn(async move {
+            let r = a.svc.send_request(&code).await;
+            (a, r)
+        });
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(!send.is_finished(), "la demande recompose au lieu d'échouer");
+        book.add_endpoint_info(b.ep.addr());
+        let (_a, r) = tokio::time::timeout(Duration::from_secs(20), send).await.unwrap().unwrap();
+        r.unwrap();
+        b.wait_event(|e| matches!(e, FriendEvent::IncomingRequest(_))).await;
+    }
+
+    /// Ami jamais joignable : après la fenêtre de composition, un message clair (pas « délai dépassé »).
+    #[tokio::test]
+    async fn unreachable_peer_gets_a_clear_message() {
+        let a = Node::with_config("A", quick(Duration::from_secs(2))).await;
+        let ghost = Node::new("Fantôme").await;
+        let code = short_code(&ghost);
+        ghost.ep.close().await;
+        let start = std::time::Instant::now();
+        let e = a.svc.send_request(&code).await.unwrap_err().to_string();
+        assert!(e.contains("injoignable"), "{e}");
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        assert!(!lock(&a.svc.shared.state).outgoing.contains_key(&ghost.hex()), "pair libéré");
+    }
+
+    /// Annuler pendant la composition l'arrête tout de suite.
+    #[tokio::test]
+    async fn cancel_stops_dialing() {
+        let a = Arc::new(Node::with_config("A", quick(Duration::from_secs(60))).await);
+        let ghost = Node::new("Fantôme").await;
+        let (code, key) = (short_code(&ghost), ghost.hex());
+        let a2 = a.clone();
+        let send = tokio::spawn(async move { a2.svc.send_request(&code).await });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(a.svc.cancel_request(&key));
+        // Moins que le délai d'une tentative (2 s) : la tentative en cours est interrompue.
+        let e = tokio::time::timeout(Duration::from_secs(1), send).await.unwrap().unwrap().unwrap_err().to_string();
+        assert!(e.contains("annulée"), "{e}");
+    }
+
+    /// Les deux amis s'ajoutent en même temps : une seule demande survit, l'autre côté la reçoit et l'accepte.
+    #[tokio::test]
+    async fn crossed_requests_keep_exactly_one() {
+        let a = Arc::new(Node::new("A").await);
+        let b = Arc::new(Node::new("B").await);
+        let (ca, cb) = (b.code.clone(), a.code.clone());
+        let (a2, b2) = (a.clone(), b.clone());
+        let (ra, rb) = tokio::join!(
+            tokio::spawn(async move { a2.svc.send_request(&ca).await }),
+            tokio::spawn(async move { b2.svc.send_request(&cb).await }),
+        );
+        let (ra, rb) = (ra.unwrap(), rb.unwrap());
+        assert!(ra.is_ok() != rb.is_ok(), "une seule demande survit : {ra:?} / {rb:?}");
+        let (winner, loser, lost) = if ra.is_ok() { (&a, &b, rb) } else { (&b, &a, ra) };
+        assert!(lost.unwrap_err().to_string().contains("en même temps"));
+        let req = loser.wait_event(|e| matches!(e, FriendEvent::IncomingRequest(_))).await;
+        let FriendEvent::IncomingRequest(req) = req else { unreachable!() };
+        assert_eq!(req.public_key, winner.hex());
+        assert!(!winner.events().iter().any(|e| matches!(e, FriendEvent::IncomingRequest(_))), "{:?}", winner.events());
+        loser.svc.accept(&winner.hex()).await.unwrap();
+        winner.wait_event(|e| matches!(e, FriendEvent::Accepted(_))).await;
+        assert!(winner.db.is_friend(&loser.hex()).unwrap() && loser.db.is_friend(&winner.hex()).unwrap());
     }
 
     async fn try_read(r: &mut RecvStream) -> Option<Vec<u8>> {
@@ -1388,7 +1608,7 @@ mod tests {
         let a = Node::new("Alice").await;
         let old = friend_code::encode(&friend_code::FriendCodePayload {
             public_key: SecretKey::from_bytes(&[5u8; 32]).public().as_bytes().to_owned(),
-            token: [0; friend_code::TOKEN_LEN],
+            token: [1; friend_code::TOKEN_LEN],
             relay: Some("euc1-1.relay.n0.iroh.link".into()),
             addrs: vec![],
         });
@@ -1507,7 +1727,7 @@ mod tests {
             let (c, mut s, mut r) = x.raw(&b).await;
             send_raw(&mut s, &f).await;
             assert!(try_read(&mut r).await.is_none(), "aucun COMMIT");
-            assert!(token_refused(&c).await, "fermeture applicative TOKEN_REFUSED");
+            assert!(closed_with(&c, TOKEN_REFUSED).await, "fermeture applicative TOKEN_REFUSED");
         }
         nothing_happened(&b);
         assert!(lock(&b.svc.shared.state).attempts.is_empty());
@@ -1537,7 +1757,7 @@ mod tests {
         let (conn, mut s, mut r) = a.raw(&b).await;
         send_raw(&mut s, &a.msg(&b.pk(), now_secs(), Body::Request { name: "Alice".into(), commit: random32(), token: [1; 16] })).await;
         assert!(try_read(&mut r).await.is_none());
-        assert!(!token_refused(&conn).await);
+        assert!(!closed_with(&conn, TOKEN_REFUSED).await);
     }
 
     #[test]

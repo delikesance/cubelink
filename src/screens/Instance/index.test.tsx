@@ -28,11 +28,11 @@ const openMenu = async () => {
 };
 
 describe("Page modpack", () => {
-  it("affiche le nom, la ligne de méta et les 4 onglets (Aperçu actif)", async () => {
+  it("affiche le nom, la ligne de méta et les 5 onglets (Aperçu actif)", async () => {
     setup();
     await ready();
     expect(screen.getByText(/Minecraft 1\.21\.1 · NeoForge .* · \d+ mods?/)).toBeTruthy();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Aperçu", "Mods", "Réglages", "Logs"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Aperçu", "Mods", "Packs & shaders", "Réglages", "Logs"]);
     expect(tab("Aperçu").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("button", { name: "Jouer" })).toBeTruthy();
   });
@@ -49,7 +49,8 @@ describe("Page modpack", () => {
     setup({ modsFixPlan }, { id: "inst-aeronautics", tab: "mods", fix: "1" });
     await ready();
     expect(await screen.findByRole("dialog", { name: "Corrections proposées" })).toBeTruthy();
-    expect(modsFixPlan).toHaveBeenCalledTimes(1);
+    // L'appel part d'un effet : il peut suivre le rendu de la fenêtre d'un instant sous charge.
+    await waitFor(() => expect(modsFixPlan).toHaveBeenCalledTimes(1));
   });
 
   it("lit l'onglet initial dans l'URL", async () => {
@@ -66,6 +67,8 @@ describe("Page modpack", () => {
     expect(tab("Mods").getAttribute("aria-selected")).toBe("true");
     expect(tab("Aperçu").getAttribute("tabindex")).toBe("-1");
     fireEvent.keyDown(tab("Mods"), { key: "ArrowRight" });
+    expect(tab("Packs & shaders").getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(tab("Packs & shaders"), { key: "ArrowRight" });
     expect(tab("Réglages").getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tab("Réglages"));
     fireEvent.keyDown(tab("Réglages"), { key: "End" });
@@ -77,6 +80,17 @@ describe("Page modpack", () => {
     fireEvent.keyDown(tab("Logs"), { key: "Home" });
     expect(tab("Aperçu").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tab("Aperçu").id);
+  });
+});
+
+describe("Page modpack : packs et shaders", () => {
+  it("l'onglet ouvre le catalogue des shaders pour ce modpack", async () => {
+    const { navigate } = setup();
+    await ready();
+    fireEvent.click(tab("Packs & shaders"));
+    const shaders = await screen.findByRole("region", { name: "Shaders" });
+    fireEvent.click(within(shaders).getByRole("button", { name: "Parcourir" }));
+    expect(navigate).toHaveBeenCalledWith("browse", { kind: "shader", instance: "inst-aeronautics" });
   });
 });
 

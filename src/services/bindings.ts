@@ -68,7 +68,7 @@ export const commands = {
 	instancesDescription: (instanceId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("instances_description", { instance_id: instanceId }, options),
 	/**  Test de connexion réseau (Paramètres → « Tester ma connexion »). */
 	netTest: (options?: InvokeOptions) => __TAURI_INVOKE<NetTest>("net_test", undefined, options),
-	/**  Mon code ami (`mcl1-…`, format v2) : clé publique, **jeton aléatoire de 16 octets** (fichier `p2p/friend_code_token`, créé au premier appel), indices de connexion. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes. */
+	/**  Mon code ami court (`mcl2-…`, 64 caractères) : clé publique et **jeton aléatoire de 6 octets** (fichier `p2p/friend_code_token`, créé au premier appel ; un ancien jeton long est remplacé), sans aucune adresse : l'ami retrouve nos adresses dans la DHT Mainline. Sans DHT (mode test), format v2 `mcl1-…` avec les adresses IP. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes. */
 	friendMyCode: (options?: InvokeOptions) => __TAURI_INVOKE<FriendCode>("friend_my_code", undefined, options),
 	/**  Mon lien ami `cubelink://add/<code>` (bouton « Copier mon lien »). Même charge utile que `friend_my_code`, donc même jeton : « Générer un nouveau code » invalide aussi les anciens liens. Un clic sur ce lien ne fait que préremplir « Ajouter un ami » chez celui qui le reçoit. */
 	friendMyLink: (options?: InvokeOptions) => __TAURI_INVOKE<string>("friend_my_link", undefined, options),
@@ -161,6 +161,12 @@ export const commands = {
 	modsRemove: (instanceId: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mods_remove", { instance_id: instanceId, file }, options),
 	/**  Ajoute un jar à l'instance (chemin absolu). */
 	modsAdd: (instanceId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ModEntry>("mods_add", { instance_id: instanceId, path }, options),
+	/**  Packs de ressources (`resourcepack`) ou shaders (`shader`) d'une instance. */
+	packsList: (instanceId: string, kind: string, options?: InvokeOptions) => __TAURI_INVOKE<PackEntry[]>("packs_list", { instance_id: instanceId, kind }, options),
+	/**  Ajoute un pack de ressources ou un shader (.zip, chemin absolu) à l'instance. */
+	packsAdd: (instanceId: string, kind: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PackEntry>("packs_add", { instance_id: instanceId, kind, path }, options),
+	/**  Retire un pack de ressources ou un shader de l'instance. */
+	packsRemove: (instanceId: string, kind: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("packs_remove", { instance_id: instanceId, kind, file }, options),
 	/**  Partage le monde LAN avec les amis (`world_port` 0 : fichiers seulement). Normalement automatique. */
 	hostStartSharing: (instanceId: string, worldPort: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("host_start_sharing", { instance_id: instanceId, world_port: worldPort }, options),
 	/**  Arrête le partage hôte. */
@@ -272,8 +278,13 @@ export const commands = {
 	stageRetry: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("stage_retry", undefined, options),
 	/**  État de la mise à jour automatique du launcher. */
 	updateState: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("update_state", undefined, options),
-	/**  Vérifie s'il existe une mise à jour ; si oui, le téléchargement démarre en arrière-plan. */
+	/**  Vérifie s'il existe une mise à jour ; si oui, la propose (phase `available`) sans rien télécharger. */
 	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("update_check", undefined, options),
+	/**
+	 *  Télécharge la mise à jour proposée, à la demande de l'utilisateur (phase `available` seulement ; sinon refus).
+	 *  Rend l'état `downloading` ; la suite (`ready` ou `error`) arrive par `update://state`.
+	 */
+	updateDownload: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("update_download", undefined, options),
 	/**
 	 *  Redémarre et installe la mise à jour téléchargée. Refusé si une partie, un téléchargement de monde ou un partage est en
 	 *  cours ; arrête proprement les serveurs de groupe actifs avant le redémarrage.
@@ -1440,6 +1451,17 @@ export type NetTest = {
 	ipv4_public: boolean,
 	/**  La box a ouvert le port UDP de Cubelink (UPnP, NAT-PMP ou PCP). */
 	port_mapped: boolean,
+};
+
+export type PackEntry = {
+	/**  Nom du fichier ou du dossier. */
+	file: string,
+	/**  Taille en octets (0 pour un dossier). */
+	size: number,
+	/**  Pack décompressé (dossier). */
+	is_dir: boolean,
+	/**  Ajouté à la main par l'utilisateur. */
+	custom: boolean,
 };
 
 /**

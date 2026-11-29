@@ -356,6 +356,7 @@ impl AppState {
         let manifest = hm.manifest;
         let mh = core_lib::manifest::manifest_hash(&manifest);
         let id = format!("{}-{}", &key[..16], &mh[..16]);
+        let (plan_bytes, plan_files) = (plan.to_receive_bytes, plan.to_receive.len() as u32);
         let res = self.backend().receive_files(key.to_string(), id.clone(), plan, cb.clone(), control.clone()).await;
         if control.is_cancelled() {
             return Err(failure_message(&Error::Cancelled, Stage::Receive));
@@ -366,7 +367,11 @@ impl AppState {
             .map_err(|e| self.join_fail("Contrôle du cache", "plan après réception", &e, Stage::Install))?;
         if missing.to_receive_count > 0 {
             tracing::warn!("join : {} objet(s) manquant(s) dans le cache après réception, nouvelle réception", missing.to_receive_count);
-            let again = self.backend().receive_files(key.to_string(), format!("{id}-r"), missing, cb, control.clone()).await;
+            // Seconde passe rapportée au premier plan : la barre ne repart pas de zéro (crate::join_progress).
+            let shown = crate::join_progress::Shown::from_last(lock(last).as_ref(), plan_bytes, plan_files);
+            let first_cb = cb.clone();
+            let cb2: ProgressFn = Arc::new(move |p| first_cb(crate::join_progress::continue_from(p, shown)));
+            let again = self.backend().receive_files(key.to_string(), format!("{id}-r"), missing, cb2, control.clone()).await;
             if control.is_cancelled() {
                 return Err(failure_message(&Error::Cancelled, Stage::Receive));
             }
@@ -379,11 +384,17 @@ impl AppState {
         };
         phase(TransferPhase::Verifying);
         let host_label = self.friends.get_friend(key).ok().flatten().map(|f| f.name).unwrap_or_else(|| "ami".into());
-        let inst = guest::create_guest_instance(&self.instances, &manifest, &host_label, &self.paths.store, &self.store)
+        let inst = guest::create_guest_instance_from_host(&self.instances, &manifest, &host_label, key, &self.paths.store, &self.store)
             .map_err(|e| self.join_fail("Création de l'instance invitée", &format!("monde {:?}, minecraft {}", manifest.name, manifest.minecraft), &e, Stage::Install))?;
         if let Err(e) = guest::install_manifest_files(&self.instances, &inst, &manifest, &self.paths.store, &self.store) {
             let _ = guest::remove_guest_instance(&self.instances, &inst.id, &self.store);
             return Err(self.join_fail("Installation des fichiers", &format!("instance {}, {} fichier(s) du manifeste", inst.id, manifest.files.len()), &e, Stage::Install));
+        }
+        // Touches et options du joueur : reprises de sa précédente instance invitée de ce modpack (sinon remises à zéro).
+        match core_lib::guest_settings::carry_personal_settings(&self.instances, &inst.id, key, &manifest) {
+            Ok(Some(from)) => tracing::info!("join : réglages personnels repris de l'instance {from}"),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("join : réglages personnels non repris ({e})"),
         }
         // Avertissement fiable : sha1 locaux des jars reçus, côté invité.
         if let Ok(gd) = self.instances.game_dir(&inst.id) {

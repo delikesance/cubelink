@@ -13,7 +13,9 @@ pub mod commands_hearth;
 pub mod commands_identity;
 pub mod commands_host;
 pub mod commands_instances;
+pub mod commands_packs;
 pub mod commands_join;
+pub mod join_progress;
 pub mod commands_settings;
 pub mod commands_update;
 pub mod deeplink;
@@ -117,6 +119,9 @@ macro_rules! commands {
             commands_browse::mods_toggle,
             commands_browse::mods_remove,
             commands_browse::mods_add,
+            commands_packs::packs_list,
+            commands_packs::packs_add,
+            commands_packs::packs_remove,
             commands_host::host_start_sharing,
             commands_host::host_stop_sharing,
             commands_host::host_state,
@@ -180,6 +185,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().commands(commands![
         commands_update::update_state,
         commands_update::update_check,
+        commands_update::update_download,
         commands_update::update_install,
     ])
 }
@@ -207,6 +213,8 @@ pub(crate) fn iroh_options(h: &test_hooks::Hooks) -> iroh_backend::IrohOptions {
     // Mode test : ne rien ouvrir sur la box de la machine de test (UPnP / NAT-PMP / PCP).
     if h.test_mode {
         o.portmap = false;
+        // Ni publication dans la DHT ni recherche sur Internet : le code ami porte les adresses (format v2).
+        o.dht = false;
     }
     o
 }

@@ -140,3 +140,9 @@
 .ipg-panel .cl-ram-head{grid-column:1;grid-row:1 / span 4;justify-content:flex-start;gap:var(--sp-3)}
 .ipg-panel .cl-ram>:not(.cl-ram-head){grid-column:2}
 @media (max-width:720px){.ipg-panel .cl-ram{grid-template-columns:minmax(0,1fr)}.ipg-panel .cl-ram>*{grid-column:1 !important;grid-row:auto !important}}
+/* Onglet Packs & shaders : deux sections empilées. */
+.ipg-panel .ipg-packs{display:flex;flex-direction:column;gap:var(--sp-5)}
+.ipg-packs-sec{display:flex;flex-direction:column;gap:var(--sp-3)}
+.ipg-packs-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-3)}
+.ipg-packs-h{margin:0;font:600 16px/1.2 var(--font-ui)}
+.ipg-packs-note{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3);color:var(--muted)}

@@ -1,7 +1,7 @@
 import { validateOfflineName } from "./accounts";
 import { HEARTH_CONFIRM_HOST, HEARTH_EULA_REQUIRED, HEARTH_HEAD_UNAVAILABLE, HearthLeaveError } from "./types";
 import type {
-  AccountInfo, AccountsState, BrowseHit, BrowseInstallResult, BrowseKind, BrowseProgressEvent, BrowseSource, BrowseVersion, FixPlan, FixProgressEvent, FixResult, ModCheck, ModEntry, ModIssue, ModpackUpdate,
+  AccountInfo, AccountsState, BrowseHit, BrowseInstallResult, BrowseKind, BrowseProgressEvent, BrowseSource, BrowseVersion, FixPlan, FixProgressEvent, FixResult, ModCheck, ModEntry, ModIssue, ModpackUpdate, PackEntry, PackKind,
   CreateInstanceInput, DetectedInstance, DeviceCode, HostGuest, HostState, Invite, JoinAnswer, JoinRequest, ImportWarningEvent, ImportProgressEvent, ImportDeferredEvent, LaunchLogEvent, FriendRequest, FriendWithPresence, Instance, InstanceArt,
   JoinPlan, JoinWarning, LaunchState, Manifest, PresenceEvent, UnknownModsEvent, Profile, Services, Settings,
   StageFallback, StageState, TransferProgress, TunnelStateEvent, Unsubscribe, UpdateState,
@@ -529,6 +529,16 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     return { issues, checked: list.filter((m) => m.enabled).length };
   };
   const syncCount = (id: string) => { need(id).mod_count = modsOf(id).length; };
+  const packs = new Map<string, PackEntry[]>([
+    ["inst-aeronautics:resourcepack", [{ file: "Faithful 64x.zip", size: 4_200_000, is_dir: false, custom: false }]],
+    ["inst-aeronautics:shader", [{ file: "ComplementaryReimagined.zip", size: 1_300_000, is_dir: false, custom: false }]],
+  ]);
+  const packsOf = (id: string, kind: PackKind) => {
+    need(id);
+    const key = `${id}:${kind}`;
+    if (!packs.has(key)) packs.set(key, []);
+    return packs.get(key)!;
+  };
 
   // --- transfert simulé ---
   const TOTAL_STEPS = 10;
@@ -723,10 +733,10 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     netTest: async () => ({ ipv6: false, ipv4_public: false, port_mapped: true }),
     cacheSize: async () => cacheBytes,
     cacheClear: async () => { const freed = cacheBytes; cacheBytes = 0; return freed; },
-    friendMyCode: async () => `mcl1-${hex(codeN * 7, 24)}`,
-    friendMyLink: async () => `cubelink://add/mcl1-${hex(codeN * 7, 24)}`,
+    friendMyCode: async () => `mcl2-${hex(codeN * 7, 24)}`,
+    friendMyLink: async () => `cubelink://add/mcl2-${hex(codeN * 7, 24)}`,
     friendTakePendingLink: async () => { const l = pendingLink; pendingLink = null; return l; },
-    friendRegenerateCode: async () => { codeN += 1; return `mcl1-${hex(codeN * 7, 24)}`; },
+    friendRegenerateCode: async () => { codeN += 1; return `mcl2-${hex(codeN * 7, 24)}`; },
     friendList: async () => friends.map((f) => ({ friend: { ...f.friend }, presence: f.presence, in_game: f.in_game, last_seen: f.last_seen })),
     friendInvite: async (pk) => {
       if (!friends.some((f) => f.friend.public_key === pk)) throw new Error("Ami introuvable.");
@@ -1040,7 +1050,7 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     friendSendRequest: async (code) => {
       // Comme `friend_code::parse` : le lien cubelink://add/<code> (ou l'ancien launcher://add/) vaut le code.
       const bare = code.trim().replace(/^(cubelink|launcher):\/\/add\//i, "").replace(/\/$/, "");
-      if (!/^mcl1-[0-9a-f]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
+      if (!/^mcl[12]-[0-9a-z-]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
       const key = bare.toLowerCase();
       if (sentRequests.has(key)) throw new Error("Une demande est déjà en cours pour ce pair.");
       sentRequests.add(key);
@@ -1243,6 +1253,22 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
       syncCount(id);
       return { ...m };
     },
+    packsList: async (id, kind) => packsOf(id, kind).map((p) => ({ ...p })),
+    packsAdd: async (id, kind, path) => {
+      const list = packsOf(id, kind);
+      const file = path.split(/[\\/]/).pop() ?? path;
+      if (!/\.zip$/i.test(file)) throw new Error("Fichier .zip attendu.");
+      if (list.some((p) => p.file === file)) throw new Error("Ce pack est déjà présent.");
+      const p: PackEntry = { file, size: 1_500_000, is_dir: false, custom: true };
+      list.push(p);
+      return { ...p };
+    },
+    packsRemove: async (id, kind, file) => {
+      const list = packsOf(id, kind);
+      const i = list.findIndex((p) => p.file === file);
+      if (i < 0) throw new Error("Pack introuvable.");
+      list.splice(i, 1);
+    },
     pickFiles: async ({ extensions, multiple }) => {
       const ok = picked.filter((p) => extensions.some((e) => p.toLowerCase().endsWith(`.${e.toLowerCase()}`)));
       return multiple ? ok : ok.slice(0, 1);
@@ -1329,6 +1355,11 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
       setUpdate({ phase: "checking", message: null });
       await Promise.resolve();
       setUpdate({ last_checked: Math.floor(Date.now() / 1000), ...updateCheckPatch });
+      return { ...updateSt };
+    },
+    updateDownload: async () => {
+      if (updateSt.phase !== "available") throw new Error("Aucune mise à jour à télécharger.");
+      setUpdate({ phase: "downloading", downloaded: 0, total: null });
       return { ...updateSt };
     },
     updateInstall: async () => {

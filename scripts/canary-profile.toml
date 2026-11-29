@@ -1,0 +1,23 @@
+# Profil des pré-versions canary (canary.yml : `tauri build -- --config <ce fichier>`). Canary sert à tester et faire
+# tester : il doit COMPILER le plus vite possible, la vitesse et la taille du binaire sont indifférentes. Donc aucune
+# optimisation, ni LTO, ni strip. Seules restent optimisées, comme en `[profile.dev]` (Cargo.toml), les dépendances
+# inutilisables sans : Argon2id (sauvegarde d'identité), le rendu du rideau de chargement, la Scène.
+# Les vraies releases (main) gardent `[profile.release]` : opt-level 3, LTO léger.
+[profile.release]
+opt-level = 0
+lto = false
+strip = false
+codegen-units = 256
+
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.ab_glyph_rasterizer]
+opt-level = 3
+[profile.release.package.ab_glyph]
+opt-level = 3
+[profile.release.package.cubelink-host]
+opt-level = 3

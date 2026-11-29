@@ -18,8 +18,11 @@ use iroh::{Endpoint, RelayMode, SecretKey};
 
 use crate::friend_code::{self, FriendCodePayload};
 
-async fn bind(secret: SecretKey, alpns: Vec<Vec<u8>>, ports: Option<(u16, bool)>) -> Result<Endpoint> {
+async fn bind(secret: SecretKey, alpns: Vec<Vec<u8>>, ports: Option<(u16, bool)>, dht: bool) -> Result<Endpoint> {
     let mut b = Endpoint::builder(presets::Minimal).secret_key(secret).relay_mode(RelayMode::Disabled).alpns(alpns);
+    if dht {
+        b = b.address_lookup(crate::dht::address_lookup());
+    }
     if let Some((port, v6)) = ports {
         let bad = |e: &dyn std::fmt::Display| Error::Network(format!("adresse de liaison : {e}"));
         b = b.bind_addr(format!("0.0.0.0:{port}")).map_err(|e| bad(&e))?;
@@ -36,6 +39,12 @@ async fn bind(secret: SecretKey, alpns: Vec<Vec<u8>>, ports: Option<(u16, bool)>
 /// ne se périment pas à chaque démarrage ; occupé ou refusé (pas d'IPv6 : IPv4 seul d'abord), on se replie sur un port
 /// libre. `None` ou `0` : port libre.
 pub async fn build_endpoint(secret: SecretKey, alpns: Vec<Vec<u8>>, port: Option<u16>) -> Result<Endpoint> {
+    build_endpoint_with(secret, alpns, port, false).await
+}
+
+/// Comme [`build_endpoint`], avec la DHT Mainline si `dht` : nos adresses y sont publiées et celles d'un pair connu
+/// par sa seule clé y sont cherchées (voir [`crate::dht`]). Toujours aucun relais.
+pub async fn build_endpoint_with(secret: SecretKey, alpns: Vec<Vec<u8>>, port: Option<u16>, dht: bool) -> Result<Endpoint> {
     if let Some(p) = port.filter(|p| *p != 0) {
         // IPv6 seulement si le système en a (sinon la liaison explicite échoue), et une pause entre deux essais : une
         // liaison ratée libère ses sockets de façon asynchrone.
@@ -44,13 +53,13 @@ pub async fn build_endpoint(secret: SecretKey, alpns: Vec<Vec<u8>>, port: Option
             if i > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             }
-            match bind(secret.clone(), alpns.clone(), Some((p, v6))).await {
+            match bind(secret.clone(), alpns.clone(), Some((p, v6)), dht).await {
                 Ok(ep) => return Ok(ep),
                 Err(e) => tracing::warn!(port = p, v6, "port UDP fixe indisponible : {e}"),
             }
         }
     }
-    bind(secret, alpns, None).await
+    bind(secret, alpns, None, dht).await
 }
 
 /// Plage des ports UDP fixes tirés au premier lancement : sous les plages éphémères de Linux (32768+) et de Windows
@@ -223,6 +232,16 @@ mod tests {
         ep.close().await;
     }
 
+    /// Avec la DHT : un seul service de découverte (la DHT Mainline), et toujours aucun relais.
+    #[tokio::test]
+    async fn endpoint_with_dht_has_one_lookup_and_no_relay() {
+        let ep = build_endpoint_with(SecretKey::generate(), vec![], None, true).await.unwrap();
+        use iroh::Watcher as _;
+        assert!(ep.home_relay_status().get().is_empty(), "aucun relais attendu");
+        assert_eq!(ep.address_lookup().unwrap().len(), 1, "la DHT seule");
+        ep.close().await;
+    }
+
     /// Connexion directe loopback : sans relais ni annuaire, un pair se joint par les seuls indices de son code ami
     /// (adresses IP), et le chemin est direct.
     #[tokio::test]
@@ -234,7 +253,7 @@ mod tests {
             let c = a2.accept().await.unwrap().await.unwrap();
             c.closed().await;
         });
-        let payload = endpoint_addr_info(&a.addr(), None).into_payload(*a.id().as_bytes(), [0; friend_code::TOKEN_LEN]);
+        let payload = endpoint_addr_info(&a.addr(), None).into_payload(*a.id().as_bytes(), [1; friend_code::TOKEN_LEN]);
         assert!(!payload.addrs.is_empty(), "le code doit porter les IP");
         assert!(payload.relay.is_none(), "le code ne porte plus de relais");
         let target = endpoint_addr_from_payload(&friend_code::parse(&friend_code::encode(&payload)).unwrap()).unwrap();
@@ -255,7 +274,7 @@ mod tests {
             .with_ip_addr("192.168.1.5:4001".parse().unwrap());
         let info = endpoint_addr_info(&addr, None);
         assert_eq!(info.addrs, ["192.168.1.5:4001", "127.0.0.1:4000"], "non-loopback d'abord");
-        let payload = info.into_payload(*id.as_bytes(), [0; friend_code::TOKEN_LEN]);
+        let payload = info.into_payload(*id.as_bytes(), [1; friend_code::TOKEN_LEN]);
         assert!(payload.relay.is_none(), "un relais de l'adresse n'entre jamais dans le code");
         let parsed = friend_code::parse(&friend_code::encode(&payload)).unwrap();
         let back = endpoint_addr_from_payload(&parsed).unwrap();

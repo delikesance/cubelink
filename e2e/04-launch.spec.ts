@@ -7,7 +7,6 @@ import {
   setupHostAndGuest, sleep, recordEvents, events, waitProgress, guestInstance, walk,
 } from './helpers/e2e2-common';
 
-test.describe.configure({ mode: 'serial' });
 test.setTimeout(180_000);
 // Ecrit un settings.json de test (default_ram_mb: 4096, sans drapeau ram_auto_migrated) : la migration le passe en Automatique.
 test.use({ appOptions: { settings: {} } });

@@ -26,11 +26,21 @@ impl Node {
 
     /// Démarre (ou redémarre, avec le même dossier : même identité, même base d'amis) avec l'intervalle de sonde donné.
     pub async fn start_with(root: &Path, name: &str, presence_interval: Duration) -> Node {
+        Node::start_opts(root, name, presence_interval, false).await
+    }
+
+    /// Avec la DHT Mainline (réseau réel) : code ami court, adresses publiées et cherchées sur Internet.
+    pub async fn start_dht(root: &Path, name: &str) -> Node {
+        Node::start_opts(root, name, Duration::from_secs(3600), true).await
+    }
+
+    async fn start_opts(root: &Path, name: &str, presence_interval: Duration, dht: bool) -> Node {
         let events: Events = Arc::default();
         let ev = events.clone();
         let sink: EventSink = Arc::new(move |n, v| ev.lock().unwrap().push((n.to_string(), v)));
         let opts = IrohOptions {
             portmap: false,
+            dht,
             presence: PresenceConfig {
                 interval: presence_interval,
                 timeout: Duration::from_secs(2),

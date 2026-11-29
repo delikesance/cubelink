@@ -1,11 +1,12 @@
 //! Mise à jour automatique du launcher (tauri-plugin-updater, GitHub Releases).
 //!
 //! Au démarrage (après quelques secondes) puis toutes les 6 h, on cherche une version plus récente ; si elle existe,
-//! elle est TÉLÉCHARGÉE en arrière-plan et l'état passe à `ready` : l'utilisateur n'a plus qu'à cliquer « Redémarrer
-//! et installer ». Le bouton « Chercher une mise à jour » (`update_check`) fait la même chose à la demande.
+//! l'état passe à `available` et RIEN n'est téléchargé : seul un clic de l'utilisateur (`update_download`) lance le
+//! téléchargement, puis l'état passe à `ready` (« Redémarrer et installer »). Le bouton « Chercher une mise à jour »
+//! (`update_check`) vérifie à la demande, sans télécharger non plus.
 //! Le paquet téléchargé est écrit dans le dossier de cache (pas gardé en RAM : l'app reste des jours dans la zone de
 //! notification) et relu à l'installation, où `Update::install` revérifie sa signature. En phase `ready`, les contrôles
-//! continuent : une version plus récente remplace le paquet prêt, un contrôle sans résultat le laisse intact.
+//! continuent mais ne touchent jamais au paquet prêt : une version plus récente sera proposée après son installation.
 //! L'installation est refusée tant qu'une partie, un téléchargement de monde ou un partage est en cours ; un serveur de
 //! groupe actif est arrêté proprement (monde publié, bail relâché) juste avant. État publié par `update://state`, relu par `update_state`.
 use std::path::{Path, PathBuf};
@@ -96,11 +97,18 @@ fn install_failed_message(linux: bool) -> String {
     }
 }
 
-/// `$APPIMAGE` et son dossier sont-ils modifiables (l'updater écrit un fichier voisin puis renomme) ?
+/// `$APPIMAGE` peut-il être remplacé ? L'updater la renomme puis écrit la nouvelle à sa place : seul le dossier doit
+/// accepter l'écriture. On n'ouvre jamais l'AppImage elle-même : elle tourne, et Linux refuse de l'ouvrir en écriture
+/// (ETXTBSY), ce qui la faisait passer à tort pour un paquet en lecture seule.
 fn appimage_writable(appimage: &str) -> bool {
     let p = std::path::Path::new(appimage);
-    let dir_ok = p.parent().and_then(|d| std::fs::metadata(d).ok()).is_some_and(|m| !m.permissions().readonly());
-    dir_ok && std::fs::OpenOptions::new().append(true).open(p).is_ok()
+    let (Some(dir), true) = (p.parent(), p.is_file()) else { return false };
+    let probe = dir.join(format!(".cubelink-probe-{}", std::process::id()));
+    let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
+    if created {
+        let _ = std::fs::remove_file(&probe);
+    }
+    created
 }
 
 /// Nom (sans dossier) du paquet en cache pour `version` : seuls les caractères sûrs sont gardés.
@@ -134,13 +142,28 @@ fn purge_cache(dir: &Path, keep: Option<&Path>) {
     }
 }
 
-/// Pure : en phase `ready` (version `ready`), faut-il remplacer le paquet par la version trouvée `found` ?
-/// Rien trouvé ou même version : non. Version différente (le manifeste ne propose que du plus récent) : oui.
-fn needs_redownload(ready: Option<&str>, found: Option<&str>) -> bool {
-    match found {
-        None => false,
-        Some(f) => ready != Some(f),
-    }
+/// Pure : une version trouvée est seulement proposée ; le téléchargement attend l'accord de l'utilisateur.
+fn offer_found(s: &mut UpdateState, version: String, notes: Option<String>, now: i64) {
+    s.phase = UpdatePhase::Available;
+    s.version = Some(version);
+    s.notes = notes;
+    s.downloaded = 0;
+    s.total = None;
+    s.message = None;
+    s.last_checked = Some(now);
+}
+
+/// Pure : `update_download` n'agit que sur une version proposée (`available`).
+fn may_start_download(phase: UpdatePhase) -> bool {
+    phase == UpdatePhase::Available
+}
+
+/// Pure : un téléchargement en échec revient à la version proposée, avec la raison : le joueur peut réessayer.
+fn after_download_failure(s: &mut UpdateState, msg: String) {
+    s.phase = UpdatePhase::Available;
+    s.message = Some(msg);
+    s.downloaded = 0;
+    s.total = None;
 }
 
 /// Contrat avec le front (`UpdateState` dans `src/services/types.ts`).
@@ -270,7 +293,7 @@ fn friendly(e: &dyn std::fmt::Display) -> String {
     }
 }
 
-/// Cherche une mise à jour ; si elle existe, lance son téléchargement en arrière-plan. `manual` : une erreur
+/// Cherche une mise à jour ; si elle existe, la propose (`available`) sans la télécharger. `manual` : une erreur
 /// réseau est alors montrée à l'utilisateur (sinon on reste silencieux).
 async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateState {
     if ctl.disabled {
@@ -287,7 +310,8 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
     // et un contrôle sans résultat ou en échec laisse la mise à jour prête intacte.
     let prev = ctl.snapshot();
     let was_ready = prev.phase == UpdatePhase::Ready;
-    if !was_ready {
+    // Une version déjà proposée ou prête reste affichée pendant la requête (la bannière ne clignote pas).
+    if !matches!(prev.phase, UpdatePhase::Ready | UpdatePhase::Available) {
         ctl.set(app, |s| {
             s.phase = UpdatePhase::Checking;
             s.message = None;
@@ -301,15 +325,11 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
         Ok(Some(update)) => {
             let (version, notes) = (update.version.clone(), update.body.clone());
             if was_ready {
-                // L'utilisateur a pu installer ou relancer entre-temps : on ne remplace que si c'est toujours `ready`.
+                // Le paquet prêt (téléchargé avec l'accord du joueur) est gardé : la version plus récente sera proposée
+                // après son installation, jamais téléchargée d'office ni à sa place.
+                ctl.busy.store(false, Ordering::SeqCst);
                 let snap = ctl.snapshot();
-                if snap.phase != UpdatePhase::Ready || !needs_redownload(snap.version.as_deref(), Some(&version)) {
-                    ctl.busy.store(false, Ordering::SeqCst);
-                    return if snap.phase == UpdatePhase::Ready { ctl.set(app, |s| s.last_checked = Some(now_secs())) } else { snap };
-                }
-                if let Some(old) = lock(&ctl.pkg).take() {
-                    let _ = std::fs::remove_file(old);
-                }
+                return if snap.phase == UpdatePhase::Ready { ctl.set(app, |s| s.last_checked = Some(now_secs())) } else { snap };
             }
             if let Some(p) = ctl.packaged {
                 ctl.busy.store(false, Ordering::SeqCst);
@@ -323,20 +343,8 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
                 });
             }
             *lock(&ctl.update) = Some(update);
-            let s = ctl.set(app, |s| {
-                s.phase = UpdatePhase::Available;
-                s.version = Some(version);
-                s.notes = notes;
-                s.downloaded = 0;
-                s.total = None;
-                s.last_checked = Some(now_secs());
-            });
-            let (app2, ctl2) = (app.clone(), ctl.clone());
-            tauri::async_runtime::spawn(async move {
-                download(&app2, &ctl2).await;
-                ctl2.busy.store(false, Ordering::SeqCst);
-            });
-            s
+            ctl.busy.store(false, Ordering::SeqCst);
+            ctl.set(app, |s| offer_found(s, version, notes, now_secs()))
         }
         Ok(None) if was_ready => {
             ctl.busy.store(false, Ordering::SeqCst);
@@ -416,10 +424,8 @@ async fn download(app: &AppHandle, ctl: &Arc<UpdateCtl>) {
         Err(e) => {
             tracing::warn!("mise à jour : téléchargement impossible : {e}");
             let msg = friendly(&e);
-            ctl.set(app, |s| {
-                s.phase = UpdatePhase::Error;
-                s.message = Some(msg);
-            });
+            *lock(&ctl.update) = Some(update);
+            ctl.set(app, |s| after_download_failure(s, msg));
         }
     }
 }
@@ -447,11 +453,31 @@ pub fn update_state(ctl: State<'_, Arc<UpdateCtl>>) -> UpdateState {
     ctl.snapshot()
 }
 
-/// Vérifie s'il existe une mise à jour ; si oui, le téléchargement démarre en arrière-plan.
+/// Vérifie s'il existe une mise à jour ; si oui, la propose (phase `available`) sans rien télécharger.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
 pub async fn update_check(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>) -> Result<UpdateState, String> {
     Ok(check(&app, ctl.inner(), true).await)
+}
+
+/// Télécharge la mise à jour proposée, à la demande de l'utilisateur (phase `available` seulement ; sinon refus).
+/// Rend l'état `downloading` ; la suite (`ready` ou `error`) arrive par `update://state`.
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
+pub async fn update_download(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>) -> Result<UpdateState, String> {
+    if !may_start_download(ctl.snapshot().phase) || lock(&ctl.update).is_none() {
+        return Err("Aucune mise à jour à télécharger : cherche d'abord une mise à jour.".into());
+    }
+    if ctl.busy.swap(true, Ordering::SeqCst) {
+        return Err("Une recherche ou un téléchargement est déjà en cours.".into());
+    }
+    let s = ctl.set(&app, |s| s.phase = UpdatePhase::Downloading);
+    let (app2, ctl2) = (app.clone(), ctl.inner().clone());
+    tauri::async_runtime::spawn(async move {
+        download(&app2, &ctl2).await;
+        ctl2.busy.store(false, Ordering::SeqCst);
+    });
+    Ok(s)
 }
 
 /// Libère `installing` à la sortie de `update_install` (succès ou refus).
@@ -531,7 +557,7 @@ pub async fn update_install(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>, st: 
             tauri::async_runtime::spawn(async move {
                 check(&app2, &ctl2, false).await;
             });
-            return Err("Le paquet téléchargé a disparu : Cubelink le télécharge de nouveau.".into());
+            return Err("Le paquet téléchargé a disparu : télécharge de nouveau la mise à jour.".into());
         }
     };
     if let Err(e) = update.install(&bytes) {
@@ -565,6 +591,63 @@ pub fn setup(app: &tauri::App, test_mode: bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn version_found_is_offered_not_downloaded() {
+        let mut s = super::UpdateState::new("0.1.0".into(), super::UpdatePhase::Checking);
+        s.downloaded = 7;
+        super::offer_found(&mut s, "0.2.0".into(), None, 42);
+        assert_eq!(s.phase, super::UpdatePhase::Available);
+        assert_eq!((s.version.as_deref(), s.downloaded, s.last_checked), (Some("0.2.0"), 0, Some(42)));
+    }
+
+    #[test]
+    fn download_only_starts_from_an_offered_version() {
+        use super::UpdatePhase as P;
+        assert!(super::may_start_download(P::Available));
+        for p in [P::Idle, P::Checking, P::UpToDate, P::Downloading, P::Ready, P::AvailableManual, P::Error, P::ManagedByStore] {
+            assert!(!super::may_start_download(p), "{p:?}");
+        }
+    }
+
+    /// Régression : une AppImage en cours d'exécution ne s'ouvre pas en écriture (ETXTBSY), mais l'updater la
+    /// remplace par renommage : elle doit être jugée modifiable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_running_is_still_writable() {
+        let Some(sleep) = ["/bin/sleep", "/usr/bin/sleep", "/run/current-system/sw/bin/sleep"].into_iter().find(|p| std::path::Path::new(p).is_file()) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Cubelink.AppImage");
+        std::fs::copy(sleep, &exe).unwrap();
+        // Un fork d'un autre test peut tenir brièvement le fichier ouvert en écriture (ETXTBSY au lancement) : on réessaie.
+        let mut child = (0..20)
+            .find_map(|_| std::process::Command::new(&exe).arg("30").spawn().map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50))).ok())
+            .expect("lancement du faux binaire");
+        let writable = super::appimage_writable(exe.to_str().unwrap());
+        child.kill().unwrap();
+        let _ = child.wait();
+        assert!(writable);
+    }
+
+    /// Un dossier en lecture seule empêche le renommage : pas modifiable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_in_readonly_dir_is_not_writable() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // En root, un dossier 0o555 reste modifiable : le test n'a pas de sens.
+        if std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("Cubelink.AppImage");
+        std::fs::write(&exe, b"x").unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let writable = super::appimage_writable(exe.to_str().unwrap());
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!writable);
+    }
+
     use super::*;
 
     const NIX: &str = "/nix/store/abc-cubelink-0.1.14-extracted/bin/cubelink";
@@ -637,11 +720,11 @@ mod tests {
     }
 
     #[test]
-    fn ready_ne_remplace_que_par_une_autre_version() {
-        assert!(!needs_redownload(Some("0.2.0"), None), "rien trouvé : on garde le paquet prêt");
-        assert!(!needs_redownload(Some("0.2.0"), Some("0.2.0")), "même version : pas de retéléchargement");
-        assert!(needs_redownload(Some("0.2.0"), Some("0.2.2")), "version plus récente : on remplace");
-        assert!(needs_redownload(None, Some("0.2.2")));
+    fn failed_download_stays_offered_with_its_reason() {
+        let mut s = super::UpdateState::new("0.1.0".into(), super::UpdatePhase::Downloading);
+        super::after_download_failure(&mut s, "Réseau coupé.".into());
+        assert_eq!(s.phase, super::UpdatePhase::Available);
+        assert_eq!(s.message.as_deref(), Some("Réseau coupé."));
     }
 
     #[test]

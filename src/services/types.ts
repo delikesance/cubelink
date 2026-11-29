@@ -26,13 +26,16 @@ export class HearthLeaveError extends Error {
 // Le front reçoit la première et envoie la seconde.
 export type {
   AccountInfo, AccountKind, BrowseKind, BrowseSource, BrowseVersion, FixFailure, Friend, FriendCode, FriendRequest,
-  Launcher, LaunchPhase, Loader, LoaderSpec, ModEntry, Presence, Profile, StageState, TransferPhase, TrustLevel, UpdatePhase,
+  Launcher, LaunchPhase, Loader, LoaderSpec, ModEntry, PackEntry, Presence, Profile, StageState, TransferPhase, TrustLevel, UpdatePhase,
   VerifyCode, VersionVerdict,
 } from "./bindings";
 import type {
-  BrowseKind, BrowseSource, BrowseVersion, FriendCode, FriendRequest, Launcher, LoaderSpec, ModEntry, Presence, Profile, StageState,
+  BrowseKind, BrowseSource, BrowseVersion, FriendCode, FriendRequest, Launcher, LoaderSpec, ModEntry, PackEntry, Presence, Profile, StageState,
   TrustLevel, VerifyCode,
 } from "./bindings";
+
+/** Sorte de pack d'une instance : dossier `resourcepacks` ou `shaderpacks`. */
+export type PackKind = "resourcepack" | "shader";
 
 export type AccountsState = B.AccountsState_Serialize;
 /** Instance trouvée chez Prism, la CurseForge App ou la Modrinth App. `unsupported` : raison du refus (loader inconnu). */
@@ -347,6 +350,11 @@ export interface Services {
   modpackUpdateUndo(instanceId: string, backupId: string): Promise<Instance>;
   modsRemove(instanceId: string, file: string): Promise<void>;
   modsAdd(instanceId: string, path: string): Promise<ModEntry>;
+  /** Packs de ressources ou shaders de l'instance (fichiers .zip et dossiers). */
+  packsList(instanceId: string, kind: PackKind): Promise<PackEntry[]>;
+  /** Copie un .zip local dans l'instance (chemin absolu). */
+  packsAdd(instanceId: string, kind: PackKind, path: string): Promise<PackEntry>;
+  packsRemove(instanceId: string, kind: PackKind, file: string): Promise<void>;
   /** Sélecteur de fichiers natif ; renvoie les chemins choisis ([] si annulé). */
   pickFiles(opts: PickFilesOptions): Promise<string[]>;
   /** Sélecteur « Enregistrer sous » natif ; renvoie le chemin choisi (null si annulé). */
@@ -451,8 +459,10 @@ export interface Services {
   /** Fichiers déposés sur la fenêtre (glisser-déposer natif). */
   onFilesDropped(cb: (paths: string[]) => void): Unsubscribe;
   updateState(): Promise<UpdateState>;
-  /** Vérification manuelle ; si une version existe, le téléchargement démarre en arrière-plan. */
+  /** Vérification manuelle ; une version trouvée est seulement proposée (phase `available`), jamais téléchargée. */
   updateCheck(): Promise<UpdateState>;
+  /** Télécharge la version proposée, sur demande explicite de l'utilisateur. */
+  updateDownload(): Promise<UpdateState>;
   /** Redémarre et installe la mise à jour téléchargée (rejette si une partie est en cours). */
   updateInstall(): Promise<void>;
   onUpdateState(cb: (s: UpdateState) => void): Unsubscribe;

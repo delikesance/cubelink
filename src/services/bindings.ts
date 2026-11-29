@@ -68,7 +68,7 @@ export const commands = {
 	instancesDescription: (instanceId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("instances_description", { instance_id: instanceId }, options),
 	/**  Test de connexion réseau (Paramètres → « Tester ma connexion »). */
 	netTest: (options?: InvokeOptions) => __TAURI_INVOKE<NetTest>("net_test", undefined, options),
-	/**  Mon code ami (`mcl1-…`, format v2) : clé publique, **jeton aléatoire de 16 octets** (fichier `p2p/friend_code_token`, créé au premier appel), indices de connexion. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes. */
+	/**  Mon code ami court (`mcl2-…`, 64 caractères) : clé publique et **jeton aléatoire de 6 octets** (fichier `p2p/friend_code_token`, créé au premier appel ; un ancien jeton long est remplacé), sans aucune adresse : l'ami retrouve nos adresses dans la DHT Mainline. Sans DHT (mode test), format v2 `mcl1-…` avec les adresses IP. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes. */
 	friendMyCode: (options?: InvokeOptions) => __TAURI_INVOKE<FriendCode>("friend_my_code", undefined, options),
 	/**  Mon lien ami `cubelink://add/<code>` (bouton « Copier mon lien »). Même charge utile que `friend_my_code`, donc même jeton : « Générer un nouveau code » invalide aussi les anciens liens. Un clic sur ce lien ne fait que préremplir « Ajouter un ami » chez celui qui le reçoit. */
 	friendMyLink: (options?: InvokeOptions) => __TAURI_INVOKE<string>("friend_my_link", undefined, options),
@@ -82,7 +82,7 @@ export const commands = {
 	friendSendRequest: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<VerifyCode>("friend_send_request", { code }, options),
 	/**  Annule la demande d'ami envoyée avec ce code (celui passé à `friend_send_request`) : le pair est libéré tout de suite (une nouvelle demande est possible) et la demande disparaît chez lui. Idempotent : rien en cours n'est pas une erreur. Aucun événement `friend://accepted` / `friend://refused` n'est émis pour une demande annulée. */
 	friendCancelRequest: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("friend_cancel_request", { code }, options),
-	/**  Met à jour les adresses d'un ami déjà dans la liste à partir de son code ami actuel (« Mettre à jour ses adresses » dans « Ajouter un ami ») : le code est lu sans réseau, ses adresses remplacent en tête celles mémorisées, puis l'ami est sondé tout de suite. Renvoie son nom. Refusé si le code est invalide, c'est le sien, s'il n'est pas encore ami ou s'il ne porte aucune adresse. */
+	/**  Met à jour les adresses d'un ami déjà dans la liste à partir de son code ami actuel (« Mettre à jour ses adresses » dans « Ajouter un ami ») : le code est lu sans réseau, ses adresses remplacent en tête celles mémorisées, puis l'ami est sondé tout de suite. Un code court (`mcl2-`), sans adresse, déclenche seulement la sonde : ses adresses viennent de la DHT. Renvoie son nom. Refusé si le code est invalide, c'est le sien ou s'il n'est pas encore ami. */
 	friendRefreshFromCode: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("friend_refresh_from_code", { code }, options),
 	/**  Demandes d'amis reçues, par page, filtrées par nom. */
 	friendRequests: (offset: number, limit: number, query: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RequestsPage>("friend_requests", { offset, limit, query }, options),

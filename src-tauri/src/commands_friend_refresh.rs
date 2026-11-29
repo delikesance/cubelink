@@ -14,24 +14,27 @@ use crate::state::AppState;
 
 /// Refus : le code est celui de quelqu'un qui n'est pas (encore) ami.
 const NOT_FRIEND_MSG: &str = "Cette personne n'est pas encore dans tes amis : envoie-lui une demande.";
-/// Refus : un code sans adresse IP ne permet pas de recontacter l'ami.
-const NO_ADDR_MSG: &str = "Ce code ami ne contient aucune adresse : demande à ton ami de te renvoyer son code actuel.";
 
 impl AppState {
     /// Reprend les adresses du code ami d'un ami déjà accepté et le recontacte. Renvoie son nom.
     pub fn friend_refresh_from_code(&self, code: &str) -> Result<String, String> {
         let (payload, key) = self.parse_other_code(code)?;
         let friend = self.friends.get_friend(&key).map_err(|e| user_msg(&e))?.ok_or_else(|| NOT_FRIEND_MSG.to_string())?;
-        let addrs: Vec<SocketAddr> = payload.addrs.iter().filter_map(|a| a.parse().ok()).collect();
-        if addrs.is_empty() {
-            return Err(NO_ADDR_MSG.into());
-        }
+        // Un code court (`mcl2-`) ne porte aucune adresse : l'ami est alors sondé, la DHT donne ses adresses.
+        let addrs: Vec<SocketAddr> = payload.addrs.iter().filter_map(|a| a.parse().ok()).filter(is_usable_addr).collect();
         self.backend().refresh_friend_addrs(key, addrs);
         Ok(friend.name)
     }
 }
 
-/// Met à jour les adresses d'un ami déjà dans la liste à partir de son code ami actuel (« Mettre à jour ses adresses » dans « Ajouter un ami ») : le code est lu sans réseau, ses adresses remplacent en tête celles mémorisées, puis l'ami est sondé tout de suite. Renvoie son nom. Refusé si le code est invalide, c'est le sien, s'il n'est pas encore ami ou s'il ne porte aucune adresse.
+/// Adresse qu'un pair peut réellement écouter : ni port 0, ni adresse non spécifiée, multicast ou diffusion.
+fn is_usable_addr(addr: &SocketAddr) -> bool {
+    let ip = addr.ip();
+    let broadcast = matches!(ip, std::net::IpAddr::V4(v4) if v4.is_broadcast());
+    addr.port() != 0 && !ip.is_unspecified() && !ip.is_multicast() && !broadcast
+}
+
+/// Met à jour les adresses d'un ami déjà dans la liste à partir de son code ami actuel (« Mettre à jour ses adresses » dans « Ajouter un ami ») : le code est lu sans réseau, ses adresses remplacent en tête celles mémorisées, puis l'ami est sondé tout de suite. Un code court (`mcl2-`), sans adresse, déclenche seulement la sonde : ses adresses viennent de la DHT. Renvoie son nom. Refusé si le code est invalide, c'est le sien ou s'il n'est pas encore ami.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
 pub async fn friend_refresh_from_code(state: State<'_, Arc<AppState>>, code: String) -> Result<String, String> {
@@ -124,12 +127,22 @@ mod tests {
     }
 
     #[test]
-    fn refuse_un_code_sans_adresse() {
+    fn code_sans_adresse_sonde_l_ami_par_la_dht() {
         let (_d, st, rec) = setup();
-        add_friend(&st, 0xaa);
-        let e = st.friend_refresh_from_code(&code_of(0xaa, &[])).unwrap_err();
-        assert!(e.contains("aucune adresse"), "{e}");
-        assert!(lock(&rec.0).is_empty());
+        let key = add_friend(&st, 0xaa);
+        assert_eq!(st.friend_refresh_from_code(&code_of(0xaa, &[])).unwrap(), "Alex");
+        assert_eq!(lock(&rec.0).clone(), vec![(key, vec![])]);
+    }
+
+    #[test]
+    fn ecarte_les_adresses_inutilisables() {
+        let (_d, st, rec) = setup();
+        let key = add_friend(&st, 0xaa);
+        let junk = ["0.0.0.0:4000", "[::]:4000", "192.0.2.1:0", "224.0.0.1:4000", "[ff02::1]:4000", "255.255.255.255:4000"];
+        let mut addrs: Vec<&str> = junk.to_vec();
+        addrs.push("192.0.2.1:4000");
+        st.friend_refresh_from_code(&code_of(0xaa, &addrs)).unwrap();
+        assert_eq!(lock(&rec.0).clone(), vec![(key, vec!["192.0.2.1:4000".parse().unwrap()])]);
     }
 
     #[test]

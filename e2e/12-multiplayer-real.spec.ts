@@ -42,7 +42,7 @@ test('multijoueur reel sans relais : ami, partage, join, transfert direct, tunne
   // 1. Ajout d'ami complet par l'interface (code, verification, acceptation), en direct.
   await timed('ajout_ami', async () => {
     const codeA = await readMyCode(appA);
-    expect(codeA).toMatch(/^mcl1-/);
+    expect(codeA).toMatch(/^mcl[12]-/);
     await makeFriendsUi(appA, appB);
   });
   const keyA = keyOfCode(await invoke<string>(appA.page, 'friend_my_code'));

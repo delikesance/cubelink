@@ -49,7 +49,8 @@ describe("Page modpack", () => {
     setup({ modsFixPlan }, { id: "inst-aeronautics", tab: "mods", fix: "1" });
     await ready();
     expect(await screen.findByRole("dialog", { name: "Corrections proposées" })).toBeTruthy();
-    expect(modsFixPlan).toHaveBeenCalledTimes(1);
+    // L'appel part d'un effet : il peut suivre le rendu de la fenêtre d'un instant sous charge.
+    await waitFor(() => expect(modsFixPlan).toHaveBeenCalledTimes(1));
   });
 
   it("lit l'onglet initial dans l'URL", async () => {

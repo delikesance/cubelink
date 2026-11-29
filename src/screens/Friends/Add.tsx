@@ -10,14 +10,16 @@ const ErrIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></svg>
 );
 
-const CODE_RE = /^(mcl1-[A-Za-z0-9-]{16,}|(cubelink|launcher):\/\/add\/\S+)$/i;
+const CODE_RE = /^(mcl[12]-[A-Za-z0-9-]{16,}|(cubelink|launcher):\/\/add\/\S+)$/i;
+/** Au-delà, l'ami n'a pas encore répondu : on explique que Cubelink réessaie (jusqu'à 2 minutes côté réseau). */
+const SLOW_SEND_MS = 4000;
 
 /** Retourne un message d'erreur, ou null si le code est valide. */
 export function validateFriendCode(raw: string): string | null {
   const v = raw.trim();
   if (!v) return "Colle le code de ton ami.";
   if (!CODE_RE.test(v)) {
-    return "Ce code n'est pas reconnu. Vérifie qu'il commence par « mcl1- » ou « cubelink://add/ » et qu'il est complet.";
+    return "Ce code n'est pas reconnu. Vérifie qu'il commence par « mcl2- » (ou « mcl1- ») ou « cubelink://add/ » et qu'il est complet.";
   }
   return null;
 }
@@ -41,6 +43,9 @@ export default function Add() {
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
   const [status, setStatus] = useState<Status>({ step: "idle" });
+  const [slow, setSlow] = useState(false);
+  /** Génération de l'envoi : un envoi annulé (ou remplacé) ne touche plus à l'écran quand il se termine. */
+  const generation = useRef(0);
   const alive = useRef(true);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -66,7 +71,7 @@ export default function Add() {
     setValue(link);
     setTouched(true);
     setFromLink(true);
-    setStatus((s) => (s.step === "error" ? { step: "idle" } : s));
+    setStatus((s) => (s.step === "error" || s.step === "already" ? { step: "idle" } : s));
     if (outgoing?.step === "answered") clearOutgoing();
     inputRef.current?.focus();
   }, [incoming, busy, outgoing]);
@@ -74,6 +79,11 @@ export default function Add() {
   const empty = value.trim() === "";
   const fieldError = touched && !empty ? validateFriendCode(value) : null;
   const sending = status.step === "sending";
+  useEffect(() => {
+    if (!sending) { setSlow(false); return; }
+    const t = setTimeout(() => setSlow(true), SLOW_SEND_MS);
+    return () => clearTimeout(t);
+  }, [sending]);
   const serviceError = status.step === "error" ? status.message : null;
   const describedBy = ["add-help", fieldError ? "add-error" : null, serviceError ? "add-svc-error" : null]
     .filter(Boolean).join(" ");
@@ -102,10 +112,12 @@ export default function Add() {
     if (validateFriendCode(value)) return;
     setFromLink(false);
     clearOutgoing();
+    const gen = ++generation.current;
     setStatus({ step: "sending" });
     try {
       const sentCode = value.trim();
       const verify = await services.friendSendRequest(sentCode);
+      if (gen !== generation.current) return;
       // Suivie même si l'écran a été quitté pendant l'envoi : la demande est partie, sa réponse doit être retrouvée.
       trackOutgoing(verify, sentCode);
       if (!alive.current) return;
@@ -113,10 +125,19 @@ export default function Add() {
       setTouched(false);
       setStatus({ step: "idle" });
     } catch (e) {
-      if (!alive.current) return;
+      // Annulé pendant l'envoi (déjà revenu au champ) ou écran quitté : rien à afficher.
+      if (!alive.current || gen !== generation.current) return;
       const message = messageOf(e);
       setStatus(isAlreadyFriendError(message) ? { step: "already" } : { step: "error", message });
     }
+  };
+
+  /** Arrête une demande qui compose encore un ami injoignable. */
+  const cancelSending = async () => {
+    generation.current += 1;
+    setStatus({ step: "idle" });
+    try { await services.friendCancelRequest(value.trim()); } catch { /* idempotent */ }
+    inputRef.current?.focus();
   };
 
   const cancel = async (code: string) => {
@@ -155,7 +176,7 @@ export default function Add() {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onBlur={() => { if (value.trim()) setTouched(true); }}
-          placeholder="mcl1-…"
+          placeholder="mcl2-…"
           aria-label="Code ami de ton ami"
           aria-describedby={describedBy}
           aria-invalid={fieldError ? true : undefined}
@@ -166,7 +187,15 @@ export default function Add() {
         <Button variant="secondary" onClick={() => { void paste(); }} disabled={sending}>Coller</Button>
         <Button type="submit" disabled={empty || waiting} loading={sending}>Envoyer la demande</Button>
       </form>
-      <p id="add-help" className="add-help">Il commence par «&nbsp;mcl1-&nbsp;» ou par cubelink://add/…</p>
+      <p id="add-help" className="add-help">Il commence par «&nbsp;mcl2-&nbsp;» ou par cubelink://add/…</p>
+      {sending && slow && (
+        <div className="add-sent add-sent-neutral">
+          <p className="add-help">Ton ami ne répond pas encore : Cubelink réessaie pendant 2 minutes. Si un pare-feu le bloque, demande-lui de coller ton code et d'envoyer sa demande en même temps que toi.</p>
+          <div className="add-sent-actions">
+            <Button variant="secondary" onClick={() => { void cancelSending(); }}>Annuler l'envoi</Button>
+          </div>
+        </div>
+      )}
       {fromLink && status.step === "idle" && !outgoing && (
         <p className="add-help">Tu as ouvert un lien d'ami : rien n'est envoyé pour l'instant. Si tu connais cette personne, clique sur «&nbsp;Envoyer la demande&nbsp;».</p>
       )}

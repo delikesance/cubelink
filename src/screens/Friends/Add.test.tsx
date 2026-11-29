@@ -10,6 +10,8 @@ import Add, { validateFriendCode } from "./Add";
 afterEach(() => { cleanup(); vi.restoreAllMocks(); resetFriendLink(); resetOutgoing(); });
 
 const VALID = "mcl1-0123456789abcdef0123";
+/** Code court (DHT) : clé + jeton, 64 caractères en groupes de 8. */
+const SHORT = "mcl2-aaaaaaaa-bbbbbbbb-cccccccc-dddddddd-eeeeeeee-ffffffff-gggggggg-hhhhhhhh";
 let fake: ReturnType<typeof createFakeServices>;
 
 let services: Services;
@@ -45,6 +47,8 @@ describe("validateFriendCode", () => {
     expect(validateFriendCode("cubelink://autre/abc")).not.toBeNull();
     expect(validateFriendCode("https://add/abc")).not.toBeNull();
     expect(validateFriendCode("mcl1-court")).not.toBeNull();
+    expect(validateFriendCode(SHORT)).toBeNull();
+    expect(validateFriendCode("mcl2-court")).not.toBeNull();
     expect(validateFriendCode("n'importe quoi")).not.toBeNull();
   });
 });
@@ -65,6 +69,31 @@ describe("onglet Ajouter un ami", () => {
     expect(send).toHaveBeenCalledWith(VALID);
     expect(screen.getByLabelText(/Code de vérification : [0-9A-F]{4} · /)).toBeTruthy();
     expect(input().value).toBe("");
+  });
+
+  it("ami qui tarde à répondre : explication, puis « Annuler » arrête l'envoi sans erreur", async () => {
+    let reject: (e: Error) => void = () => {};
+    // Le réseau ne rend la main qu'un peu plus tard : l'écran n'attend pas pour revenir au champ.
+    const cancel = vi.fn(async () => { setTimeout(() => reject(new Error("Demande annulée.")), 1000); });
+    setup({
+      friendSendRequest: () => new Promise((_, rej) => { reject = rej; }),
+      friendCancelRequest: cancel,
+    } as Partial<Services>);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.change(input(), { target: { value: SHORT } });
+      fireEvent.click(sendBtn());
+      expect(screen.queryByText(/réessaie/)).toBeNull();
+      await act(async () => { vi.advanceTimersByTime(5000); });
+      expect(screen.getByText(/ne répond pas encore/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Annuler l'envoi" }));
+      await waitFor(() => expect(cancel).toHaveBeenCalledWith(SHORT));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Annuler l'envoi" })).toBeNull());
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(input().value).toBe(SHORT);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("code invalide : erreur liée au champ, aucun appel au service", async () => {

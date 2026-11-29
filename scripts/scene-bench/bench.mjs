@@ -7,11 +7,23 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { commandFromLog, focusLimiters, gameEnv } from './command.mjs';
 import { frameStats, parseMangoHudCsv } from './stats.mjs';
-import { startMutter, startXwayland, stopGroup } from './compositor.mjs';
+import { spawnGroup, startMutter, startXwayland, stopGroup } from './compositor.mjs';
+
+/** Groupes en cours : arrêtés en fin de banc, sur erreur ou sur Ctrl-C (tous sont détachés, Node seul ne les emporterait pas). */
+const live = new Set();
+async function stopAll() {
+  for (const p of [...live].reverse()) await stopGroup(p);
+  live.clear();
+}
+/** Copie jetable du jeu en cours (plusieurs Go) : supprimée à la fin, sur erreur comme sur Ctrl-C. */
+let gameCopy = null;
+const dropCopy = () => { if (gameCopy) fs.rmSync(gameCopy, { recursive: true, force: true }); };
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => { stopAll().finally(() => { dropCopy(); process.exit(130); }); });
+}
 
 const WIDTH = 1280, HEIGHT = 720, LOG_DELAY_S = 45, LOG_SECONDS = 30;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,13 +79,16 @@ async function runOnce({ label, env, command, work, game: gameDir }) {
   // Vulkan : couche implicite MangoHud (MANGOHUD=1). OpenGL : Java charge libGL par dlopen, d'où `mangohud --dlsym`.
   const gameArgs = [...command.args, '--width', String(WIDTH), '--height', String(HEIGHT)];
   const [program, args] = opt.backend === 'vulkan' ? [command.program, gameArgs] : ['mangohud', ['--dlsym', command.program, ...gameArgs]];
-  const game = spawn(program, args, {
-    env: { ...env, MANGOHUD: '1', MANGOHUD_CONFIG: mango }, stdio: ['ignore', out, out], detached: true, cwd: gameDir,
+  const game = spawnGroup(program, args, {
+    env: { ...env, MANGOHUD: '1', MANGOHUD_CONFIG: mango }, stdio: ['ignore', out, out], cwd: gameDir,
   });
+  live.add(game);
   const csvOf = () => fs.readdirSync(dir).find((f) => f.endsWith('.csv') && !f.includes('summary'));
   const end = Date.now() + (LOG_DELAY_S + LOG_SECONDS + 60) * 1000;
   while (Date.now() < end && game.exitCode === null && !fs.readdirSync(dir).some((f) => f.includes('summary'))) await sleep(1000);
   await stopGroup(game);
+  live.delete(game);
+  if (game.startError) return { label, driver: '?', error: `lancement impossible : ${game.startError.message}` };
   const log = fs.readFileSync(path.join(dir, 'jeu.log'), 'utf8');
   const driver = (log.match(/Using graphics backend [^\n]+/) || ['?'])[0].replace('Using graphics backend ', '');
   if (!log.includes('logged in with entity id')) return { label, driver, error: 'le monde ne s\'est pas chargé' };
@@ -98,15 +113,18 @@ function report(results) {
 
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'cubelink-banc-'));
-  // Journal d'un Cubelink récent : la ligne de commande met entre guillemets les arguments à espaces (core/src/command_line.rs).
-  const logFile = opt.log ?? path.join(opt.data, 'logs', opt.instance, 'latest.log');
-  const gameDir = prepareGame(work);
-  const command = commandFromLog(fs.readFileSync(logFile, 'utf8'), { gameDir, world: opt.world });
-  const socket = `cubelink-banc-${process.pid}`;
-  const mutter = await startMutter({ runtimeDir, socket, width: WIDTH, height: HEIGHT, refresh, workDir: work });
-  const xw = opt.configs.includes('x11') ? await startXwayland({ runtimeDir, socket, width: WIDTH, height: HEIGHT, workDir: work }) : null;
   const results = [];
   try {
+    // Journal d'un Cubelink récent : la ligne de commande met entre guillemets les arguments à espaces (core/src/command_line.rs).
+    const logFile = opt.log ?? path.join(opt.data, 'logs', opt.instance, 'latest.log');
+    gameCopy = path.join(work, 'jeu');
+    const gameDir = prepareGame(work);
+    const command = commandFromLog(fs.readFileSync(logFile, 'utf8'), { gameDir, world: opt.world });
+    const socket = `cubelink-banc-${process.pid}`;
+    const mutter = await startMutter({ runtimeDir, socket, width: WIDTH, height: HEIGHT, refresh, workDir: work });
+    live.add(mutter.proc);
+    const xw = opt.configs.includes('x11') ? await startXwayland({ runtimeDir, socket, width: WIDTH, height: HEIGHT, workDir: work }) : null;
+    if (xw) live.add(xw.proc);
     for (let run = 1; run <= Number(opt.runs); run++) {
       for (const gpu of opt.gpu.split(',')) {
         for (const mode of opt.configs.split(',')) {
@@ -119,13 +137,13 @@ async function main() {
       }
     }
   } finally {
-    await xw?.stop();
-    await mutter.stop();
+    await stopAll();
+    // La copie de l'instance pèse plusieurs Go : supprimée dans tous les cas (les journaux de passage restent).
+    dropCopy();
   }
   const md = report(results);
   console.log('\n' + md);
   if (opt.out) fs.writeFileSync(opt.out, md + '\n');
-  fs.rmSync(path.join(work, 'jeu'), { recursive: true, force: true });
 }
 
 main().catch((e) => { console.error(`banc : ${e.message}`); process.exit(1); });

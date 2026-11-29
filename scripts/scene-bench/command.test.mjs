@@ -30,6 +30,17 @@ test('mods qui brident un jeu sans focus (le banc n\'a jamais le focus) : repér
   assert.deepEqual(focusLimiters(['dynamic-fps-3.11.jar', 'DynamicFPS-2.0.jar', 'sodium.jar', 'dynamic-fps-1.jar.disabled']), ['dynamic-fps-3.11.jar', 'DynamicFPS-2.0.jar']);
 });
 
+test('commande d\'enrobage (wrapper) : le banc relance Java seul, sans env ni mangohud ni variables imposées', () => {
+  const log = '# env __NV_PRIME_RENDER_OFFLOAD=1 mangohud /jdk/bin/java -Xmx4G -cp a.jar Main --gameDir /g';
+  const c = commandFromLog(log, { gameDir: '/tmp/j', world: 'W' });
+  assert.equal(c.program, '/jdk/bin/java');
+  assert.equal(c.args[0], '-Xmx4G');
+});
+
+test('ligne sans Java reconnaissable : erreur explicite', () => {
+  assert.throws(() => commandFromLog('# gamemoderun ./lanceur --x', { gameDir: '/g', world: 'w' }), /Java/);
+});
+
 test('journal sans ligne de commande : erreur explicite', () => {
   assert.throws(() => commandFromLog('[12:00] rien', { gameDir: '/g', world: 'w' }), /ligne de commande/);
 });

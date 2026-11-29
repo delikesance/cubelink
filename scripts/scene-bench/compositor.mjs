@@ -15,14 +15,36 @@ async function waitFor(check, ms, what) {
   throw new Error(`délai dépassé : ${what}`);
 }
 
-/** Arrête tout le groupe du processus (SIGTERM, puis SIGKILL au bout de 3 s). */
+/** Arrête TOUT le groupe du processus, même si son chef est déjà sorti : SIGTERM, puis SIGKILL au bout de 3 s. */
 export async function stopGroup(proc) {
-  if (!proc || proc.exitCode !== null) return;
-  const signal = (s) => { try { process.kill(-proc.pid, s); } catch { /* déjà parti */ } };
-  signal('SIGTERM');
+  if (!proc?.pid) return;
+  const signal = (s) => { try { process.kill(-proc.pid, s); return true; } catch { return false; } };
+  if (!signal('SIGTERM')) return; // groupe vide : rien à arrêter
   const end = Date.now() + 3000;
-  while (proc.exitCode === null && proc.signalCode === null && Date.now() < end) await sleep(100);
-  if (proc.exitCode === null && proc.signalCode === null) signal('SIGKILL');
+  while (Date.now() < end) {
+    try { process.kill(-proc.pid, 0); } catch { return; } // plus aucun membre
+    await sleep(100);
+  }
+  signal('SIGKILL');
+}
+
+/** Lance un groupe détaché ; un binaire absent est noté au lieu de faire tomber Node (évènement 'error' sans écouteur). */
+export function spawnGroup(cmd, args, opts) {
+  const proc = spawn(cmd, args, { ...opts, detached: true });
+  proc.on('error', (e) => { proc.startError = e; });
+  return proc;
+}
+
+/** Attend `ready` ; en cas d'échec ou de délai, arrête le groupe AVANT de lever (pas d'orphelin). */
+async function started(proc, ready, ms, what) {
+  try {
+    await waitFor(() => ready() || proc.exitCode !== null || proc.startError, ms, what);
+  } catch (e) {
+    await stopGroup(proc);
+    throw e;
+  }
+  if (proc.startError) throw new Error(`${what} : ${proc.startError.message}`);
+  if (proc.exitCode !== null) throw new Error(`${what} : arrêt (code ${proc.exitCode}), voir les journaux du banc`);
 }
 
 function logStream(file) {
@@ -35,13 +57,11 @@ export async function startMutter({ runtimeDir, socket, width, height, refresh, 
   if (fs.existsSync(sockPath)) throw new Error(`le socket ${sockPath} existe déjà : un autre banc tourne ?`);
   const log = logStream(path.join(workDir, 'mutter.log'));
   const script = 'exec mutter --headless --wayland --no-x11 --virtual-monitor "$0" --wayland-display "$1"';
-  const proc = spawn('dbus-run-session', ['--', 'sh', '-c', script, `${width}x${height}@${refresh}`, socket], {
+  const proc = spawnGroup('dbus-run-session', ['--', 'sh', '-c', script, `${width}x${height}@${refresh}`, socket], {
     env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir, WAYLAND_DISPLAY: 'cubelink-banc-sans-wayland', DISPLAY: '' },
     stdio: ['ignore', log, log],
-    detached: true,
   });
-  await waitFor(() => fs.existsSync(sockPath) || proc.exitCode !== null, 15000, 'démarrage de mutter');
-  if (proc.exitCode !== null) throw new Error(`mutter s'est arrêté (code ${proc.exitCode}), voir mutter.log`);
+  await started(proc, () => fs.existsSync(sockPath), 15000, 'démarrage de mutter');
   return { proc, socket, stop: () => stopGroup(proc) };
 }
 
@@ -57,12 +77,10 @@ export function freeDisplay(exists = (p) => fs.existsSync(p)) {
 export async function startXwayland({ runtimeDir, socket, width, height, workDir }) {
   const display = freeDisplay();
   const log = logStream(path.join(workDir, 'xwayland.log'));
-  const proc = spawn('Xwayland', [display, '-geometry', `${width}x${height}`, '-noreset'], {
+  const proc = spawnGroup('Xwayland', [display, '-geometry', `${width}x${height}`, '-noreset'], {
     env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir, WAYLAND_DISPLAY: socket, DISPLAY: '' },
     stdio: ['ignore', log, log],
-    detached: true,
   });
-  await waitFor(() => fs.existsSync(`/tmp/.X11-unix/X${display.slice(1)}`) || proc.exitCode !== null, 10000, 'démarrage de XWayland');
-  if (proc.exitCode !== null) throw new Error(`XWayland s'est arrêté (code ${proc.exitCode}), voir xwayland.log`);
+  await started(proc, () => fs.existsSync(`/tmp/.X11-unix/X${display.slice(1)}`), 10000, 'démarrage de XWayland');
   return { proc, display, stop: () => stopGroup(proc) };
 }

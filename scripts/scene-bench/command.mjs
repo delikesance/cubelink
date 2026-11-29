@@ -27,7 +27,12 @@ export function splitShell(s) {
 export function commandFromLog(log, { gameDir, world }) {
   const first = log.split('\n')[0];
   if (!first.startsWith('# ')) throw new Error('journal sans ligne de commande en tête');
-  const [program, ...raw] = splitShell(first.slice(2));
+  // Une commande d'enrobage d'instance (`env VAR=… mangohud java …`, voir wrap() dans launch_run.rs) précède Java : le banc
+  // relance Java seul, ses propres réglages (GPU, MangoHud) ne doivent pas être écrasés.
+  const words = splitShell(first.slice(2));
+  const javaAt = words.findIndex((w) => /(^|\/)java(\.exe)?$/.test(w));
+  if (javaAt < 0) throw new Error('aucun programme Java reconnaissable dans la ligne de commande du journal');
+  const [program, ...raw] = words.slice(javaAt);
   const args = [];
   for (let i = 0; i < raw.length; i++) {
     if (raw[i].startsWith('-javaagent')) continue;

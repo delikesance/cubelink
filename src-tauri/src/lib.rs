@@ -180,6 +180,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().commands(commands![
         commands_update::update_state,
         commands_update::update_check,
+        commands_update::update_download,
         commands_update::update_install,
     ])
 }

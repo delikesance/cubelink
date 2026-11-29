@@ -45,7 +45,7 @@ describe("section Mise à jour", () => {
     open();
     await screen.findByText(/Version installée\s*:\s*0\.1\.0/);
     act(() => fake.emitUpdateState({ phase: "downloading", version: "0.2.0", downloaded: 50, total: 100 }));
-    expect(screen.getByText("Version 0.2.0 trouvée, téléchargement…")).toBeTruthy();
+    expect(screen.getByText("Téléchargement de la version 0.2.0…")).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
     expect(screen.queryByRole("button", { name: "Chercher une mise à jour" })).toBeNull();
     act(() => fake.emitUpdateState({ phase: "ready" }));
@@ -55,6 +55,20 @@ describe("section Mise à jour", () => {
     const spy = vi.spyOn(fake, "updateInstall");
     fireEvent.click(screen.getAllByRole("button", { name: "Redémarrer et installer" })[0]);
     expect(spy).toHaveBeenCalled();
+  });
+
+  it("version trouvée : rien n'est téléchargé sans accord, « Télécharger » le lance", async () => {
+    const fake = createFakeServices({ tickMs: 0 });
+    render(<Shell services={fake} />);
+    open();
+    await screen.findByText(/Version installée\s*:\s*0\.1\.0/);
+    const spy = vi.spyOn(fake, "updateDownload");
+    act(() => fake.emitUpdateState({ phase: "available", version: "0.2.0" }));
+    expect(screen.getByText("Nouvelle version 0.2.0 disponible.")).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Télécharger la mise à jour" })[0]);
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 
   it("paquet Nix : version disponible, pas d'installation, bouton vers la release", async () => {
@@ -79,13 +93,28 @@ describe("section Mise à jour", () => {
 });
 
 describe("bannière de mise à jour", () => {
-  it("invisible hors phase ready ; visible ensuite, installe au clic, fermable", async () => {
+  it("version disponible : propose le téléchargement sans le lancer ; « Plus tard » la masque", async () => {
     const fake = createFakeServices({ tickMs: 0 });
     render(<Shell services={fake} />);
     await waitFor(() => expect(screen.getByRole("main")).toBeTruthy());
     expect(screen.queryByRole("region", { name: "Mise à jour" })).toBeNull();
-    act(() => fake.emitUpdateState({ phase: "downloading", version: "0.2.0" }));
+    const spy = vi.spyOn(fake, "updateDownload");
+    act(() => fake.emitUpdateState({ phase: "available", version: "0.2.0" }));
+    const banner = screen.getByRole("region", { name: "Mise à jour" });
+    expect(banner.textContent).toMatch(/0\.2\.0 disponible/);
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Télécharger" }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Plus tard" }));
     expect(screen.queryByRole("region", { name: "Mise à jour" })).toBeNull();
+  });
+  it("pendant le téléchargement : progression ; une fois prête : installe au clic, fermable", async () => {
+    const fake = createFakeServices({ tickMs: 0 });
+    render(<Shell services={fake} />);
+    await waitFor(() => expect(screen.getByRole("main")).toBeTruthy());
+    act(() => fake.emitUpdateState({ phase: "downloading", version: "0.2.0", downloaded: 25, total: 100 }));
+    expect(screen.getByRole("region", { name: "Mise à jour" }).textContent).toMatch(/Téléchargement… 25 %/);
+    expect(screen.queryByRole("button", { name: "Redémarrer et installer" })).toBeNull();
     act(() => fake.emitUpdateState({ phase: "ready" }));
     expect(screen.getByRole("region", { name: "Mise à jour" }).textContent).toMatch(/0\.2\.0 prête/);
     const spy = vi.spyOn(fake, "updateInstall");

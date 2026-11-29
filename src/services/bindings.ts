@@ -272,8 +272,13 @@ export const commands = {
 	stageRetry: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("stage_retry", undefined, options),
 	/**  État de la mise à jour automatique du launcher. */
 	updateState: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("update_state", undefined, options),
-	/**  Vérifie s'il existe une mise à jour ; si oui, le téléchargement démarre en arrière-plan. */
+	/**  Vérifie s'il existe une mise à jour ; si oui, la propose (phase `available`) sans rien télécharger. */
 	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("update_check", undefined, options),
+	/**
+	 *  Télécharge la mise à jour proposée, à la demande de l'utilisateur (phase `available` seulement ; sinon refus).
+	 *  Rend l'état `downloading` ; la suite (`ready` ou `error`) arrive par `update://state`.
+	 */
+	updateDownload: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("update_download", undefined, options),
 	/**
 	 *  Redémarre et installe la mise à jour téléchargée. Refusé si une partie, un téléchargement de monde ou un partage est en
 	 *  cours ; arrête proprement les serveurs de groupe actifs avant le redémarrage.

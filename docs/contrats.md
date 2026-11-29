@@ -136,7 +136,8 @@ Arguments : clés JSON envoyées à Tauri (snake_case) et leur type TypeScript. 
 | `stage_supported` | — | `boolean` | La zone de jeu integree existe sur cette plateforme (l'interface n'affiche le reglage « Jeu integre » que dans ce cas). |
 | `stage_retry` | — | `boolean` | Le joueur redonne sa chance a la Scene apres une coupure de session (replis de suite) : le prochain lancement y retourne. Rend vrai si ce prochain lancement ira dans la Scene (hote present, reglage « Jeu integre » actif). |
 | `update_state` | — | `UpdateState_Serialize` | État de la mise à jour automatique du launcher. |
-| `update_check` | — | `UpdateState_Serialize` | Vérifie s'il existe une mise à jour ; si oui, le téléchargement démarre en arrière-plan. |
+| `update_check` | — | `UpdateState_Serialize` | Vérifie s'il existe une mise à jour ; si oui, la propose (phase `available`) sans rien télécharger. |
+| `update_download` | — | `UpdateState_Serialize` | Télécharge la mise à jour proposée, à la demande de l'utilisateur (phase `available` seulement ; sinon refus). Rend l'état `downloading` ; la suite (`ready` ou `error`) arrive par `update://state`. |
 | `update_install` | — | — | Redémarre et installe la mise à jour téléchargée. Refusé si une partie, un téléchargement de monde ou un partage est en cours ; arrête proprement les serveurs de groupe actifs avant le redémarrage. |
 <!-- commandes : fin -->
 
@@ -182,7 +183,7 @@ Les types nommés (`Profile`, `TransferProgress`, `HostState`, `StageState`…) 
 | `friend://invite` | `Invite` : invitation reçue d'un ami |
 | `friend://invites` | `Invite[]` : liste complète des invitations à chaque changement |
 | `mods-fix://progress` | `{ done, total, label }` : progression de `mods_fix_apply` |
-| `update://state` | `UpdateState` : état de la mise à jour automatique du launcher. `phase` : `idle` (aucun contrôle abouti), `checking`, `up_to_date` (aussi après un contrôle de fond, et dans le mode test), `available`, `downloading`, `ready`, `available_manual`, `error`, `managed_by_store` (installé via le Microsoft Store : rien n'est vérifié, le Store livre les mises à jour). `last_checked` : secondes Unix du dernier contrôle terminé avec un verdict, `null` tant qu'aucun n'a abouti ; un contrôle de fond en échec garde la phase précédente. |
+| `update://state` | `UpdateState` : état de la mise à jour automatique du launcher. `phase` : `idle` (aucun contrôle abouti), `checking`, `up_to_date` (aussi après un contrôle de fond, et dans le mode test), `available` (version proposée, rien n'est téléchargé avant `update_download`), `downloading`, `ready`, `available_manual`, `error`, `managed_by_store` (installé via le Microsoft Store : rien n'est vérifié, le Store livre les mises à jour). `last_checked` : secondes Unix du dernier contrôle terminé avec un verdict, `null` tant qu'aucun n'a abouti ; un contrôle de fond en échec garde la phase précédente. |
 | `stage://state` | `StageState` (`{ attached, game, panel }`) : zone de jeu intégrée (jeu rattaché, jeu visible, panneau « en jeu » ouvert) |
 | `stage://fallback` | `{ reason, session_off }` : le jeu n'a pas pu être affiché dans Cubelink et garde sa fenêtre ; `reason` va au journal `stage.log`, jamais au joueur ; `session_off` : la Scène est coupée pour la session (jusqu'à `stage_retry` ou au redémarrage du processus ; fermer la fenêtre ne suffit pas, elle reste en zone de notification) |
 | `stage://fullscreen` | `boolean` : le jeu demande (F11) ou quitte le plein écran ; le launcher passe la fenêtre en plein écran tant que le jeu est rattaché et visible |

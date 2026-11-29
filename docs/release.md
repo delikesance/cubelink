@@ -11,7 +11,8 @@ Majeur/mineur : champ `version` de `src-tauri/tauri.conf.json` (changer à la ma
 
 ## Mises à jour dans le launcher (`src-tauri/src/commands_update.rs`)
 - Vérification ~10 s après le lancement puis toutes les 6 h, et bouton « Chercher une mise à jour » (Réglages → À propos).
-- La mise à jour trouvée est **téléchargée automatiquement** ; une bannière propose « Redémarrer et installer ». Refusé tant qu'une partie est en cours.
+- La mise à jour trouvée est seulement **proposée** (bannière « Télécharger » et Réglages → À propos) : rien n'est téléchargé sans clic de l'utilisateur (`update_download`). Une fois téléchargée, la bannière propose « Redémarrer et installer », refusé tant qu'une partie est en cours.
+- Linux : l'AppImage est remplacée par renommage, donc seul son dossier doit être modifiable (elle tourne : l'ouvrir en écriture échouerait avec `ETXTBSY`).
 - Source : `https://github.com/delikesance/cubelink/releases/latest/download/latest.json`, signature minisign vérifiée avec la clé publique de `tauri.conf.json`.
 - Désactivé en mode test (`CUBELINK_TEST_MODE`).
 

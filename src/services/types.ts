@@ -451,8 +451,10 @@ export interface Services {
   /** Fichiers déposés sur la fenêtre (glisser-déposer natif). */
   onFilesDropped(cb: (paths: string[]) => void): Unsubscribe;
   updateState(): Promise<UpdateState>;
-  /** Vérification manuelle ; si une version existe, le téléchargement démarre en arrière-plan. */
+  /** Vérification manuelle ; une version trouvée est seulement proposée (phase `available`), jamais téléchargée. */
   updateCheck(): Promise<UpdateState>;
+  /** Télécharge la version proposée, sur demande explicite de l'utilisateur. */
+  updateDownload(): Promise<UpdateState>;
   /** Redémarre et installe la mise à jour téléchargée (rejette si une partie est en cours). */
   updateInstall(): Promise<void>;
   onUpdateState(cb: (s: UpdateState) => void): Unsubscribe;

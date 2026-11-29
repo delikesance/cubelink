@@ -1,11 +1,13 @@
 //! Mise à jour automatique du launcher (tauri-plugin-updater, GitHub Releases).
 //!
 //! Au démarrage (après quelques secondes) puis toutes les 6 h, on cherche une version plus récente ; si elle existe,
-//! elle est TÉLÉCHARGÉE en arrière-plan et l'état passe à `ready` : l'utilisateur n'a plus qu'à cliquer « Redémarrer
-//! et installer ». Le bouton « Chercher une mise à jour » (`update_check`) fait la même chose à la demande.
+//! l'état passe à `available` et RIEN n'est téléchargé : seul un clic de l'utilisateur (`update_download`) lance le
+//! téléchargement, puis l'état passe à `ready` (« Redémarrer et installer »). Le bouton « Chercher une mise à jour »
+//! (`update_check`) vérifie à la demande, sans télécharger non plus.
 //! Le paquet téléchargé est écrit dans le dossier de cache (pas gardé en RAM : l'app reste des jours dans la zone de
 //! notification) et relu à l'installation, où `Update::install` revérifie sa signature. En phase `ready`, les contrôles
-//! continuent : une version plus récente remplace le paquet prêt, un contrôle sans résultat le laisse intact.
+//! continuent : une version plus récente supprime le paquet prêt et est proposée à son tour (nouvel accord requis), un
+//! contrôle sans résultat le laisse intact.
 //! L'installation est refusée tant qu'une partie, un téléchargement de monde ou un partage est en cours ; un serveur de
 //! groupe actif est arrêté proprement (monde publié, bail relâché) juste avant. État publié par `update://state`, relu par `update_state`.
 use std::path::{Path, PathBuf};
@@ -139,6 +141,22 @@ fn purge_cache(dir: &Path, keep: Option<&Path>) {
             let _ = std::fs::remove_file(&path);
         }
     }
+}
+
+/// Pure : une version trouvée est seulement proposée ; le téléchargement attend l'accord de l'utilisateur.
+fn offer_found(s: &mut UpdateState, version: String, notes: Option<String>, now: i64) {
+    s.phase = UpdatePhase::Available;
+    s.version = Some(version);
+    s.notes = notes;
+    s.downloaded = 0;
+    s.total = None;
+    s.message = None;
+    s.last_checked = Some(now);
+}
+
+/// Pure : `update_download` n'agit que sur une version proposée (`available`).
+fn may_start_download(phase: UpdatePhase) -> bool {
+    phase == UpdatePhase::Available
 }
 
 /// Pure : en phase `ready` (version `ready`), faut-il remplacer le paquet par la version trouvée `found` ?
@@ -277,7 +295,7 @@ fn friendly(e: &dyn std::fmt::Display) -> String {
     }
 }
 
-/// Cherche une mise à jour ; si elle existe, lance son téléchargement en arrière-plan. `manual` : une erreur
+/// Cherche une mise à jour ; si elle existe, la propose (`available`) sans la télécharger. `manual` : une erreur
 /// réseau est alors montrée à l'utilisateur (sinon on reste silencieux).
 async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateState {
     if ctl.disabled {
@@ -294,7 +312,8 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
     // et un contrôle sans résultat ou en échec laisse la mise à jour prête intacte.
     let prev = ctl.snapshot();
     let was_ready = prev.phase == UpdatePhase::Ready;
-    if !was_ready {
+    // Une version déjà proposée ou prête reste affichée pendant la requête (la bannière ne clignote pas).
+    if !matches!(prev.phase, UpdatePhase::Ready | UpdatePhase::Available) {
         ctl.set(app, |s| {
             s.phase = UpdatePhase::Checking;
             s.message = None;
@@ -330,20 +349,8 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
                 });
             }
             *lock(&ctl.update) = Some(update);
-            let s = ctl.set(app, |s| {
-                s.phase = UpdatePhase::Available;
-                s.version = Some(version);
-                s.notes = notes;
-                s.downloaded = 0;
-                s.total = None;
-                s.last_checked = Some(now_secs());
-            });
-            let (app2, ctl2) = (app.clone(), ctl.clone());
-            tauri::async_runtime::spawn(async move {
-                download(&app2, &ctl2).await;
-                ctl2.busy.store(false, Ordering::SeqCst);
-            });
-            s
+            ctl.busy.store(false, Ordering::SeqCst);
+            ctl.set(app, |s| offer_found(s, version, notes, now_secs()))
         }
         Ok(None) if was_ready => {
             ctl.busy.store(false, Ordering::SeqCst);
@@ -454,11 +461,31 @@ pub fn update_state(ctl: State<'_, Arc<UpdateCtl>>) -> UpdateState {
     ctl.snapshot()
 }
 
-/// Vérifie s'il existe une mise à jour ; si oui, le téléchargement démarre en arrière-plan.
+/// Vérifie s'il existe une mise à jour ; si oui, la propose (phase `available`) sans rien télécharger.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
 pub async fn update_check(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>) -> Result<UpdateState, String> {
     Ok(check(&app, ctl.inner(), true).await)
+}
+
+/// Télécharge la mise à jour proposée, à la demande de l'utilisateur (phase `available` seulement ; sinon refus).
+/// Rend l'état `downloading` ; la suite (`ready` ou `error`) arrive par `update://state`.
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
+pub async fn update_download(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>) -> Result<UpdateState, String> {
+    if !may_start_download(ctl.snapshot().phase) || lock(&ctl.update).is_none() {
+        return Err("Aucune mise à jour à télécharger : cherche d'abord une mise à jour.".into());
+    }
+    if ctl.busy.swap(true, Ordering::SeqCst) {
+        return Err("Une recherche ou un téléchargement est déjà en cours.".into());
+    }
+    let s = ctl.set(&app, |s| s.phase = UpdatePhase::Downloading);
+    let (app2, ctl2) = (app.clone(), ctl.inner().clone());
+    tauri::async_runtime::spawn(async move {
+        download(&app2, &ctl2).await;
+        ctl2.busy.store(false, Ordering::SeqCst);
+    });
+    Ok(s)
 }
 
 /// Libère `installing` à la sortie de `update_install` (succès ou refus).
@@ -538,7 +565,7 @@ pub async fn update_install(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>, st: 
             tauri::async_runtime::spawn(async move {
                 check(&app2, &ctl2, false).await;
             });
-            return Err("Le paquet téléchargé a disparu : Cubelink le télécharge de nouveau.".into());
+            return Err("Le paquet téléchargé a disparu : télécharge de nouveau la mise à jour.".into());
         }
     };
     if let Err(e) = update.install(&bytes) {
@@ -572,6 +599,24 @@ pub fn setup(app: &tauri::App, test_mode: bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn version_found_is_offered_not_downloaded() {
+        let mut s = super::UpdateState::new("0.1.0".into(), super::UpdatePhase::Checking);
+        s.downloaded = 7;
+        super::offer_found(&mut s, "0.2.0".into(), None, 42);
+        assert_eq!(s.phase, super::UpdatePhase::Available);
+        assert_eq!((s.version.as_deref(), s.downloaded, s.last_checked), (Some("0.2.0"), 0, Some(42)));
+    }
+
+    #[test]
+    fn download_only_starts_from_an_offered_version() {
+        use super::UpdatePhase as P;
+        assert!(super::may_start_download(P::Available));
+        for p in [P::Idle, P::Checking, P::UpToDate, P::Downloading, P::Ready, P::AvailableManual, P::Error, P::ManagedByStore] {
+            assert!(!super::may_start_download(p), "{p:?}");
+        }
+    }
+
     /// Régression : une AppImage en cours d'exécution ne s'ouvre pas en écriture (ETXTBSY), mais l'updater la
     /// remplace par renommage : elle doit être jugée modifiable.
     #[cfg(target_os = "linux")]

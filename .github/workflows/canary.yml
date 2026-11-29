@@ -26,7 +26,7 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
-  # Canary garde l'optimisation de vitesse mais saute celle du binaire final (pas de LTO ni de strip) :
+  # Canary compile le plus vite possible, sans optimisation (binaire lent et gros, sans importance pour tester) :
   # scripts/canary-profile.toml, passé à cargo par `tauri build -- --config`.
   # Les secrets ne sont PAS ici : seule l'étape `tauri build` les reçoit (ni npm ni les autres étapes ne les voient).
 

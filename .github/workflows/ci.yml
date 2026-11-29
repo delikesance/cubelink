@@ -139,12 +139,17 @@ jobs:
           # Garde-fou : le test doit avoir tourné sur un vrai Java 8, pas seulement 17.
           echo "$out" | grep -q 'Java 8 reel : TESTE'
 
-  # Clippy puis tests, sur la même machine : un seul runner et un seul cache par système.
+  # Tests répartis sur 2 runners par système (nextest --partition count:i/2, ~5 min de tests chacun au lieu de ~5 min
+  # pour un seul runner) ; clippy ne tourne que sur le premier.
   rust-windows:
     needs: plan
     if: ${{ needs.plan.outputs.rust == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installe le compilateur de rust-toolchain.toml (version et composants).
@@ -161,7 +166,8 @@ jobs:
         shell: bash
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo nextest run --workspace --profile ci
+        if: ${{ matrix.part == 1 }}
+      - run: cargo nextest run --workspace --profile ci --partition count:${{ matrix.part }}/2
 
   # Les scénarios X11 de la Scène (host/tests) ouvrent de vraies fenêtres : ils tournent sous un serveur X virtuel (xvfb-run),
   # un à la fois (groupe `scene` de .config/nextest.toml).
@@ -170,6 +176,10 @@ jobs:
     if: ${{ needs.plan.outputs.rust == 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust (rust-toolchain.toml)
@@ -185,13 +195,15 @@ jobs:
       - name: Agent LAN (JDK 17 préinstallé sur le runner)
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash core/resources/lan-agent/build.sh
       - run: cargo clippy --workspace --all-targets -- -D warnings
+        if: ${{ matrix.part == 1 }}
       # CUBELINK_REQUIRE_WM : sans openbox, le test X11 du mode transitoire échoue au lieu de s'ignorer en silence
-      - run: xvfb-run -a cargo nextest run --workspace --profile ci
+      - run: xvfb-run -a cargo nextest run --workspace --profile ci --partition count:${{ matrix.part }}/2
         env:
           CUBELINK_REQUIRE_WM: "1"
       # Scène X11 sur deux moniteurs : la racine doit faire 3840x1080 d'emblée (sous l'écran par défaut, le test s'ignore)
       # CUBELINK_REQUIRE_MULTIHEAD : si le serveur refuse de décrire deux moniteurs, le test échoue au lieu de s'ignorer
       - run: xvfb-run -a -s "-screen 0 3840x1080x24" cargo nextest run --profile ci -p cubelink-host --test x11_fullscreen_multihead
+        if: ${{ matrix.part == 2 }}
         env:
           CUBELINK_REQUIRE_MULTIHEAD: "1"
 

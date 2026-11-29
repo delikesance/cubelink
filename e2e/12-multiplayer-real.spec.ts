@@ -1,7 +1,7 @@
 // Multijoueur EN REEL, sans aucun relais ni serveur tiers (n0 retire, #55). Active par E2E_REAL=1 (sinon ignore).
 //   E2E_REAL=1 npx playwright test -c e2e 12-multiplayer-real --workers=1
-// Deux apps A (hote) et B (invite) sur la meme machine : connexion directe par les adresses IP du code ami (aucun relais,
-// aucun annuaire). Parcours complet : ajout d'ami (code, verification, acceptation), partage auto, join_plan, transfert
+// Deux apps A (hote) et B (invite) sur la meme machine : connexion directe, adresses trouvees par l'annuaire de test
+// (dossier partage, mode test ; aucun relais). Parcours complet : ajout d'ami (code, verification, acceptation), partage auto, join_plan, transfert
 // (hash verifies), tunnel TCP reel jusqu'au faux monde. Les temps mesures sont journalises
 // (console + annotations).
 import net from 'node:net';
@@ -42,7 +42,7 @@ test('multijoueur reel sans relais : ami, partage, join, transfert direct, tunne
   // 1. Ajout d'ami complet par l'interface (code, verification, acceptation), en direct.
   await timed('ajout_ami', async () => {
     const codeA = await readMyCode(appA);
-    expect(codeA).toMatch(/^mcl[12]-/);
+    expect(codeA).toMatch(/^mcl2-/);
     await makeFriendsUi(appA, appB);
   });
   const keyA = keyOfCode(await invoke<string>(appA.page, 'friend_my_code'));

@@ -20,7 +20,7 @@ const fake = () => createFakeServices({ tickMs: 0, requestCount: 0 });
 describe("Mes amis", () => {
   it("une demande envoyée acceptée ajoute le nouvel ami sans recharger l'écran", async () => {
     const services = fake();
-    const code = "mcl1-0123456789abcdef0123";
+    const code = "mcl2-0123456789abcdef0123";
     mount(services);
     await screen.findByRole("list");
     await services.friendSendRequest(code);

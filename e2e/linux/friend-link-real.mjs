@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BIN = process.env.CUBELINK_BIN ?? path.join(process.env.CARGO_TARGET_DIR ?? path.join(ROOT, "target"), "debug/cubelink");
 const PORT = 5173; // devUrl de tauri.conf.json : le build debug y charge l'interface.
-const CODE = "mcl1-gaydamrqgayc2mbrgm2tqmjvgq4dambqgayd";
+const CODE = "mcl2-a4dqobyh-a4dqobyh-a4dqobyh-a4dqobyh-a4dqobyh-a4dqobyh-a4dqscah-aycqio53";
 const LINK = `cubelink://add/${CODE}`;
 
 // Sonde : reprend le lien au montage, écoute friend://link, rapporte tout au serveur.

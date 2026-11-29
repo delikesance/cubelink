@@ -74,8 +74,7 @@ impl AppState {
     }
 
     fn code_payload(&self, token: friend_code::Token) -> FriendCodePayload {
-        let (relay, addrs) = self.backend().code_hints();
-        FriendCodePayload { public_key: self.identity.public_key().to_bytes(), token, relay, addrs }
+        FriendCodePayload { public_key: self.identity.public_key().to_bytes(), token }
     }
 
     fn encode_code(&self, token: friend_code::Token) -> FriendCode {
@@ -149,7 +148,7 @@ impl AppState {
         let payload = friend_code::parse(code).map_err(|e| match e {
             // Code d'une autre version : le dire plutôt que « invalide » (le code est correct, le format a changé).
             Error::Invalid(m) if m == friend_code::LEGACY_CODE_MSG || m == friend_code::NEWER_CODE_MSG => m,
-            _ => "code ami invalide : vérifiez qu'il commence par mcl2- (ou mcl1-)".to_string(),
+            _ => "code ami invalide : vérifiez qu'il commence par mcl2-".to_string(),
         })?;
         let key = payload.public_key.iter().map(|b| format!("{b:02x}")).collect::<String>();
         if key == self.identity.public_key_hex() {
@@ -194,7 +193,7 @@ impl AppState {
     /// lui. Idempotent (rien en cours, ou déjà décidée : `Ok`). Pas de vérification « déjà ami » ici : on peut annuler
     /// juste après une acceptation.
     pub fn friend_cancel_request(&self, code: &str) -> Result<(), String> {
-        let payload = friend_code::parse(code).map_err(|_| "code ami invalide : vérifiez qu'il commence par mcl2- (ou mcl1-)".to_string())?;
+        let payload = friend_code::parse(code).map_err(|_| "code ami invalide : vérifiez qu'il commence par mcl2-".to_string())?;
         let key = hex::encode(payload.public_key);
         self.backend().cancel_request(&key);
         Ok(())
@@ -260,7 +259,7 @@ pub async fn net_test(state: State<'_, Arc<AppState>>) -> Result<crate::p2p_back
     state.backend().net_test().await
 }
 
-/// Mon code ami court (`mcl2-…`, 64 caractères) : clé publique et **jeton aléatoire de 6 octets** (fichier `p2p/friend_code_token`, créé au premier appel ; un ancien jeton long est remplacé), sans aucune adresse : l'ami retrouve nos adresses dans la DHT Mainline. Sans DHT (mode test), format v2 `mcl1-…` avec les adresses IP. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes.
+/// Mon code ami court (`mcl2-…`, 64 caractères) : clé publique et **jeton aléatoire de 6 octets** (fichier `p2p/friend_code_token`, créé au premier appel ; un ancien jeton long est remplacé), sans aucune adresse : l'ami retrouve nos adresses dans la DHT Mainline. C'est le seul format de code : un ancien code `mcl1-` (qui portait des adresses) est refusé avec un message dédié. Ce n'est pas un secret d'authentification (le code se partage) : le jeton sert à couper les anciens codes.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
 pub fn friend_my_code(state: State<'_, Arc<AppState>>) -> Result<FriendCode, String> {
@@ -368,7 +367,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
         st.auth_offline_login("Alice").unwrap();
-        for bad in ["", "abc", "mcl1-zzzz", "mcl1-aaaa-bbbb"] {
+        for bad in ["", "abc", "mcl2-zzzz", "mcl2-aaaa-bbbb"] {
             let e = st.friend_send_request(bad).await.unwrap_err();
             assert!(e.contains("code ami invalide"), "{bad} -> {e}");
         }
@@ -409,8 +408,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
         assert_eq!(st.friend_take_pending_link(), None);
-        *lock(&st.pending_link) = Some("cubelink://add/mcl1-abcd".into());
-        assert_eq!(st.friend_take_pending_link().as_deref(), Some("cubelink://add/mcl1-abcd"));
+        *lock(&st.pending_link) = Some("cubelink://add/mcl2-abcd".into());
+        assert_eq!(st.friend_take_pending_link().as_deref(), Some("cubelink://add/mcl2-abcd"));
         assert_eq!(st.friend_take_pending_link(), None);
     }
 
@@ -424,7 +423,7 @@ mod tests {
         // Rien en cours : pas une erreur, et aussi quand on recommence.
         st.friend_cancel_request(&code).unwrap();
         st.friend_cancel_request(&code).unwrap();
-        for bad in ["", "abc", "mcl1-zzzz"] {
+        for bad in ["", "abc", "mcl2-zzzz"] {
             assert!(st.friend_cancel_request(bad).unwrap_err().contains("code ami invalide"), "{bad}");
         }
     }

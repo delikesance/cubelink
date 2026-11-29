@@ -50,7 +50,7 @@ impl Node {
         let opts = IrohOptions {
             manifest_unknown_finder: pre,
             portmap: false,
-            dht: false,
+            lookup: p2p_lib::relay::Lookup::Dir(std::env::temp_dir().join("cubelink-test-lookup-tests")),
             unknown_finder: unknown,
             resume: ResumeConfig {
                 retry: RetryPolicy { max_retries: 5, base: Duration::from_millis(20), cap: Duration::from_millis(100), jitter: 0.0 },
@@ -220,15 +220,13 @@ async fn amis_presence_partage_join_coupure_et_refus() {
 }
 
 /// Join complet via les handlers de p2p partagés dans UN Router : changement d'instance partagée à chaud
-/// (`handlers_dynamic`), arrêt du partage, adresses du code ami (relais désactivé).
+/// (`handlers_dynamic`), arrêt du partage, adresses du code ami (code court, annuaire de test).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn join_handlers_partages_instance_dynamique() {
     let a = Node::new("Alice").await;
     let b = Node::new("Bob").await;
-    // Relais désactivé : le code ami porte les adresses directes ; sinon (advertise Some(false)) il n'en porte pas.
-    let payload = p2p_lib::friend_code::parse(&b.st.friend_my_code().0).unwrap();
-    assert!(!payload.addrs.is_empty(), "relais désactivé : adresses directes dans le code");
-    assert!(payload.relay.is_none());
+    // Le code ami ne porte que la clé : B est trouvé par l'annuaire de test.
+    assert!(b.st.friend_my_code().0.starts_with("mcl2-"));
     a.st.friend_send_request(&b.st.friend_my_code().0).await.unwrap();
     wait_for("demande chez B", || !b.events("friend://request").is_empty()).await;
     b.st.friend_accept(&a.key()).await.unwrap();

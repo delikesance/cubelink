@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn picks_the_first_cubelink_link() {
-        assert_eq!(friend_link(["cubelink.exe", "cubelink://add/mcl1-abcd"]).as_deref(), Some("cubelink://add/mcl1-abcd"));
+        assert_eq!(friend_link(["cubelink.exe", "cubelink://add/mcl2-abcd"]).as_deref(), Some("cubelink://add/mcl2-abcd"));
         assert_eq!(friend_link(["--background", " CubeLink://add/MCL1-ABCD \n"]).as_deref(), Some("CubeLink://add/MCL1-ABCD"));
         assert_eq!(friend_link(["cubelink://add/a", "cubelink://add/b"]).as_deref(), Some("cubelink://add/a"));
     }
@@ -106,7 +106,7 @@ mod tests {
     fn ignores_everything_else() {
         let none: [&str; 0] = [];
         assert_eq!(friend_link(none), None);
-        for other in ["--background", "https://add/mcl1-abcd", "launcher://add/mcl1-abcd", "cubelink:/add", "cubelink", "mcl1-aaaa-bbbb", "é"] {
+        for other in ["--background", "https://add/mcl2-abcd", "launcher://add/mcl2-abcd", "cubelink:/add", "cubelink", "mcl2-aaaa-bbbb", "é"] {
             assert_eq!(friend_link([other]), None, "{other}");
         }
     }

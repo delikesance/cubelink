@@ -10,7 +10,10 @@ const ErrIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></svg>
 );
 
-const CODE_RE = /^(mcl[12]-[A-Za-z0-9-]{16,}|(cubelink|launcher):\/\/add\/\S+)$/i;
+const CODE_RE = /^(mcl2-[A-Za-z0-9-]{16,}|(cubelink|launcher):\/\/add\/\S+)$/i;
+/** Ancien code (`mcl1-`, avec adresses) : refusé, l'ami doit mettre Cubelink à jour. */
+const OLD_CODE_RE = /^((cubelink|launcher):\/\/add\/)?mcl1-/i;
+export const OLD_CODE_MESSAGE = "Ce code vient d'une ancienne version de Cubelink : demande à ton ami de mettre l'application à jour, puis de te renvoyer son code (il commence par « mcl2- »).";
 /** Au-delà, l'ami n'a pas encore répondu : on explique que Cubelink réessaie (jusqu'à 2 minutes côté réseau). */
 const SLOW_SEND_MS = 4000;
 
@@ -18,8 +21,9 @@ const SLOW_SEND_MS = 4000;
 export function validateFriendCode(raw: string): string | null {
   const v = raw.trim();
   if (!v) return "Colle le code de ton ami.";
+  if (OLD_CODE_RE.test(v)) return OLD_CODE_MESSAGE;
   if (!CODE_RE.test(v)) {
-    return "Ce code n'est pas reconnu. Vérifie qu'il commence par « mcl2- » (ou « mcl1- ») ou « cubelink://add/ » et qu'il est complet.";
+    return "Ce code n'est pas reconnu. Vérifie qu'il commence par « mcl2- » ou « cubelink://add/ » et qu'il est complet.";
   }
   return null;
 }

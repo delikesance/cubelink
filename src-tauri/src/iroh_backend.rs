@@ -1,9 +1,9 @@
 //! Backend P2P réel (tâches INT / INT2) : UN `Endpoint` iroh, UN `Router`.
 //!
 //! Décisions :
-//! - Endpoint créé par `relay::build_endpoint` avec la clé de `Identity::secret_bytes()` : aucun relais et aucune
-//!   découverte d'adresses (#55, plus rien n'est contacté chez un tiers). Le port UDP est ouvert sur la box par
-//!   `portmap::DirectPortmap` (UPnP / NAT-PMP / PCP), et le code ami porte toujours les adresses IP.
+//! - Endpoint créé par `relay::build_endpoint_with` avec la clé de `Identity::secret_bytes()` : aucun relais (#55).
+//!   Découverte : DHT Mainline en production, dossier partagé en mode test (`IrohOptions::lookup`). Le port UDP est
+//!   ouvert sur la box par `portmap::DirectPortmap` (UPnP / NAT-PMP / PCP). Le code ami ne porte que la clé.
 //! - Le Router enregistre, tous fournis par p2p : ami, présence, contrôle de transfert + blobs
 //!   (`IrohTransport::handlers_dynamic`, hôte courant lu à chaque requête), manifeste (`ManifestServer`)
 //!   et tunnel (`HostTunnel::attach/handler`).
@@ -89,9 +89,9 @@ pub struct IrohOptions {
     pub resume: ResumeConfig,
     pub friend: FriendConfig,
     pub presence: PresenceConfig,
-    /// Publie nos adresses dans la DHT Mainline et y cherche celles des amis (#136) ; le code ami est alors court, sans
-    /// adresse. `false` dans les tests : rien sur Internet, et le code porte les adresses (format v2).
-    pub dht: bool,
+    /// Où publier nos adresses et chercher celles des amis (le code ami ne porte que la clé) : DHT Mainline en
+    /// production (#136) ; dossier partagé en mode test, sans rien sur Internet.
+    pub lookup: relay::Lookup,
     /// Délai sans octet reçu avant l'échec `failed` d'un transfert d'invité.
     pub inactivity: Duration,
     /// Délai sans octet reçu avant d'interrompre le fichier en cours pour re-résoudre l'hôte et reprendre.
@@ -102,7 +102,7 @@ impl Default for IrohOptions {
     fn default() -> Self {
         Self {
             portmap: true,
-            dht: true,
+            lookup: relay::Lookup::Dht,
             unknown_finder: default_unknown(),
             manifest_unknown_finder: default_manifest_unknown(),
             resume: ResumeConfig::default(),
@@ -464,7 +464,7 @@ impl IrohBackend {
         // Port UDP fixe (choisi au premier lancement) : les adresses mémorisées par les amis ne se périment plus à chaque
         // démarrage ; occupé, repli sur un port libre.
         let port = relay::load_or_pick_port(&st.paths.p2p);
-        let endpoint = relay::build_endpoint_with(secret, alpns, Some(port), opts.dht).await.map_err(|e| user_msg(&e))?;
+        let endpoint = relay::build_endpoint_with(secret, alpns, Some(port), opts.lookup.clone()).await.map_err(|e| user_msg(&e))?;
         // Sans relais, Iroh n'ouvre pas de port sur la box : on le fait toujours (sauf dans les tests, `opts.portmap`).
         let portmap = opts.portmap
             .then(|| p2p_lib::portmap::DirectPortmap::spawn(endpoint.clone()))
@@ -681,10 +681,6 @@ impl IrohBackend {
         Ok(be)
     }
 
-    /// Adresse publique ouverte sur la box par le portmapper (UPnP / NAT-PMP / PCP), si la box l'a accordée.
-    fn mapped_addr(&self) -> Option<SocketAddr> {
-        self.portmap.as_ref().and_then(|p| p.external()).map(SocketAddr::V4)
-    }
 
     pub fn endpoint_addr(&self) -> EndpointAddr {
         self.endpoint.addr()
@@ -932,33 +928,17 @@ impl P2pBackend for IrohBackend {
         let _ = self.friends_svc.set_name(name);
     }
 
-    fn code_hints(&self) -> (Option<String>, Vec<String>) {
-        // Avec la DHT, nos adresses y sont publiées : le code reste court, sans IP (`mcl2-`).
-        if self.opts.dht {
-            return (None, vec![]);
-        }
-        // Sans DHT (tests) : les IP sont le seul moyen de nous joindre, elles partent dans le code ami (format v2).
-        // L'adresse ouverte sur la box et l'IPv6 globale passent en premier.
-        let info = relay::endpoint_addr_info(&self.endpoint.addr(), self.mapped_addr());
-        (None, info.addrs)
-    }
 
     fn set_code_token(&self, token: friend_code::Token) {
         self.friends_svc.set_code_token(token);
     }
 
-    fn refresh_friend_addrs(&self, public_key: String, addrs: Vec<SocketAddr>) {
+    fn recontact_friend(&self, public_key: String) {
         let Some(key) = hex::decode(&public_key).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()) else {
             return;
         };
-        let Ok(id) = EndpointId::from_bytes(&key) else {
-            return;
-        };
-        // Les nouvelles IP passent en tête (voir `merge_ips`) ; présence, transport et base sont mis à jour d'un coup.
-        if !addrs.is_empty() {
-            self.book.remember(addr_of_ips(id, &addrs));
-        }
-        // Sans attendre le prochain tour de sonde : l'ami redevient « en ligne » dès que l'adresse répond.
+        // Sans attendre le prochain tour de sonde : l'endpoint cherche l'ami par sa clé (DHT) s'il ne répond pas aux
+        // adresses mémorisées, et l'ami redevient « en ligne » dès qu'il répond.
         let presence = self.presence.clone();
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
@@ -970,12 +950,6 @@ impl P2pBackend for IrohBackend {
     fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, std::result::Result<VerifyCode, String>> {
         Box::pin(async move {
             let _ = self.friends_svc.set_name(&my_name);
-            let id = EndpointId::from_bytes(&target.public_key).map_err(|_| "code ami invalide".to_string())?;
-            let mut addr = EndpointAddr::new(id);
-            for a in target.addrs.iter().filter_map(|a| a.parse::<SocketAddr>().ok()) {
-                addr = addr.with_ip_addr(a);
-            }
-            self.add_peer_addr(addr);
             self.friends_svc.send_request(&friend_code::encode(&target)).await.map_err(|e| user_msg(&e))
         })
     }

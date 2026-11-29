@@ -206,6 +206,17 @@ fn select_handler<R: tauri::Runtime>(
     move |inv| if test_mode { with_test(inv) } else { normal(inv) }
 }
 
+/// Dossier de découverte du mode test : `CUBELINK_TEST_LOOKUP_DIR` (chemin absolu), sinon un dossier fixe propre à
+/// l'utilisateur (`XDG_RUNTIME_DIR` sous Linux, privé ; répertoire temporaire de l'utilisateur sous Windows), commun à
+/// toutes ses applications de test.
+fn test_lookup_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(std::env::temp_dir);
+    std::env::var_os("CUBELINK_TEST_LOOKUP_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| base.join("cubelink-test-lookup"))
+}
+
 pub(crate) fn iroh_options(h: &test_hooks::Hooks) -> iroh_backend::IrohOptions {
     let mut o = iroh_backend::IrohOptions::default();
     if let Some(s) = h.transfer_idle_secs {
@@ -215,8 +226,8 @@ pub(crate) fn iroh_options(h: &test_hooks::Hooks) -> iroh_backend::IrohOptions {
     // Mode test : ne rien ouvrir sur la box de la machine de test (UPnP / NAT-PMP / PCP).
     if h.test_mode {
         o.portmap = false;
-        // Ni publication dans la DHT ni recherche sur Internet : le code ami porte les adresses (format v2).
-        o.dht = false;
+        // Rien sur Internet : les applications de test de la machine se trouvent par un dossier partagé.
+        o.lookup = p2p_lib::relay::Lookup::Dir(test_lookup_dir());
     }
     o
 }

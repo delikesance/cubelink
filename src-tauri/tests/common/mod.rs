@@ -8,6 +8,7 @@ use std::time::Duration;
 use core_lib::types::{Loader, LoaderSpec, TransferProgress};
 use cubelink_app::iroh_backend::{start_app, IrohBackend, IrohOptions};
 use cubelink_app::state::{AppState, EventSink};
+use p2p_lib::relay::Lookup;
 use p2p_lib::presence::PresenceConfig;
 
 pub type Events = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
@@ -26,21 +27,21 @@ impl Node {
 
     /// Démarre (ou redémarre, avec le même dossier : même identité, même base d'amis) avec l'intervalle de sonde donné.
     pub async fn start_with(root: &Path, name: &str, presence_interval: Duration) -> Node {
-        Node::start_opts(root, name, presence_interval, false).await
+        Node::start_opts(root, name, presence_interval, Lookup::Dir(test_lookup_dir())).await
     }
 
     /// Avec la DHT Mainline (réseau réel) : code ami court, adresses publiées et cherchées sur Internet.
     pub async fn start_dht(root: &Path, name: &str) -> Node {
-        Node::start_opts(root, name, Duration::from_secs(3600), true).await
+        Node::start_opts(root, name, Duration::from_secs(3600), Lookup::Dht).await
     }
 
-    async fn start_opts(root: &Path, name: &str, presence_interval: Duration, dht: bool) -> Node {
+    async fn start_opts(root: &Path, name: &str, presence_interval: Duration, lookup: Lookup) -> Node {
         let events: Events = Arc::default();
         let ev = events.clone();
         let sink: EventSink = Arc::new(move |n, v| ev.lock().unwrap().push((n.to_string(), v)));
         let opts = IrohOptions {
             portmap: false,
-            dht,
+            lookup,
             presence: PresenceConfig {
                 interval: presence_interval,
                 timeout: Duration::from_secs(2),
@@ -117,4 +118,9 @@ pub fn world(host: &Node) -> String {
 pub fn allow(host: &Node, guest: &Node) {
     let key: [u8; 32] = hex::decode(guest.key()).unwrap().try_into().unwrap();
     host.st.access.allow_friend(&key, cubelink_app::guest_pass::PassOrigin::Invite);
+}
+
+/// Dossier de découverte partagé par les nœuds d'un même binaire de test (le code ami ne porte que la clé).
+pub fn test_lookup_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("cubelink-test-lookup-tests")
 }

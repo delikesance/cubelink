@@ -18,7 +18,7 @@ function messageOf(e: unknown): string {
   return raw || "La mise à jour a échoué. Réessaie dans un instant.";
 }
 
-/** Code d'un ami déjà accepté : propose de reprendre ses adresses actuelles (sans le retirer puis le rajouter). */
+/** Code d'un ami déjà accepté : propose de le recontacter (ses adresses à jour viennent de la DHT), sans le retirer. */
 export default function AlreadyFriend({ code }: { code: string }) {
   const services = useServices();
   const [refresh, setRefresh] = useState<Refresh>({ step: "idle" });
@@ -35,17 +35,17 @@ export default function AlreadyFriend({ code }: { code: string }) {
   if (refresh.step === "done") {
     return (
       <div className="add-sent" role="status">
-        <p className="add-ok">Adresses de {refresh.name} mises à jour : Cubelink le recontacte.</p>
+        <p className="add-ok">Cubelink recontacte {refresh.name} : il apparaîtra en ligne dès qu'il répondra.</p>
       </div>
     );
   }
   return (
     <div className="add-sent add-sent-neutral">
       <p className="add-help">Déjà dans tes amis.</p>
-      <p className="add-help">S'il n'apparaît pas en ligne alors que vous avez tous les deux Cubelink ouvert, ses adresses ont peut-être changé : ce code récent permet de les reprendre.</p>
+      <p className="add-help">S'il n'apparaît pas en ligne alors que vous avez tous les deux Cubelink ouvert, Cubelink peut le recontacter tout de suite et chercher ses adresses à jour.</p>
       {refresh.step === "error" && <p className="add-error" role="alert">{refresh.message}</p>}
       <div className="add-sent-actions">
-        <Button variant="secondary" onClick={() => { void run(); }} loading={refresh.step === "working"}>Mettre à jour ses adresses</Button>
+        <Button variant="secondary" onClick={() => { void run(); }} loading={refresh.step === "working"}>Le recontacter</Button>
       </div>
     </div>
   );

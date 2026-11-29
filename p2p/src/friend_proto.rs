@@ -20,7 +20,6 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -40,7 +39,6 @@ use crate::identity::Identity;
 use crate::presence::{observed_addr, AddrSink};
 
 /// Code ami sans aucune adresse IP : ancienne version (relais n0 seul), ou code généré avant que le réseau soit prêt.
-pub const OLD_CODE_MESSAGE: &str = "Ce code ne contient aucune adresse : il vient d'une ancienne version de Cubelink, ou a été généré avant que le réseau soit prêt. Demande à ton ami un nouveau code.";
 use crate::verify_code::verify_code;
 
 /// ALPN du protocole d'ajout d'ami.
@@ -775,11 +773,6 @@ impl FriendService {
         if peer_bytes == sh.me {
             return Err(Error::Invalid("on ne peut pas s'ajouter soi-même".into()));
         }
-        // Sans relais ni annuaire (#55), seules les IP du code permettent de joindre le pair. Un code d'une ancienne
-        // version n'a que le relais n0 de son auteur : inutilisable, on le dit en clair plutôt que d'échouer en réseau.
-        if !friend_code::is_short_token(&payload.token) && !payload.addrs.iter().any(|a| a.parse::<SocketAddr>().is_ok()) {
-            return Err(Error::Invalid(OLD_CODE_MESSAGE.into()));
-        }
         let peer = hex::encode(peer_bytes);
         if sh.db.is_friend(&peer)? {
             return Err(Error::Invalid("déjà ami".into()));
@@ -797,11 +790,8 @@ impl FriendService {
         let guard = OutGuard { shared: sh.clone(), peer: peer.clone(), id: out_id };
 
         let id = EndpointId::from_bytes(&peer_bytes).map_err(|_| Error::Invalid("clé publique invalide".into()))?;
-        let mut addr = EndpointAddr::new(id);
-        // Le relais éventuel du code est ignoré (#55) : aucun relais n'est contacté, un ancien code porte celui de n0.
-        for a in payload.addrs.iter().filter_map(|a| a.parse::<SocketAddr>().ok()) {
-            addr = addr.with_ip_addr(a);
-        }
+        // Le code ne porte que la clé : les adresses viennent de la découverte de l'endpoint (DHT) ou de la mémoire.
+        let addr = EndpointAddr::new(id);
 
         let t = sh.cfg.io_timeout;
         let conn = self.dial(addr, &peer, out_id).await?;
@@ -1037,6 +1027,12 @@ mod tests {
 
     type Events = Arc<Mutex<Vec<FriendEvent>>>;
 
+    /// Annuaire partagé par tous les nœuds de test : le code ne porte que la clé, l'adresse se trouve ici.
+    fn test_book() -> iroh::address_lookup::MemoryLookup {
+        static BOOK: std::sync::LazyLock<iroh::address_lookup::MemoryLookup> = std::sync::LazyLock::new(iroh::address_lookup::MemoryLookup::new);
+        BOOK.clone()
+    }
+
     struct Node {
         _dir: tempfile::TempDir,
         ident: Arc<Identity>,
@@ -1053,39 +1049,42 @@ mod tests {
         }
 
         async fn with_config(name: &str, cfg: FriendConfig) -> Node {
+            Self::build(name, cfg, true).await
+        }
+
+        /// Nœud absent de l'annuaire de test : personne ne le trouve par sa clé tant qu'il n'y est pas ajouté.
+        async fn unlisted(name: &str) -> Node {
+            Self::build(name, FriendConfig { io_timeout: Duration::from_secs(5), ..FriendConfig::default() }, false).await
+        }
+
+        async fn build(name: &str, cfg: FriendConfig, listed: bool) -> Node {
             let dir = tempfile::tempdir().unwrap();
             let ident = Arc::new(Identity::load_or_create(dir.path()).unwrap());
             let secret: [u8; 32] = std::fs::read(dir.path().join("identity.key")).unwrap().try_into().unwrap();
             let ep = Endpoint::builder(presets::Minimal)
                 .relay_mode(RelayMode::Disabled)
                 .secret_key(SecretKey::from_bytes(&secret))
+                .address_lookup(test_book())
                 .bind()
                 .await
                 .unwrap();
             assert_eq!(ep.id().as_bytes(), &ident.public_key().to_bytes());
+            if listed {
+                test_book().add_endpoint_info(ep.addr());
+            }
             let db = Arc::new(FriendsDb::open_in_memory().unwrap());
             let events: Events = Arc::default();
             let ev = events.clone();
             let sink: EventSink = Arc::new(move |e| lock(&ev).push(e));
             let svc = FriendService::start_with_config(ep.clone(), ident.clone(), db.clone(), sink, cfg).unwrap();
             svc.set_name(name).unwrap();
-            let code = friend_code::encode(&friend_code::FriendCodePayload {
-                public_key: ident.public_key().to_bytes(),
-                token: svc.code_token(),
-                relay: None,
-                addrs: ep.addr().ip_addrs().map(|a| a.to_string()).take(4).collect(),
-            });
+            let code = friend_code::encode(&friend_code::FriendCodePayload { public_key: ident.public_key().to_bytes(), token: svc.code_token() });
             Node { _dir: dir, ident, ep, db, svc, events, code }
         }
 
         /// Code ami de ce nœud pour un jeton donné.
         fn code_with(&self, token: friend_code::Token) -> String {
-            friend_code::encode(&friend_code::FriendCodePayload {
-                public_key: self.pk(),
-                token,
-                relay: None,
-                addrs: self.ep.addr().ip_addrs().map(|a| a.to_string()).take(4).collect(),
-            })
+            friend_code::encode(&friend_code::FriendCodePayload { public_key: self.pk(), token })
         }
         fn pk(&self) -> [u8; 32] {
             self.ident.public_key().to_bytes()
@@ -1123,7 +1122,7 @@ mod tests {
 
     /// Code court (sans adresse) du nœud : il ne se joint que par un service de découverte.
     fn short_code(n: &Node) -> String {
-        friend_code::encode(&friend_code::FriendCodePayload { public_key: n.pk(), token: n.svc.code_token(), relay: None, addrs: vec![] })
+        friend_code::encode(&friend_code::FriendCodePayload { public_key: n.pk(), token: n.svc.code_token() })
     }
 
     fn quick(dial: Duration) -> FriendConfig {
@@ -1134,7 +1133,7 @@ mod tests {
     #[tokio::test]
     async fn dial_retries_until_peer_becomes_reachable() {
         let a = Node::with_config("A", quick(Duration::from_secs(30))).await;
-        let b = Node::new("B").await;
+        let b = Node::unlisted("B").await;
         let book = iroh::address_lookup::MemoryLookup::new();
         a.ep.address_lookup().unwrap().add(book.clone());
         let code = short_code(&b);
@@ -1154,7 +1153,7 @@ mod tests {
     #[tokio::test]
     async fn unreachable_peer_gets_a_clear_message() {
         let a = Node::with_config("A", quick(Duration::from_secs(2))).await;
-        let ghost = Node::new("Fantôme").await;
+        let ghost = Node::unlisted("Fantôme").await;
         let code = short_code(&ghost);
         ghost.ep.close().await;
         let start = std::time::Instant::now();
@@ -1168,7 +1167,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_stops_dialing() {
         let a = Arc::new(Node::with_config("A", quick(Duration::from_secs(60))).await);
-        let ghost = Node::new("Fantôme").await;
+        let ghost = Node::unlisted("Fantôme").await;
         let (code, key) = (short_code(&ghost), ghost.hex());
         let a2 = a.clone();
         let send = tokio::spawn(async move { a2.svc.send_request(&code).await });
@@ -1566,12 +1565,8 @@ mod tests {
             .await
             .unwrap();
         let _router = Router::builder(ep.clone()).accept(ALPN, EvilResponder { ident: ident.clone() }).spawn();
-        let code = friend_code::encode(&friend_code::FriendCodePayload {
-            public_key: ident.public_key().to_bytes(),
-            token: [9; friend_code::TOKEN_LEN],
-            relay: None,
-            addrs: ep.addr().ip_addrs().map(|a| a.to_string()).take(4).collect(),
-        });
+        test_book().add_endpoint_info(ep.addr());
+        let code = friend_code::encode(&friend_code::FriendCodePayload { public_key: ident.public_key().to_bytes(), token: [9; friend_code::TOKEN_LEN] });
         let r = a.svc.send_request(&code).await;
         assert!(matches!(r, Err(Error::Integrity { .. })), "{r:?}");
         nothing_happened(&a);
@@ -1602,19 +1597,14 @@ mod tests {
         nothing_happened(&a);
     }
 
-    /// Code d'une ancienne version (relais n0 seul, aucune IP) : message français clair, aucun réseau, rien d'enregistré.
+    /// Ancien code `mcl1-` : message français clair, aucun réseau, rien d'enregistré.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn old_code_without_ip_gets_a_clear_message() {
+    async fn old_code_gets_a_clear_message() {
         let a = Node::new("Alice").await;
-        let old = friend_code::encode(&friend_code::FriendCodePayload {
-            public_key: SecretKey::from_bytes(&[5u8; 32]).public().as_bytes().to_owned(),
-            token: [1; friend_code::TOKEN_LEN],
-            relay: Some("euc1-1.relay.n0.iroh.link".into()),
-            addrs: vec![],
-        });
+        let old = "mcl1-gaydamrqgayc2mbrgm2tqmjvgq4dambqgayd";
         let started = std::time::Instant::now();
-        let e = a.svc.send_request(&old).await.unwrap_err().to_string();
-        assert!(e.contains("ancienne version de Cubelink") && e.contains("nouveau code"), "{e}");
+        let e = a.svc.send_request(old).await.unwrap_err().to_string();
+        assert!(e.contains("ancienne version de Cubelink") && e.contains("mcl2-"), "{e}");
         assert!(started.elapsed() < Duration::from_secs(1), "aucune tentative réseau");
         nothing_happened(&a);
     }

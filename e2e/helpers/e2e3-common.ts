@@ -25,7 +25,7 @@ export async function befriend(world: Pick<World, 'appA' | 'appB' | 'servers' | 
   await Promise.all([a.page.waitForSelector('main[data-route="login"]', { timeout: 30_000 }), b.page.waitForSelector('main[data-route="login"]', { timeout: 30_000 })]);
   await loginOffline(a.page, NAME_A);
   await loginOffline(b.page, NAME_B);
-  // Le code ne porte les adresses directes qu'une fois le point d'acces lie : on reessaie un court instant.
+  // L'annuaire de test ne connait A qu'une fois son point d'acces lie et publie : on reessaie un court instant.
   await expect.poll(async () => {
     try { await invoke(b.page, 'friend_send_request', { code: await invoke<string>(a.page, 'friend_my_code') }); return 'ok'; } catch (e) { return String(e); }
   }, { timeout: 30_000, intervals: [500, 1000] }).toBe('ok');

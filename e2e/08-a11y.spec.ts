@@ -218,7 +218,7 @@ test.describe('T8 accessibilite clavier', () => {
     await expect(page.locator('#add-error')).toBeVisible();
     expect(await field.getAttribute('aria-describedby')).toContain('add-error');
     // code bien forme mais ami injoignable : l'erreur du service est annoncee (role=alert)
-    await field.fill('mcl1-AAAAAAAAAAAAAAAAAAAAAAAA');
+    await field.fill('mcl2-AAAAAAAAAAAAAAAAAAAAAAAA');
     await page.getByRole('button', { name: 'Envoyer la demande' }).click();
     await expect(page.locator('[role=alert]').filter({ hasText: /\S/ }).first()).toBeVisible({ timeout: 20_000 });
     await gotoScreen(page, byId('settings'));

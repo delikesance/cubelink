@@ -11,7 +11,12 @@ all-features = true
 # n'est pas une faille : avertissement seul pour les dépendances indirectes.
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    # Bogue du backend AVX-512 de curve25519-dalek : seulement en nightly (4.x) ou avec
+    # avx512ifma/avx512vl activés à la compilation (5.0). Cubelink compile en stable
+    # (rust-toolchain.toml) sans target-cpu=native : backend non utilisé.
+    { id = "RUSTSEC-2026-0620", reason = "backend AVX-512 non compilé (stable, sans target-cpu=native)" },
+]
 
 [licenses]
 # Licences permissives seulement (le projet est sous MIT). Une crate « MIT OR GPL » passe par sa branche MIT.

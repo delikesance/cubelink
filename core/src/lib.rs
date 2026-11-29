@@ -19,6 +19,7 @@ pub mod import_launcher;
 pub mod modpack_update;
 pub mod manifest;
 pub mod guest;
+pub mod guest_settings;
 pub mod unknown_mods;
 pub mod auth;
 pub mod store;

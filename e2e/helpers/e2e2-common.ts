@@ -134,14 +134,7 @@ export async function barState(page: Page) {
   return { now, text };
 }
 
-/** Suspend / reprend un processus Windows (NtSuspendProcess via PowerShell + P/Invoke). */
-const SUSPEND_PS = (pid: number, fn: 'NtSuspendProcess' | 'NtResumeProcess') => `
-$sig='[DllImport("ntdll.dll")] public static extern int ${fn}(IntPtr h);'
-$t=Add-Type -MemberDefinition $sig -Name N${fn} -Namespace W -PassThru
-$p=[System.Diagnostics.Process]::GetProcessById(${pid})
-[void]$t::${fn}($p.Handle)`;
-export function suspendProcess(pid: number) { execFileSync('powershell', ['-NoProfile', '-Command', SUSPEND_PS(pid, 'NtSuspendProcess')], { stdio: 'ignore' }); }
-export function resumeProcess(pid: number) { execFileSync('powershell', ['-NoProfile', '-Command', SUSPEND_PS(pid, 'NtResumeProcess')], { stdio: 'ignore' }); }
+export { suspendProcess, resumeProcess, prepareProcessFreeze } from './process-freeze';
 
 function killTree(pid: number | undefined) {
   if (!pid) return;

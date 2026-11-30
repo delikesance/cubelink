@@ -289,24 +289,24 @@ async fn recorded_state_is_used_without_reading_the_old_pack() {
 
 // ---------- Détection ----------
 
-fn cf_file(id: u64, date: &str, release_type: u32, server_pack: bool, mc: &str) -> serde_json::Value {
+pub(super) fn cf_file(id: u64, date: &str, release_type: u32, server_pack: bool, mc: &str) -> serde_json::Value {
     serde_json::json!({"id": id, "modId": 100, "displayName": format!("Pack {id}"), "fileName": format!("pack-{id}.zip"), "fileDate": date,
         "downloadUrl": format!("https://edge.forgecdn.net/files/0/{id}/pack-{id}.zip"), "releaseType": release_type,
         "isServerPack": server_pack, "gameVersions": [mc, "Fabric"]})
 }
 
-async fn mount_files(s: &MockServer, files: Vec<serde_json::Value>) {
+pub(super) async fn mount_files(s: &MockServer, files: Vec<serde_json::Value>) {
     for f in &files {
         Mock::given(method("GET")).and(path(format!("/v1/mods/100/files/{}", f["id"]))).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": f }))).mount(s).await;
     }
     Mock::given(method("GET")).and(path("/v1/mods/100/files")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": files }))).mount(s).await;
 }
 
-fn cf_providers(s: &MockServer, key: &str) -> Providers {
+pub(super) fn cf_providers(s: &MockServer, key: &str) -> Providers {
     Providers { modrinth: ModrinthClient::with_base_url("http://127.0.0.1:1/v2", "test"), cf: CfApi::with_base(s.uri(), key), allow_loopback: true }
 }
 
-fn installed(file_id: &str) -> Instance {
+pub(super) fn installed(file_id: &str) -> Instance {
     Instance {
         id: "i1".into(),
         name: "CF Pack".into(),

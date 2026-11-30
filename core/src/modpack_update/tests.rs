@@ -447,11 +447,11 @@ fn protected_paths() {
 
 // ---------- Détection ----------
 
-fn providers(mr: &MockServer) -> Providers {
+pub(super) fn providers(mr: &MockServer) -> Providers {
     Providers { modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"), cf: CfApi::with_base("http://127.0.0.1:1", ""), allow_loopback: true }
 }
 
-fn installed_inst(version: &str, source: &str) -> Instance {
+pub(super) fn installed_inst(version: &str, source: &str) -> Instance {
     Instance {
         id: "i1".into(),
         name: "Mon Pack".into(),
@@ -467,13 +467,13 @@ fn installed_inst(version: &str, source: &str) -> Instance {
     }
 }
 
-fn ver(id: &str, number: &str, date: &str, kind: &str) -> serde_json::Value {
+pub(super) fn ver(id: &str, number: &str, date: &str, kind: &str) -> serde_json::Value {
     serde_json::json!({"id": id, "project_id": "PROJ", "name": format!("Pack {number}"), "version_number": number, "date_published": date,
         "version_type": kind, "game_versions": ["1.21.1"], "loaders": ["fabric"],
         "files": [{"url": "https://cdn.modrinth.com/data/PROJ/versions/x/p.mrpack", "filename": "p.mrpack", "primary": true, "size": 1, "hashes": {"sha1": "a", "sha512": "b"}}]})
 }
 
-async fn serve_versions(mr: &MockServer, list: Vec<serde_json::Value>) {
+pub(super) async fn serve_versions(mr: &MockServer, list: Vec<serde_json::Value>) {
     Mock::given(method("GET")).and(path("/v2/project/PROJ/version")).respond_with(ResponseTemplate::new(200).set_body_json(list)).mount(mr).await;
 }
 

@@ -5,11 +5,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errMsg } from "../../app/useLaunch";
 import type { HearthCard, Instance, ModpackUpdate, ModpackUpdateResult, Services } from "../../services";
 import { Button, ICONS, Icon } from "../../ui";
+import { PackVersionPicker, usePackVersions, type Direction } from "./PackVersionPicker";
 
 type Svc = Pick<
   Services,
-  "modpackUpdateCheck" | "modpackUpdateApply" | "modpackUpdateUndo" | "onBrowseProgress" | "hearthEnabled" | "hearthList" | "hearthPackUpdate"
+  "modpackUpdateCheck" | "modpackUpdateApply" | "modpackUpdateUndo" | "modpackVersions" | "onBrowseProgress" | "hearthEnabled" | "hearthList" | "hearthPackUpdate"
 >;
+
+/** Version visée par un changement : la mise à jour proposée ou une version choisie dans le menu. */
+type Target = { version_id: string; name: string; direction: Direction };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
@@ -25,8 +29,9 @@ export function summaryOf(r: ModpackUpdateResult): string {
 
 export function PackUpdate({ services, inst, locked, onChanged }: { services: Svc; inst: Instance; locked: boolean; onChanged: () => void }) {
   const [update, setUpdate] = useState<ModpackUpdate | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
-  const [done, setDone] = useState<{ r: ModpackUpdateResult; name: string } | null>(null);
+  const [done, setDone] = useState<{ r: ModpackUpdateResult; name: string; version_id: string; direction: Direction } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [group, setGroup] = useState<HearthCard | null>(null);
@@ -36,6 +41,10 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
 
   const supported = inst.pack?.source === "modrinth" || inst.pack?.source === "curseforge";
   const versionId = inst.pack?.version_id ?? "";
+  const versions = usePackVersions(services, inst.id, versionId, supported, refresh);
+  // Après un changement, le menu attend la liste rechargée (sinon l'ancienne version y paraît encore installée).
+  const versionsFresh = !done || versions.some((v) => v.installed && v.version_id === done.version_id);
+  const changedVersion = done !== null && done.direction !== "newer";
 
   // Détection : meilleur effort, silencieuse hors ligne (la commande garde son résultat 30 minutes).
   const check = useCallback(() => {
@@ -66,22 +75,22 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
     return () => { on = false; };
   }, [services, done, inst.id]);
 
-  const apply = async () => {
-    if (!update || busy) return;
+  const apply = async (target: Target | null) => {
+    if (!target || busy) return;
     setError(null);
     setNotice(null);
     setProposed(false);
     setBusy({ done: 0, total: 0 });
     try {
-      const r = await services.modpackUpdateApply(inst.id, update.version_id);
+      const r = await services.modpackUpdateApply(inst.id, target.version_id);
       if (!alive.current) return;
-      setDone({ r, name: update.name });
+      setDone({ r, name: target.name, version_id: target.version_id, direction: target.direction });
       setUpdate(null);
       onChanged();
     } catch (e) {
       if (alive.current) setError(errMsg(e));
     } finally {
-      if (alive.current) setBusy(null);
+      if (alive.current) { setBusy(null); setRefresh((n) => n + 1); }
     }
   };
 
@@ -96,6 +105,7 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
       setNotice("Mise à jour annulée : ton modpack est revenu à son état d'avant.");
       onChanged();
       check();
+      setRefresh((n) => n + 1);
     } catch (e) {
       if (alive.current) setError(errMsg(e));
     } finally {
@@ -114,7 +124,8 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
     }
   };
 
-  if (!update && !done && !busy && !notice && !error) return null;
+  const picker = <PackVersionPicker versions={versions} locked={locked} onPick={(v, direction) => { void apply({ version_id: v.version_id, name: v.name, direction }); }} />;
+  if (!update && !done && !busy && !notice && !error && versions.length < 2) return null;
 
   return (
     <section className="ipg-card ipg-upd" aria-label="Mise à jour du modpack">
@@ -125,7 +136,7 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
         </p>
       ) : done ? (
         <>
-          <div className="ipg-card-h"><span><Icon d={ICONS.check} size={16} />Modpack mis à jour</span><span className="c">{done.name}</span></div>
+          <div className="ipg-card-h"><span><Icon d={ICONS.check} size={16} />{changedVersion ? "Version du modpack changée" : "Modpack mis à jour"}</span><span className="c">{done.name}</span></div>
           <p className="ipg-upd-line" role="status">{summaryOf(done.r)}.</p>
           {done.r.kept.length > 0 && (
             <p className="ipg-note">
@@ -140,8 +151,8 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
             </p>
           )}
           <div className="ipg-upd-act">
-            <Button variant="secondary" disabled={locked} onClick={() => { void undo(); }}>Annuler la mise à jour</Button>
-            {group && !proposed && <Button disabled={locked} onClick={() => { void propose(); }}>Proposer la mise à jour au groupe</Button>}
+            <Button variant="secondary" disabled={locked} onClick={() => { void undo(); }}>{changedVersion ? "Annuler le changement de version" : "Annuler la mise à jour"}</Button>
+            {group && !proposed && <Button disabled={locked} onClick={() => { void propose(); }}>{changedVersion ? "Proposer cette version au groupe" : "Proposer la mise à jour au groupe"}</Button>}
           </div>
           {group && proposed && <p className="ipg-note" role="status">Proposition envoyée au groupe « {group.name} » : elle s'applique si la majorité l'accepte.</p>}
         </>
@@ -152,11 +163,12 @@ export function PackUpdate({ services, inst, locked, onChanged }: { services: Sv
             {update.name}. Tes mondes, tes options et les fichiers que tu as modifiés ou ajoutés sont gardés. L'ancien état est sauvegardé : tu pourras annuler.
           </p>
           <div className="ipg-upd-act">
-            <Button disabled={locked} onClick={() => { void apply(); }}>Mettre à jour</Button>
+            <Button disabled={locked} onClick={() => { void apply({ version_id: update.version_id, name: update.name, direction: "newer" }); }}>Mettre à jour</Button>
             {locked && <span className="ipg-note">Ferme le jeu pour mettre à jour.</span>}
           </div>
         </>
       ) : null}
+      {!busy && versionsFresh && picker}
       {notice && !done && !busy && <p className="ipg-note" role="status">{notice}</p>}
       {error && <p className="ipg-note is-error" role="alert">{error}</p>}
     </section>

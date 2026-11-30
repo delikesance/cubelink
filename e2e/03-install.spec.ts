@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, expect, invoke, testState } from './harness/fixtures';
 import {
   setupHostAndGuest, startJoinViaUi, sleep, recordEvents, events, waitProgress, lastProgress,
-  suspendProcess, resumeProcess, guestInstance, sha256File, walk, type Progress,
+  suspendProcess, resumeProcess, prepareProcessFreeze, guestInstance, sha256File, walk, type Progress,
 } from './helpers/e2e2-common';
 
 test.setTimeout(240_000);
@@ -13,6 +13,7 @@ test.setTimeout(240_000);
 const BIG = { count: 5, sizeMb: 24 };
 
 async function setup(world: any) {
+  prepareProcessFreeze();
   const ctx = await setupHostAndGuest(world, BIG);
   await recordEvents(world.appB.page, 'transfer://progress');
   await startJoinViaUi(world.appB.page);

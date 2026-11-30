@@ -13,10 +13,6 @@ async fn ajout_d_ami_par_code_court_via_la_dht() {
     let b = Node::start_dht(db.path(), "Bob").await;
     let code = b.st.friend_my_code().0;
     assert!(code.starts_with("mcl2-"), "{code}");
-    assert!(
-        p2p_lib::friend_code::parse(&code).unwrap().addrs.is_empty(),
-        "aucune adresse dans le code"
-    );
     let started = std::time::Instant::now();
     a.st.friend_send_request(&code).await.unwrap();
     eprintln!("demande arrivée par la DHT en {:?}", started.elapsed());

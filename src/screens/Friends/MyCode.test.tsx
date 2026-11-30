@@ -31,13 +31,13 @@ describe("Mon code ami", () => {
   it("redemande le code quand mes adresses changent (port ouvert sur la box après le démarrage)", async () => {
     const svc = fake();
     let notify = () => {};
-    let code = "mcl1-aaaa";
+    let code = "mcl2-aaaa";
     const services: Services = { ...svc, friendMyCode: async () => code, onFriendCodeChanged: (cb) => { notify = cb; return () => { notify = () => {}; }; } };
     mount(services);
-    expect(await screen.findByText("mcl1-aaaa")).toBeTruthy();
-    code = "mcl1-bbbb";
+    expect(await screen.findByText("mcl2-aaaa")).toBeTruthy();
+    code = "mcl2-bbbb";
     act(() => notify());
-    expect(await screen.findByText("mcl1-bbbb")).toBeTruthy();
+    expect(await screen.findByText("mcl2-bbbb")).toBeTruthy();
     expect(screen.queryByText("Chargement de ton code…")).toBeNull();
   });
 

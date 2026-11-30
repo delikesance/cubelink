@@ -106,11 +106,11 @@ mod tests {
             iroh::SecretKey::generate(),
             vec![ALPN.to_vec()],
             None,
-            true,
+            crate::relay::Lookup::Dht,
         )
         .await
         .unwrap();
-        let b = crate::relay::build_endpoint_with(iroh::SecretKey::generate(), vec![], None, true)
+        let b = crate::relay::build_endpoint_with(iroh::SecretKey::generate(), vec![], None, crate::relay::Lookup::Dht)
             .await
             .unwrap();
         let a2 = a.clone();

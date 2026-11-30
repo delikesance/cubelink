@@ -5,11 +5,11 @@ import { offerFriendLink, resetFriendLink } from "../../app/friendLink";
 import { resetOutgoing, useOutgoingIntake } from "../../app/outgoingRequest";
 import { createFakeServices } from "../../services/fake";
 import type { Services } from "../../services/types";
-import Add, { validateFriendCode } from "./Add";
+import Add, { OLD_CODE_MESSAGE, validateFriendCode } from "./Add";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); resetFriendLink(); resetOutgoing(); });
 
-const VALID = "mcl1-0123456789abcdef0123";
+const VALID = "mcl2-0123456789abcdef0123";
 /** Code court (DHT) : clé + jeton, 64 caractères en groupes de 8. */
 const SHORT = "mcl2-aaaaaaaa-bbbbbbbb-cccccccc-dddddddd-eeeeeeee-ffffffff-gggggggg-hhhhhhhh";
 let fake: ReturnType<typeof createFakeServices>;
@@ -46,7 +46,8 @@ describe("validateFriendCode", () => {
     expect(validateFriendCode("CubeLink://add/abc/")).toBeNull();
     expect(validateFriendCode("cubelink://autre/abc")).not.toBeNull();
     expect(validateFriendCode("https://add/abc")).not.toBeNull();
-    expect(validateFriendCode("mcl1-court")).not.toBeNull();
+    expect(validateFriendCode("mcl1-court")).toBe(OLD_CODE_MESSAGE);
+    expect(validateFriendCode("cubelink://add/mcl1-0123456789abcdef0123")).toBe(OLD_CODE_MESSAGE);
     expect(validateFriendCode(SHORT)).toBeNull();
     expect(validateFriendCode("mcl2-court")).not.toBeNull();
     expect(validateFriendCode("n'importe quoi")).not.toBeNull();
@@ -98,7 +99,7 @@ describe("onglet Ajouter un ami", () => {
 
   it("code invalide : erreur liée au champ, aucun appel au service", async () => {
     const send = setup();
-    fireEvent.change(input(), { target: { value: "mcl1-court" } });
+    fireEvent.change(input(), { target: { value: "mcl2-court" } });
     fireEvent.click(sendBtn());
     const err = await screen.findByText(/n'est pas reconnu/);
     expect(input().getAttribute("aria-describedby")).toContain(err.id);
@@ -169,23 +170,60 @@ describe("onglet Ajouter un ami", () => {
       fireEvent.change(input(), { target: { value: VALID } });
       fireEvent.click(sendBtn());
       await screen.findByLabelText(/Code de vérification/);
-      act(() => offerFriendLink("cubelink://add/mcl1-ffffffffffffffffffff"));
+      act(() => offerFriendLink("cubelink://add/mcl2-ffffffffffffffffffff"));
       expect(screen.getByText(/Un lien d'ami est arrivé/)).toBeTruthy();
       expect(screen.getByLabelText(/Code de vérification/)).toBeTruthy();
       expect(input().value).toBe("");
       fireEvent.click(screen.getByRole("button", { name: "Annuler la demande" }));
-      await waitFor(() => expect(input().value).toBe("cubelink://add/mcl1-ffffffffffffffffffff"));
+      await waitFor(() => expect(input().value).toBe("cubelink://add/mcl2-ffffffffffffffffffff"));
       expect(screen.queryByText(/Un lien d'ami est arrivé/)).toBeNull();
     });
   });
 
   it("erreur du service affichée en alerte, champ conservé", async () => {
-    setup({ friendSendRequest: async () => { throw new Error("Ce code est déjà dans ta liste d'amis."); } });
+    setup({ friendSendRequest: async () => { throw new Error("Une demande est déjà en cours pour ce pair."); } });
     fireEvent.change(input(), { target: { value: VALID } });
     fireEvent.click(sendBtn());
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toMatch(/déjà dans ta liste/);
+    expect(alert.textContent).toMatch(/déjà en cours/);
     await waitFor(() => expect(input().value).toBe(VALID));
+  });
+
+
+  it("code d'un ami déjà présent : « Déjà dans tes amis. » puis mise à jour de ses adresses", async () => {
+    const refresh = vi.fn(async () => "Alex");
+    setup({
+      friendSendRequest: async () => { throw new Error("cette personne est déjà dans vos amis"); },
+      friendRefreshFromCode: refresh,
+    });
+    fireEvent.change(input(), { target: { value: `  ${VALID} ` } });
+    fireEvent.click(sendBtn());
+    expect(await screen.findByText("Déjà dans tes amis.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Le recontacter" }));
+    expect(await screen.findByText("Cubelink recontacte Alex : il apparaîtra en ligne dès qu'il répondra.")).toBeTruthy();
+    expect(refresh).toHaveBeenCalledWith(VALID);
+  });
+
+  it("mise à jour refusée : l'erreur du service est affichée, le bouton reste", async () => {
+    setup({
+      friendSendRequest: async () => { throw new Error("cette personne est déjà dans vos amis"); },
+      friendRefreshFromCode: async () => { throw new Error("Cette personne n'est pas encore dans tes amis : envoie-lui une demande."); },
+    });
+    fireEvent.change(input(), { target: { value: VALID } });
+    fireEvent.click(sendBtn());
+    fireEvent.click(await screen.findByRole("button", { name: "Le recontacter" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/pas encore dans tes amis/);
+    expect(screen.getByRole("button", { name: "Le recontacter" })).toBeTruthy();
+  });
+
+  it("modifier le code fait disparaître la proposition", async () => {
+    setup({ friendSendRequest: async () => { throw new Error("cette personne est déjà dans vos amis"); } });
+    fireEvent.change(input(), { target: { value: VALID } });
+    fireEvent.click(sendBtn());
+    await screen.findByText("Déjà dans tes amis.");
+    fireEvent.change(input(), { target: { value: VALID + "0" } });
+    expect(screen.queryByText("Déjà dans tes amis.")).toBeNull();
   });
 
   it("Coller : lit le presse-papiers, repli silencieux sinon", async () => {
@@ -221,7 +259,7 @@ describe("onglet Ajouter un ami", () => {
   it("pendant qu'une demande attend, on ne peut pas en envoyer une autre (une seule est suivie)", async () => {
     const send = setup();
     await sendValid();
-    fireEvent.change(input(), { target: { value: "mcl1-fedcba98765432100123" } });
+    fireEvent.change(input(), { target: { value: "mcl2-fedcba98765432100123" } });
     expect(sendBtn().disabled).toBe(true);
     fireEvent.submit(input().closest("form")!);
     expect(send).toHaveBeenCalledTimes(1);

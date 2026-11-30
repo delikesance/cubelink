@@ -110,13 +110,12 @@ pub trait P2pBackend: Send + Sync {
     }
     /// Pseudo déclaré aux amis (demandes et acceptations).
     fn set_display_name(&self, _name: &str) {}
-    /// Indices à mettre dans notre code ami : (relais, adresses directes).
-    fn code_hints(&self) -> (Option<String>, Vec<String>) {
-        (None, vec![])
-    }
     /// Jeton courant de notre code ami : seules les nouvelles demandes qui le portent sont admises. Appelé à
     /// chaque régénération du code.
     fn set_code_token(&self, _token: p2p_lib::friend_code::Token) {}
+    /// Recontacte tout de suite un ami (sonde de présence) : s'il ne répond pas aux adresses mémorisées, l'endpoint le
+    /// cherche par sa clé (DHT). Sans effet si la clé est illisible.
+    fn recontact_friend(&self, _public_key: String) {}
     /// Envoie une demande d'ami ; renvoie le code de vérification à comparer.
     fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, Result<VerifyCode, String>>;
     /// Annule la demande d'ami envoyée à ce pair (clé publique hex) : le pair est libéré tout de suite.

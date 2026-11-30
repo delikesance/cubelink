@@ -140,7 +140,7 @@ pub struct Manifest {
     pub files: Vec<ManifestFile>,
 }
 
-/// Code ami (`mcl1-…`) : chaîne opaque. Le format est défini par `p2p::friend_code` (tâche N3).
+/// Code ami (`mcl2-…`) : chaîne opaque. Le format est défini par `p2p::friend_code` (tâche N3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct FriendCode(pub String);
 

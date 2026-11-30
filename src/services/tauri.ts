@@ -77,6 +77,7 @@ export function createTauriServices(): Services {
     friendList: () => commands.friendList(),
     friendSendRequest: (code) => commands.friendSendRequest(code),
     friendCancelRequest: (code) => done(commands.friendCancelRequest(code)),
+    friendRefreshFromCode: (code) => commands.friendRefreshFromCode(code),
     friendRequests: (q) => commands.friendRequests(q.offset, q.limit, q.query ?? null),
     friendAccept: (publicKey) => done(commands.friendAccept(publicKey)),
     friendRefuse: (publicKey) => done(commands.friendRefuse(publicKey)),

@@ -111,13 +111,13 @@ describe("faux service", () => {
     const seen: number[] = [];
     const off = s.onFriendLink(() => seen.push(1));
     expect(await s.friendTakePendingLink()).toBeNull();
-    s.openFriendLink("cubelink://add/mcl1-abcdefabcdef");
+    s.openFriendLink("cubelink://add/mcl2-abcdefabcdef");
     expect(seen).toHaveLength(1);
-    expect(await s.friendTakePendingLink()).toBe("cubelink://add/mcl1-abcdefabcdef");
+    expect(await s.friendTakePendingLink()).toBe("cubelink://add/mcl2-abcdefabcdef");
     expect(await s.friendTakePendingLink()).toBeNull();
-    s.openFriendLink("cubelink://add/mcl1-xx", { pending: true });
+    s.openFriendLink("cubelink://add/mcl2-xx", { pending: true });
     expect(seen).toHaveLength(1);
-    expect(await s.friendTakePendingLink()).toBe("cubelink://add/mcl1-xx");
+    expect(await s.friendTakePendingLink()).toBe("cubelink://add/mcl2-xx");
     off();
   });
 

@@ -1050,13 +1050,20 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     friendSendRequest: async (code) => {
       // Comme `friend_code::parse` : le lien cubelink://add/<code> (ou l'ancien launcher://add/) vaut le code.
       const bare = code.trim().replace(/^(cubelink|launcher):\/\/add\//i, "").replace(/\/$/, "");
-      if (!/^mcl[12]-[0-9a-z-]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
+      if (!/^mcl2-[0-9a-z-]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
       const key = bare.toLowerCase();
       if (sentRequests.has(key)) throw new Error("Une demande est déjà en cours pour ce pair.");
       sentRequests.add(key);
       return verifyCode(code.length);
     },
     friendCancelRequest: async (code) => { sentRequests.delete(code.trim().replace(/^(cubelink|launcher):\/\/add\//i, "").replace(/\/$/, "").toLowerCase()); },
+    friendRefreshFromCode: async (code) => {
+      const bare = code.trim().replace(/^(cubelink|launcher):\/\/add\//i, "").replace(/\/$/, "");
+      if (!/^mcl2-[0-9a-z-]{8,}$/i.test(bare)) throw new Error("Code ami invalide.");
+      const friend = friends[0];
+      if (!friend) throw new Error("Cette personne n'est pas encore dans tes amis : envoie-lui une demande.");
+      return friend.friend.name;
+    },
     friendRequests: async ({ offset, limit, query }) => {
       const q = query?.trim().toLowerCase();
       const all = q ? requests.filter((r) => r.name.toLowerCase().includes(q)) : requests;

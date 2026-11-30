@@ -492,8 +492,7 @@ impl Sink {
     }
 
     async fn header(&mut self, program: &Path, args: &[String]) {
-        let line = format!("# {} {}", program.display(), args.join(" "));
-        self.write(&line).await;
+        self.write(&header_line(program, args)).await;
     }
 
     async fn write(&mut self, line: &str) {
@@ -816,8 +815,21 @@ pub fn launch_state_stream(id: impl Into<String>, mut game: RunningGame) -> Pin<
     }))
 }
 
+/// Pure : première ligne du journal de lancement, relisible par `instance::split_args_shell(_, false)` (voir `command_line`).
+fn header_line(program: &Path, args: &[String]) -> String {
+    format!("# {}", crate::command_line::command_line(&program.display().to_string(), args))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_ligne_de_commande_du_journal_se_relit_a_l_identique() {
+        let args = vec!["-DFabricMcEmu= net.minecraft.client.main.Main ".to_string(), "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string()];
+        let line = super::header_line(std::path::Path::new("/usr/bin/java"), &args);
+        let back = crate::instance::split_args_shell(line.strip_prefix("# ").unwrap(), false).unwrap();
+        assert_eq!(back, ["/usr/bin/java".to_string(), args[0].clone(), args[1].clone()]);
+    }
+
     use super::*;
     use futures_util::StreamExt;
 

@@ -1,6 +1,6 @@
 //! Reconnexion aux amis après redémarrage : les adresses de contact sont persistées dans `FriendsDb`,
-//! rechargées au démarrage et rafraîchies. Deux nœuds loopback, relais désactivé, découverte publique
-//! désactivée (comme en production) : sans adresse mémorisée, la sonde retombe sur un `EndpointId` nu.
+//! rechargées au démarrage et rafraîchies. Deux nœuds loopback, relais désactivé ; la découverte est l'annuaire de
+//! test (la DHT en production).
 
 use std::time::Duration;
 
@@ -53,8 +53,8 @@ async fn l_ami_revient_en_ligne_apres_redemarrage() {
 
 /// L'AUTRE nœud redémarre (B, nouveau port) : A garde une adresse périmée de B. B sonde A au démarrage
 /// (adresse de A rechargée depuis sa base) ; A reçoit cette connexion d'un ami, rafraîchit l'adresse de B
-/// (`set_addr_sink`) et peut de nouveau le joindre. Sans relais ni découverte, c'est le seul chemin :
-/// A ne peut pas joindre B tant que B ne l'a pas contacté.
+/// (`set_addr_sink`) et peut de nouveau le joindre. (L'annuaire, ou la DHT en
+/// production, le permet aussi.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn l_ami_qui_redemarre_nous_rafraichit_son_adresse() {
     let (da, db) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

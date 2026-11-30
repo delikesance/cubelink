@@ -49,8 +49,8 @@ export default function MyCode() {
 
   useEffect(() => { void load(); }, [load]);
 
-  // Mes adresses changent après le montage (réseau, IPv6, port ouvert sur la box quelques secondes après le
-  // démarrage) : le code contient mes adresses, on le redemande sans clignotement ni message d'erreur.
+  // Le backend signale un changement (`friend://code_changed`) : on redemande le code sans clignotement ni message
+  // d'erreur. Le code ne porte que la clé et le jeton, il change rarement.
   useEffect(() => services.onFriendCodeChanged(() => {
     void services.friendMyCode().then((code) => {
       if (alive.current) setState((s) => (s.step === "ready" && s.code === code ? s : { step: "ready", code }));

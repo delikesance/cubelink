@@ -11,7 +11,7 @@ use super::{
     unix_now, write_atomic, Group, GroupKey, GroupStore, StoreError, MAX_OPS_FILE_BYTES, MAX_PROPOSALS,
     PROPOSAL_TTL_SECS,
 };
-use crate::hearth::model::{replay, GroupId, Proposal, SignedOp, MAX_MEMBERS};
+use crate::hearth::model::{replay, GroupId, Proposal, SignedOp};
 use crate::hearth::version::{SignedVersion, VersionGraph, MAX_VERSIONS};
 
 impl GroupStore {
@@ -179,5 +179,3 @@ impl GroupStore {
         fs::remove_dir_all(&dir).map_err(io_err(format!("suppression de {}", dir.display())))
     }
 }
-/// Nombre maximal de membres, rappelé ici pour les appelants qui bornent des listes de clés.
-pub const MAX_GROUP_MEMBERS: usize = MAX_MEMBERS;

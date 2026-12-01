@@ -50,7 +50,6 @@ pub use error::StoreError;
 use files::{ever_members, json_files, json_line, parse_ops, read_bounded, read_json, sync_parent, write_atomic};
 pub use key::GroupKey;
 pub use proposals::ProposalStatus;
-pub use registry::MAX_GROUP_MEMBERS;
 use versions::insert_batch;
 pub use versions::VersionsReport;
 

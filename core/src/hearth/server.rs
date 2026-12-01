@@ -266,6 +266,9 @@ pub fn client_only_reason(info: &ModSideInfo) -> Option<String> {
     if let Some(reason) = voice_chat_reason(info) {
         return Some(reason);
     }
+    if let Some(id) = info.mod_ids.iter().find(|id| NOT_FOR_GROUP_SERVER.iter().any(|k| k.eq_ignore_ascii_case(id))) {
+        return Some(format!("{id} publie un monde solo sur Internet : inutile sur un serveur de groupe, qui passe par le tunnel"));
+    }
     match info.server_side {
         Some(Side::Unsupported) => return Some("Modrinth : ne fonctionne pas côté serveur".into()),
         Some(Side::Required | Side::Optional) => return None,
@@ -279,6 +282,11 @@ pub fn client_only_reason(info: &ModSideInfo) -> Option<String> {
         .find(|id| KNOWN_CLIENT_ONLY.iter().any(|k| k.eq_ignore_ascii_case(id)))
         .map(|id| format!("mod client connu : {id}"))
 }
+
+/// Mods qui ouvrent un monde au public par leur propre relais (e4mc) : sur un serveur de groupe ils font doublon avec le
+/// tunnel, ouvrent des ports UDP, et une version décalée fait planter le serveur à l'arrivée d'un joueur. Toujours écartés,
+/// quelle que soit la donnée de Modrinth.
+const NOT_FOR_GROUP_SERVER: &[&str] = &["e4mc", "e4mc_minecraft"];
 
 /// Le chat vocal n'est pas chargé côté serveur : le tunnel ne transporte pas l'UDP, et Simple Voice Chat ouvre un port
 /// UDP sur toutes les interfaces. Écarte aussi ses addons (sans lui, le serveur refuserait de démarrer). Prime sur la
@@ -1630,11 +1638,14 @@ mod tests {
             // La donnée Modrinth explicite l'emporte sur la liste connue et sur le jar.
             info("e.jar", &["sodium"], Some(Side::Optional), true),
             info("f.jar", &["mystere"], Some(Side::Required), false),
+            // e4mc publie un monde au public : écarté même s'il se déclare des deux côtés.
+            info("g.jar", &["e4mc"], Some(Side::Optional), false),
         ];
         let f = filter_server_mods(&mods);
         assert_eq!(f.kept, vec!["a.jar", "e.jar", "f.jar"]);
         let skipped: Vec<&str> = f.skipped.iter().map(|s| s.file_name.as_str()).collect();
-        assert_eq!(skipped, vec!["b.jar", "c.jar", "d.jar"]);
+        assert_eq!(skipped, vec!["b.jar", "c.jar", "d.jar", "g.jar"]);
+        assert!(f.skipped[3].reason.contains("e4mc"));
         assert!(f.skipped[1].reason.contains("sodium") || f.skipped[1].reason.contains("Sodium"));
     }
 

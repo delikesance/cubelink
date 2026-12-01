@@ -599,8 +599,9 @@ describe("Page du serveur", () => {
     const { services } = page({ id: "g1" }, { id: "g1", name: "Les copains" });
     services.setHearthDetail("g1", { versions: [...threeVersions] });
     fireEvent.click(await screen.findByRole("tab", { name: "Historique" }));
-    expect(screen.queryByRole("button", { name: "Exporter la version 1 en monde solo" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Exporter la version 2 en monde solo" }));
+    // Le détail injecté peut arriver après le premier rendu (sous charge) : on attend qu'il soit affiché.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Exporter la version 1 en monde solo" })).toBeNull());
     await screen.findByText(/Monde exporté : « Les copains \(export du groupe\) » \(version 2\), dans les mondes de Create: Aeronautics/);
     fireEvent.click(screen.getByRole("button", { name: "Exporter la version 3 en monde solo" }));
     await screen.findByText(/« Les copains \(export du groupe\) 2 » \(version 3\)/);

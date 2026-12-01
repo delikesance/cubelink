@@ -11,6 +11,8 @@ use cubelink_host::GameHost;
 
 const T: Duration = Duration::from_secs(15);
 
+type Zone = (i32, i32, i32, i32);
+
 #[test]
 fn jeu_adopte_pose_bascule_et_ferme() {
     if !available() {
@@ -39,7 +41,18 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     wait_until("fenetre du faux jeu dans la scene", T, || game.window("GLFW30").is_some_and(|w| parent_of(w) == stage));
     let win = game.window("GLFW30").unwrap();
 
-    // ---- affichee par le jeu : posee sur la zone de jeu SOUS le rideau ferme, visible dans la scene
+    shown_under_closed_curtain(&host, &parent, &events, win, zone);
+    reveal_on_the_game(&host, &parent, win, zone, sampler);
+    let small = resized_with_panel(&host, &parent, win);
+    back_to_launcher_and_return(&host, &parent, &mut game, win, small);
+    close_the_game(&host, &mut game);
+    check_journal(&host, &events);
+    second_launch(&host, &events, &parent, zone);
+}
+
+/// Affichee par le jeu : posee sur la zone de jeu SOUS le rideau ferme, visible dans la scene.
+fn shown_under_closed_curtain(host: &GameHost, parent: &Parent, events: &Events, win: u32, zone: Zone) {
+    let (stage, curtain) = (stage(), curtain());
     wait_until("fenetre posee sur la zone de jeu", T, || visible(win) && rect(win) == parent.to_screen(zone));
     assert_eq!(rect(stage), parent.to_screen(zone), "la scene couvre la zone de jeu");
     assert!(visible(curtain), "le rideau reste ferme jusqu'a `reveal`");
@@ -47,8 +60,11 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     wait_until("evenement Adopted", T, || !events.adopted().is_empty());
     pump_for(Duration::from_millis(600));
     assert!(visible(curtain) && !host.in_game(), "jamais d'ouverture sans `reveal`");
+}
 
-    // ---- pret : le rideau s'ouvre sur le jeu, qui a le focus clavier
+/// Pret : le rideau s'ouvre sur le jeu, qui a le focus clavier.
+fn reveal_on_the_game(host: &GameHost, parent: &Parent, win: u32, zone: Zone, sampler: Sampler) {
+    let (stage, curtain) = (stage(), curtain());
     host.reveal();
     wait_until("rideau ouvert sur le jeu", T, || host.in_game() && !visible(curtain));
     assert_eq!(rect(win), parent.to_screen(zone));
@@ -61,23 +77,30 @@ fn jeu_adopte_pose_bascule_et_ferme() {
         "fenetre de jeu autonome apercue avant ou pendant l'adoption ({samples} echantillons) :\n{}",
         seen.join("\n")
     );
+}
 
-    // ---- la zone de jeu change (redimensionnement du launcher) : la scene, la fenetre et le rideau suivent
+/// La zone de jeu change (redimensionnement du launcher) : la scene, la fenetre et le rideau suivent ; puis le panneau « en
+/// jeu » : bande a droite rendue au launcher (scene reduite, le jeu garde sa taille), puis refermee.
+fn resized_with_panel(host: &GameHost, parent: &Parent, win: u32) -> Zone {
+    let (stage, curtain) = (stage(), curtain());
     let small = (20, 60, 500, 300);
     host.relayout(small.0, small.1, small.2, small.3);
     wait_until("fenetre recalee sur la nouvelle zone", T, || rect(win) == parent.to_screen(small));
     assert_eq!(rect(curtain), parent.to_screen(small), "le rideau suit la zone lui aussi");
     assert_eq!(rect(stage), parent.to_screen(small));
 
-    // ---- panneau « en jeu » : bande a droite rendue au launcher (scene reduite, le jeu garde sa taille), puis refermee
     assert!(host.set_panel(true, 150));
     assert!(host.panel());
     wait_until("scene reduite par le panneau", T, || size(stage) == (small.2 - 150, small.3));
     assert_eq!(size(win), (small.2, small.3), "le jeu garde sa taille (rognee)");
     assert!(host.set_panel(false, 0));
     wait_until("scene rendue au jeu", T, || size(stage) == (small.2, small.3));
+    small
+}
 
-    // ---- retour au launcher sans arreter le jeu, puis retour au jeu
+/// Retour au launcher sans arreter le jeu, puis retour au jeu.
+fn back_to_launcher_and_return(host: &GameHost, parent: &Parent, game: &mut FakeGame, win: u32, small: Zone) {
+    let (stage, curtain) = (stage(), curtain());
     host.set_view(false);
     wait_until("scene retiree, rideau rouvert sur le launcher", T, || {
         !visible(win) && !visible(stage) && !visible(curtain)
@@ -87,16 +110,21 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     host.set_view(true);
     wait_until("retour dans le jeu", T, || host.in_game() && visible(win) && !visible(curtain));
     assert_eq!(rect(win), parent.to_screen(small));
+}
 
-    // ---- fermeture demandee : le jeu recoit WM_DELETE_WINDOW et s'arrete de lui-meme
+/// Fermeture demandee : le jeu recoit WM_DELETE_WINDOW et s'arrete de lui-meme.
+fn close_the_game(host: &GameHost, game: &mut FakeGame) {
+    let (stage, curtain) = (stage(), curtain());
     host.request_close();
     wait_until("le faux jeu s'arrete sur WM_DELETE_WINDOW", T, || game.exited());
     host.run_finished();
     wait_until("retour au launcher apres la fin du jeu", T, || {
         host.view() == (false, false) && !visible(curtain) && !visible(stage)
     });
+}
 
-    // ---- journal permanent et evenements
+/// Journal permanent et evenements.
+fn check_journal(host: &GameHost, events: &Events) {
     assert_eq!(events.adopted(), vec!["GLFW30".to_string()], "Adopted une fois par lancement");
     for needle in [
         "lancement",
@@ -120,8 +148,11 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     );
     assert!(events.fallbacks().is_empty(), "aucun repli attendu : {:?}", events.fallbacks());
     assert!(host.staged());
+}
 
-    // ---- second lancement dans le meme hote, autre classe de fenetre (LWJGL 2), en mouvement reduit
+/// Second lancement dans le meme hote, autre classe de fenetre (LWJGL 2), en mouvement reduit.
+fn second_launch(host: &GameHost, events: &Events, parent: &Parent, zone: Zone) {
+    let curtain = curtain();
     host.set_calm(true);
     host.relayout(zone.0, zone.1, zone.2, zone.3);
     host.begin("Vieux modpack", "Lancement", None, None);

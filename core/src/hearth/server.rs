@@ -161,7 +161,8 @@ pub fn eula_accepted(dir: &Path) -> bool {
 pub fn render_server_properties(existing: &str, port: u16) -> String {
     // Liste blanche forcée éteinte : sans `whitelist.json` alimenté depuis les profils Minecraft des membres (#97), un
     // pack qui l'active refuserait tout le monde, hôte compris. L'accès est filtré par le tunnel (membres seulement).
-    let forced: [(&str, String); 8] = [
+    // Distance de simulation à 8 (§ 6.3) : environ un tiers de chunks actifs en moins que les 10 par défaut.
+    let forced: [(&str, String); 9] = [
         ("online-mode", "true".into()),
         ("server-ip", "127.0.0.1".into()),
         ("server-port", port.to_string()),
@@ -170,8 +171,18 @@ pub fn render_server_properties(existing: &str, port: u16) -> String {
         ("enable-query", "false".into()),
         ("white-list", "false".into()),
         ("enforce-whitelist", "false".into()),
+        ("simulation-distance", "8".into()),
     ];
     super::netguard::rewrite_properties(existing, &forced)
+}
+
+/// Options Java du serveur : plafond `ram_mb`, 1 Go au plus au départ, G1 à pauses courtes (comme le jeu) et mémoire
+/// rendue au système au repos (Java 12 et plus, [`crate::instance::idle_heap_release_args`]).
+pub fn server_jvm_args(ram_mb: u32, java_major: u32) -> Vec<String> {
+    let mut a = vec![format!("-Xmx{ram_mb}M"), format!("-Xms{}M", ram_mb.min(1024))];
+    a.extend(["-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=130", "-XX:+DisableExplicitGC"].map(String::from));
+    a.extend(crate::instance::idle_heap_release_args(Some(java_major)));
+    a
 }
 
 /// Un port TCP libre sur 127.0.0.1 (fenêtre de course minime entre ce choix et l'ouverture par le serveur).
@@ -406,11 +417,15 @@ pub fn sync_server_mods(
             _ => false,
         };
         if !same {
-            std::fs::copy(&src, &dst)?;
-            // La date de la source est reprise : une recopie identique n'est pas refaite au passage suivant.
-            if let Ok(t) = std::fs::metadata(&src).and_then(|m| m.modified()) {
-                if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&dst) {
-                    let _ = f.set_modified(t);
+            // Lien dur d'abord : aucun octet recopié (un gros pack pèse des centaines de Mo). Autre disque : copie.
+            let _ = std::fs::remove_file(&dst);
+            if std::fs::hard_link(&src, &dst).is_err() {
+                std::fs::copy(&src, &dst)?;
+                // La date de la source est reprise : une recopie identique n'est pas refaite au passage suivant.
+                if let Ok(t) = std::fs::metadata(&src).and_then(|m| m.modified()) {
+                    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&dst) {
+                        let _ = f.set_modified(t);
+                    }
                 }
             }
         }
@@ -1152,7 +1167,7 @@ impl DedicatedServer {
             tracing::info!("config du serveur liée à 127.0.0.1 : {rel}");
         }
 
-        let mut args: Vec<String> = vec![format!("-Xmx{}M", cfg.ram_mb), format!("-Xms{}M", cfg.ram_mb.min(1024))];
+        let mut args = server_jvm_args(cfg.ram_mb, installed.java_major);
         args.extend(cfg.extra_jvm_args.iter().cloned());
         args.extend(installed.args.iter().cloned());
         let mut cmd = Command::new(&cfg.java);
@@ -1526,7 +1541,7 @@ mod tests {
         let out = render_server_properties("", 25599);
         assert_eq!(
             out,
-            "online-mode=true\nserver-ip=127.0.0.1\nserver-port=25599\nlevel-name=world\nenable-rcon=false\nenable-query=false\nwhite-list=false\nenforce-whitelist=false\n"
+            "online-mode=true\nserver-ip=127.0.0.1\nserver-port=25599\nlevel-name=world\nenable-rcon=false\nenable-query=false\nwhite-list=false\nenforce-whitelist=false\nsimulation-distance=8\n"
         );
         let existing = "#Minecraft server properties\nmotd=Chez nous\nonline-mode=false\nserver-port : 25565\nserver-ip=\nonline-mode=false\n#level-name=autre\nmax-players=5\n";
         let out = render_server_properties(existing, 4242);
@@ -1548,6 +1563,9 @@ mod tests {
         assert!(out.contains("white-list=false\n") && out.contains("enforce-whitelist=false\n"));
         assert!(!out.contains("white-list=true") && !out.contains("enforce-whitelist=true"));
         assert!(render_server_properties("", 4242).contains("white-list=false\n"));
+        // Distance de simulation : 8 même si le pack en demande plus.
+        let sim = render_server_properties("simulation-distance=12\nview-distance=12\n", 4242);
+        assert!(sim.contains("simulation-distance=8\n") && sim.contains("view-distance=12\n") && !sim.contains("simulation-distance=12"));
         // Idempotent.
         assert_eq!(render_server_properties(&out, 4242), out);
     }
@@ -1689,11 +1707,27 @@ mod tests {
         let mut present: Vec<String> = std::fs::read_dir(&srv).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         present.sort();
         assert_eq!(present, vec!["both.jar"]);
+        // Lien dur vers le jar du pack, pas une copie.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let (a, b) = (std::fs::metadata(pack.join("both.jar")).unwrap(), std::fs::metadata(srv.join("both.jar")).unwrap());
+            assert_eq!((a.dev(), a.ino()), (b.dev(), b.ino()));
+        }
         // Deuxième passage : même résultat.
         assert_eq!(sync_server_mods(&pack, &srv, &side).unwrap(), f);
         // Dossier du pack absent : serveur sans mods.
         assert_eq!(sync_server_mods(&t.path().join("absent"), &srv, &side).unwrap(), ModFilter::default());
         assert!(std::fs::read_dir(&srv).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn server_jvm_args_heap_and_idle_release() {
+        let a = server_jvm_args(4096, 21);
+        assert_eq!(&a[..2], ["-Xmx4096M", "-Xms1024M"]);
+        assert!(a.contains(&"-XX:+UseG1GC".to_string()) && a.contains(&"-XX:G1PeriodicGCInterval=60000".to_string()));
+        assert_eq!(&server_jvm_args(768, 8)[..2], ["-Xmx768M", "-Xms768M"]);
+        assert!(!server_jvm_args(2048, 8).iter().any(|x| x.contains("Periodic")));
     }
 
     #[test]
@@ -1964,6 +1998,7 @@ done
                 let server = DedicatedServer::start(&c, &installed(&dir)).await.unwrap();
                 let line = std::fs::read_to_string(&argv).unwrap();
                 assert!(line.starts_with(&format!("-Xmx{mb}M ")), "{line}");
+                assert!(line.contains(" -XX:+UseG1GC "), "{line}");
                 server.stop(Duration::from_secs(10)).await;
             }
         }

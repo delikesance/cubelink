@@ -13,11 +13,11 @@ Portée : les crates Rust touchées ET celles qui en dépendent (scripts/rust-sc
 
   --quick          Après une édition (fichiers modifiés depuis HEAD) : tsc et vitest si le front a changé ;
                    cargo check des crates de la portée.
-  --pr             Avant la PR (fichiers modifiés depuis origin/canary) : cargo clippy --all-targets -D warnings
-                   puis tests des crates de la portée ; tsc et vitest si le front a changé. La CI fait le reste
-                   (workspace entier, Windows, E2E, cargo deny). Pas de rustfmt : une partie du dépôt n'est pas formatée.
-  --full           Tout le dépôt : cargo fmt --all --check ; clippy et tests du workspace ; tsc ; vitest ;
-                   cargo deny check (s'il est installé). Rarement utile : c'est le travail de la CI.
+  --pr             Avant la PR (fichiers modifiés depuis origin/canary) : tailles (check-size), doublons (jscpd) et
+                   code mort JS/TS (knip) sur tout le dépôt ; tsc et vitest si le front a changé ; pour les crates de la
+                   portée : cargo fmt --check, clippy -D warnings (Linux, et Windows par cargo-xwin s'il est installé),
+                   cargo shear (s'il est installé), puis tests. La CI ne vérifie rien : tout se joue ici.
+  --full           Tout le dépôt : les mêmes contrôles sur le workspace entier, et cargo deny check (s'il est installé).
   --quick-changed  Hook Stop : avertit seulement (code 0 toujours), comme --quick sans vitest.
   --help           Cette aide.
 
@@ -137,6 +137,8 @@ run() {
 }
 
 has_nextest() { cargo nextest --version >/dev/null 2>&1; }
+has_xwin() { cargo xwin --version >/dev/null 2>&1 && rustup target list --installed 2>/dev/null | grep -qx x86_64-pc-windows-msvc; }
+has_shear() { command -v cargo-shear >/dev/null 2>&1; }
 
 rust_tests() {
   if has_nextest; then run cargo nextest run "$@"; else run cargo test "$@"; fi
@@ -149,21 +151,41 @@ front_checks() {
   run npx vitest run --maxWorkers=50%
 }
 
+# Règles du dépôt entier (AGENTS.md, « Simplicité » et « Code ») : quelques secondes, sauf jscpd (~40 s).
+repo_checks() {
+  run node scripts/check-size.mjs
+  run npx knip --no-progress
+  run npx jscpd
+}
+
+# Lint Rust : $@ = arguments de portée (-p … ou --workspace).
+rust_lint() {
+  run cargo fmt --all --check
+  run cargo clippy "$@" --all-targets -- -D warnings
+  if has_xwin; then
+    run cargo xwin clippy "$@" --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+  else
+    echo "cargo-xwin ou la cible x86_64-pc-windows-msvc absents : clippy Windows non vérifié"
+  fi
+  if has_shear; then run cargo shear; else echo "cargo-shear absent : dépendances inutilisées non vérifiées"; fi
+}
+
 scope=${crates//$'\n'/ }
 echo "Portée Rust : ${scope:-aucune crate} ; front : $front"
 case "$mode" in
   --full)
+    repo_checks
     front_checks
-    run cargo fmt --all --check
-    run cargo clippy --workspace --all-targets -- -D warnings
+    rust_lint --workspace
     rust_tests --workspace
     if command -v cargo-deny >/dev/null 2>&1; then run cargo deny check; else echo "cargo-deny absent : vérifié par la CI seulement"; fi
     ;;
   --pr)
     # Le front d'abord : rapide, et ses tests (jsdom, délais réels) supportent mal une machine chauffée par nextest.
+    repo_checks
     [ "$front" = true ] && front_checks
     if [ ${#pkg_args[@]} -gt 0 ]; then
-      run cargo clippy "${pkg_args[@]}" --all-targets -- -D warnings
+      rust_lint "${pkg_args[@]}"
       rust_tests "${pkg_args[@]}"
     fi
     ;;

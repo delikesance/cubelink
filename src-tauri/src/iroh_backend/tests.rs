@@ -1,4 +1,10 @@
+use super::addr::{addr_of_ips, to_peer_addr};
 use super::*;
+use core_lib::types::{Error, Result as CoreResult};
+use iroh::SecretKey;
+use p2p_lib::friends_db::PeerAddr;
+use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 
 const MS: fn(u64) -> Duration = Duration::from_millis;
 

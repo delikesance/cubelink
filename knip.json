@@ -1,7 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "e2e/harness/global-setup.ts",
     "e2e/linux/*.mjs",
     "tests-fixtures/**/*.mjs",
     "scripts/**/*.mjs"

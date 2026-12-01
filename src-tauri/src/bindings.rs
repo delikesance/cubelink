@@ -183,6 +183,27 @@ mod tests {
         assert_eq!(snake_case_args(none), none);
     }
 
+    /// Les liaisons envoient les arguments en snake_case (`snake_case_args`) : une commande sans `rename_all =
+    /// "snake_case"` attendrait du camelCase et rejetterait tout argument à deux mots (« missing required key »).
+    #[test]
+    fn commandes_en_snake_case() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut bad = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "rs") {
+                let src = std::fs::read_to_string(&p).unwrap();
+                for (i, l) in src.lines().enumerate() {
+                    let l = l.trim();
+                    if (l.starts_with("#[tauri::command") || l.starts_with("#[specta::specta")) && !l.contains("rename_all = \"snake_case\"") {
+                        bad.push(format!("{}:{}", p.file_name().unwrap().to_string_lossy(), i + 1));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "commandes sans rename_all = \"snake_case\" : {bad:?}");
+    }
+
     #[test]
     fn liaisons_a_jour() {
         let fresh = render();

@@ -18,6 +18,8 @@ use x11rb::wrapper::ConnectionExt as _;
 
 const T: Duration = Duration::from_secs(15);
 
+type Zone = (i32, i32, i32, i32);
+
 #[test]
 fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     if !available() {
@@ -31,8 +33,7 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     let (cw, ch) = parent.client_size();
     let zone = (100, 60, cw - 200, ch - 120); // PAS toute la fenetre : de quoi verifier le calage en coordonnees ecran
     host.relayout(zone.0, zone.1, zone.2, zone.3);
-    let (root, curtain) = (x().1, curtain());
-    let (_, _, zw, zh) = parent.to_screen(zone);
+    let root = x().1;
     let skip = atom_named("_NET_WM_STATE_SKIP_TASKBAR");
 
     // ---- lancement : un echantillonneur guette toute fenetre du jeu a l'ecran AILLEURS que sur la zone de jeu (le joueur ne doit
@@ -40,9 +41,25 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     give_focus(parent.xid); // avec un gestionnaire, le rideau ne se ferme que si le launcher est la fenetre active
     host.begin("Modpack de test", "Lancement", None, None);
     let mut game = FakeGame::spawn(&["GLFW30", "500", "glfwhelper", "late=150"]);
-    let pid = game.pid();
-    let zone_screen = parent.to_screen(zone);
-    let sampler = Sampler::spawn(move || {
+    let sampler = off_zone_sampler(game.pid(), parent.to_screen(zone));
+    host.watch(game.pid());
+    wait_until("evenement Adopted", T, || !events.adopted().is_empty());
+    let win = game.window("GLFW30").expect("fenetre du jeu");
+    assert_eq!(events.adopted(), vec!["GLFW30".to_string()]);
+
+    check_transient_marks(&parent, &events, win, root, skip);
+    placed_then_revealed(&host, &parent, win, zone, root, sampler);
+    check_panel_by_resize(&host, &parent, win, zone);
+    check_launcher_move_and_view(&host, &parent, &mut game, win, zone);
+    check_decorations_rewritten(&events, win);
+    check_fullscreen(&events, &parent, win, zone, skip);
+    assert!(host.in_game() && events.fallbacks().is_empty());
+    check_release(&host, &events, &parent, &mut game, win, zone);
+}
+
+/// Echantillonneur : toute fenetre du processus `pid` visible a l'ecran HORS de la zone de jeu est retenue.
+fn off_zone_sampler(pid: u32, zone_screen: Zone) -> Sampler {
+    Sampler::spawn(move || {
         use x11rb::rust_connection::RustConnection;
         let (c, n) = RustConnection::connect(None).expect("connexion de l'echantillonneur");
         let root = c.setup().roots[n].root;
@@ -78,13 +95,11 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
                 }
             }
         }
-    });
-    host.watch(game.pid());
-    wait_until("evenement Adopted", T, || !events.adopted().is_empty());
-    let win = game.window("GLFW30").expect("fenetre du jeu");
-    assert_eq!(events.adopted(), vec!["GLFW30".to_string()]);
+    })
+}
 
-    // ---- adoption transitoire : pas de reparentage, les marques du repli
+/// Adoption transitoire : pas de reparentage, les marques du repli.
+fn check_transient_marks(parent: &Parent, events: &Events, win: u32, root: u32, skip: u32) {
     assert_eq!(parent_of(win), root, "chemin transitoire : la fenetre reste fille de la racine (jamais de la scene)");
     assert_eq!(prop32_any(win, "WM_TRANSIENT_FOR"), vec![parent.xid], "WM_TRANSIENT_FOR = launcher");
     assert_eq!(prop32_any(win, "_MOTIF_WM_HINTS"), vec![2, 0, 0, 0, 0], "aucune decoration");
@@ -95,8 +110,11 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     );
     events.assert_logged("adoptee en");
     assert!(!events.logged("rattachement refuse"), "journal :\n{}", events.logs().join("\n"));
+}
 
-    // ---- posee sur la zone de jeu en coordonnees ECRAN, sous le rideau ferme
+/// Posee sur la zone de jeu en coordonnees ECRAN, sous le rideau ferme ; puis ouverture sur le jeu.
+fn placed_then_revealed(host: &GameHost, parent: &Parent, win: u32, zone: Zone, root: u32, sampler: Sampler) {
+    let curtain = curtain();
     wait_until("fenetre posee sur la zone de jeu", T, || visible(win) && rect(win) == parent.to_screen(zone));
     assert!(visible(curtain) && !host.in_game(), "le rideau reste ferme jusqu'a `reveal`");
     host.reveal();
@@ -110,10 +128,14 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
         "fenetre de jeu autonome apercue avant la pose ({samples} echantillons) :\n{}",
         seen.join("\n")
     );
-    let (px, py, pw, ph) = parent.to_screen(zone);
+    let (px, py, _, _) = parent.to_screen(zone);
     assert_eq!(window_under_pointer((px + 10) as i16, (py + 10) as i16), win, "la souris atteint le jeu");
+}
 
-    // ---- panneau « en jeu » : le jeu transitoire est redimensionne (largeur - panneau, sans XShape) ; le launcher dessous
+/// Panneau « en jeu » : le jeu transitoire est redimensionne (largeur - panneau, sans XShape) ; le launcher dessous.
+fn check_panel_by_resize(host: &GameHost, parent: &Parent, win: u32, zone: Zone) {
+    let (px, py, pw, ph) = parent.to_screen(zone);
+    let (_, _, zw, zh) = parent.to_screen(zone);
     assert!(host.set_panel(true, 150));
     wait_until("jeu redimensionne par le panneau", T, || size(win) == (zw - 150, zh));
     assert!(!bounding_shaped(win) && !input_shaped(win), "pas de rognage XShape en mode transitoire");
@@ -130,29 +152,36 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
         win,
         "plus de panneau : toute la zone est au jeu"
     );
+}
 
-    // ---- le launcher se deplace : le jeu le suit, en coordonnees ecran
+/// Le launcher se deplace : le jeu le suit, en coordonnees ecran ; retour au launcher sans arreter le jeu : gare hors ecran
+/// (toujours affichee), puis retour.
+fn check_launcher_move_and_view(host: &GameHost, parent: &Parent, game: &mut FakeGame, win: u32, zone: Zone) {
+    let (px, _, _, _) = parent.to_screen(zone);
     move_window(parent.xid, (260, 140));
     wait_until("jeu recale sur la zone apres deplacement du launcher", T, || rect(win) == parent.to_screen(zone));
     assert_ne!(rect(win).0, px, "le launcher a bien bouge");
 
-    // ---- retour au launcher sans arreter le jeu : gare hors ecran (toujours affichee), puis retour
     host.set_view(false);
     wait_until("jeu gare hors ecran", T, || !on_screen(win));
     assert!(mapped(win) && !game.exited(), "gare, pas ferme ni cache");
     assert_eq!(host.view(), (true, false));
     host.set_view(true);
     wait_until("retour dans le jeu", T, || host.in_game() && on_screen(win) && rect(win) == parent.to_screen(zone));
+}
 
-    // ---- le jeu reecrit ses decorations (GLFW) : l'hote les retire de nouveau
+/// Le jeu reecrit ses decorations (GLFW) : l'hote les retire de nouveau.
+fn check_decorations_rewritten(events: &Events, win: u32) {
     let motif = atom_named("_MOTIF_WM_HINTS");
     let (c, _) = x();
     c.change_property32(PropMode::REPLACE, win, motif, motif, &[2, 0, 1, 0, 0]).unwrap();
     c.flush().unwrap();
     wait_until("decorations retirees de nouveau", T, || prop32_any(win, "_MOTIF_WM_HINTS") == vec![2, 0, 0, 0, 0]);
     events.assert_logged("le jeu a remis ses decorations");
+}
 
-    // ---- plein ecran EWMH : annonce, etat pose SANS perdre SKIP_TASKBAR, puis rendu
+/// Plein ecran EWMH : annonce, etat pose SANS perdre SKIP_TASKBAR, puis rendu ; puis par la taille de la fenetre.
+fn check_fullscreen(events: &Events, parent: &Parent, win: u32, zone: Zone, skip: u32) {
     let fs = fullscreen_atom();
     game_sends_net_wm_state(win, 1);
     wait_until("plein ecran annonce", T, || events.fullscreens() == vec![true]);
@@ -170,9 +199,10 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     game_leaves_screen(win);
     wait_until("sortie annoncee", T, || events.fullscreens() == vec![true, false, true, false]);
     wait_until("fenetre sur la zone", T, || rect(win) == parent.to_screen(zone));
-    assert!(host.in_game() && events.fallbacks().is_empty());
+}
 
-    // ---- repli : la fenetre est RENDUE au jeu (plus de marque transitoire, sur le bureau, visible, a l'ecran)
+/// Repli : la fenetre est RENDUE au jeu (plus de marque transitoire, sur le bureau, visible, a l'ecran).
+fn check_release(host: &GameHost, events: &Events, parent: &Parent, game: &mut FakeGame, win: u32, zone: Zone) {
     host.release("demande par le test");
     wait_until("evenement Fallback", T, || !events.fallbacks().is_empty());
     assert_eq!(events.fallbacks(), vec![(FallbackReason::Requested, "demande par le test".to_string())]);

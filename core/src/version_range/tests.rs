@@ -1,4 +1,5 @@
 use super::*;
+use std::cmp::Ordering;
 use Flavor::{Fabric, Maven};
 
 fn m(r: &str, v: &str, f: Flavor) -> Option<bool> {

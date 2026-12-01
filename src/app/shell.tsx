@@ -17,8 +17,8 @@ import { useStage, useStageFullscreen, useStageLayout } from "./stage";
 import InGamePanel from "../screens/Overlay";
 import "../screens/Overlay/overlay.css";
 
-export { useShell, useServices, useScreenTitle, useBack } from "./context";
-export { navigate, goBack, canGoBack, useCanGoBack, ROUTES, parseHash, type RouteName } from "./router";
+export { useScreenTitle } from "./context";
+export { type RouteName } from "./router";
 
 export const ROUTE_LABELS: Record<RouteName, string> = {
   login: "Connexion", main: "Accueil", create: "Créer une instance",
@@ -47,7 +47,7 @@ export async function preloadScreens(): Promise<void> {
   }));
 }
 
-export function screenFor(route: RouteName): ComponentType | null {
+function screenFor(route: RouteName): ComponentType | null {
   const key = `../screens/${SCREEN_DIRS[route]}/index.tsx`;
   const mod = eagerModules[key];
   if (mod) return typeof mod.default === "function" ? mod.default : null;

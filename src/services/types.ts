@@ -25,9 +25,9 @@ export class HearthLeaveError extends Error {
 // générées : `_Serialize` (ce que Rust renvoie, tous les champs présents) et `_Deserialize` (ce que Rust accepte).
 // Le front reçoit la première et envoie la seconde.
 export type {
-  AccountInfo, AccountKind, BrowseKind, BrowseSource, BrowseVersion, FixFailure, Friend, FriendCode, FriendRequest,
-  Launcher, LaunchPhase, Loader, LoaderSpec, ModEntry, PackEntry, Presence, Profile, StageState, TransferPhase, TrustLevel, UpdatePhase,
-  VerifyCode, VersionVerdict,
+  AccountInfo, BrowseKind, BrowseSource, BrowseVersion, FriendRequest,
+  Launcher, Loader, ModEntry, PackEntry, Presence, Profile, StageState,
+
 } from "./bindings";
 import type {
   BrowseKind, BrowseSource, BrowseVersion, FriendCode, FriendRequest, Launcher, LoaderSpec, ModEntry, PackEntry, Presence, Profile, StageState,
@@ -48,13 +48,11 @@ export type ContentCheck = B.ContentCheck_Serialize;
 export type FixAction = B.FixAction_Serialize;
 export type FixPlan = B.FixPlan_Serialize;
 export type FixResult = B.FixResult_Serialize;
-export type FixUnresolved = B.FixUnresolved_Serialize;
 export type FriendWithPresence = B.FriendWithPresence_Serialize;
 export type HostState = B.HostState_Serialize;
 export type Instance = B.Instance_Serialize;
 /** Illustration d'une instance. `source` : "curseforge", "modrinth" ou "custom". */
 export type InstanceArt = B.InstanceArt_Serialize;
-export type PackOrigin = B.PackOrigin;
 /** Mise à jour proposée pour un modpack installé depuis Modrinth. */
 export type ModpackUpdate = B.ModpackUpdate;
 export type ModpackVersion = B.ModpackVersion;
@@ -76,9 +74,8 @@ export type UpdateState = B.UpdateState_Serialize;
 /** Recherche dans le catalogue. `sort` : "relevance", "downloads" ou "updated". */
 export type BrowseQuery = B.BrowseQuery_Deserialize;
 /** `ram_mb` (modpack) : RAM de la nouvelle instance, 0 ou absent = « Par défaut ». */
-export type BrowseInstallInput = B.BrowseInstallInput_Deserialize;
+type BrowseInstallInput = B.BrowseInstallInput_Deserialize;
 
-export type Sha256Hex = string;
 
 /** Champs modifiables d'une instance (instances_update). */
 /** Champ absent = inchangé. `java_path` : chaîne vide = effacer (retour au Java automatique) ; jamais `null`, que le backend lit comme « inchangé ». */
@@ -93,18 +90,17 @@ export type JoinAnswer = B.JoinAnswer;
 // Entrées / sorties de commandes
 export type DeviceCode = B.DeviceCodeInfo;
 /** `ram_mb` : 0 ou absent = « Par défaut » (valeur globale des paramètres). */
-export interface ImportTarget { name?: string; minecraft?: string; loader?: LoaderSpec; ram_mb?: number }
+interface ImportTarget { name?: string; minecraft?: string; loader?: LoaderSpec; ram_mb?: number }
 export interface CreateInstanceInput { name: string; minecraft: string; loader: LoaderSpec; ram_mb: number }
-export interface FriendRequestsQuery { offset: number; limit: number; query?: string }
-export type FriendRequestsPage = B.RequestsPage;
+interface FriendRequestsQuery { offset: number; limit: number; query?: string }
+type FriendRequestsPage = B.RequestsPage;
 
 
 // Événements
-export type LaunchStateName = B.LaunchPhase;
 export type LaunchState = B.LaunchStateEvent_Serialize;
 
 /** Liaison du tunnel invité : `closed` = le tunnel vient d'être fermé (fin de partie, remplacement) ; `lost` est terminal. */
-export type TunnelLink = "ok" | "reconnecting" | "lost" | "closed";
+type TunnelLink = "ok" | "reconnecting" | "lost" | "closed";
 /** Charge utile de tunnel://state (construite en JSON côté Rust) ; `friend_public_key` : l'hôte, absent pour `closed`. */
 export interface TunnelStateEvent { state: TunnelLink; friend_public_key?: string }
 /** `in_game` : un jeu tourne chez l'ami (faux hors ligne et pour un ami d'une ancienne version). */
@@ -140,9 +136,9 @@ export interface StageFallback {
 export interface StageLayout { x: number; y: number; w: number; h: number; panel_w: number }
 
 /** Réglages facultatifs de `launcherImportRun`. */
-export interface LauncherImportOptions { name?: string; ram_mb?: number }
-export interface PickFilesOptions { extensions: string[]; multiple?: boolean }
-export interface PickSavePathOptions { defaultName: string; extension: string }
+interface LauncherImportOptions { name?: string; ram_mb?: number }
+interface PickFilesOptions { extensions: string[]; multiple?: boolean }
+interface PickSavePathOptions { defaultName: string; extension: string }
 
 export type Unsubscribe = () => void;
 
@@ -152,37 +148,32 @@ export type Unsubscribe = () => void;
 // Serveurs de groupe (Hearth) : types générés depuis core/src/types.rs, voir docs/contrats.md.
 // ---------------------------------------------------------------------------
 
-export type HearthStateKind = B.HearthStateKind;
 export type HearthMemberLite = B.HearthMemberLite;
 /** Plan de réception du modpack d'un groupe : le membre en ligne qui le fournit et ce qui sera reçu. */
 export type HearthPackPlan = B.HearthPackPlan_Serialize;
-export type HearthUnclean = B.HearthUnclean_Serialize;
 export type HearthCard = B.HearthCard_Serialize;
 export type HearthInvite = B.HearthInvite;
 export type HearthWorld = B.HearthWorld;
 // Champs `String` côté Rust, à valeurs fixes : le front les resserre (voir `core/src/types.rs`).
 export type HearthMember = Omit<B.HearthMember_Serialize, "sync"> & { sync: "ok" | "behind" | "unknown" };
-export type HearthVersion = Omit<B.HearthVersion, "kind"> & { kind: "session" | "checkpoint" | "restore" };
+type HearthVersion = Omit<B.HearthVersion, "kind"> & { kind: "session" | "checkpoint" | "restore" };
 export type HearthProposal = Omit<B.HearthProposal_Serialize, "kind"> & {
   kind: "continue_without" | "add_member" | "remove_member" | "pack_update" | "set_governance" | "leave";
 };
-export type HearthBlocker = B.HearthBlocker;
 export type HearthExport = B.HearthExport;
-export type HearthBranch = B.HearthBranch;
-export type HearthSettings = B.HearthSettings_Serialize;
 export type HearthDetail = Omit<B.HearthDetail_Serialize, "members" | "versions" | "proposals"> & {
   members: HearthMember[];
   versions: HearthVersion[];
   proposals: HearthProposal[];
 };
-export type HearthEula = B.HearthEula;
+type HearthEula = B.HearthEula;
 
 // Charges d'événements (typées à la main).
 export interface HearthHandover { group_id: string; name: string; from_name: string }
 export interface HearthHostPrompt { group_id: string; name: string; players: number }
 export interface HearthRamWarning { group_id: string; name: string; message: string }
 
-export interface HearthCreateInput {
+interface HearthCreateInput {
   name: string;
   instanceId: string;
   /** Nom du monde existant de l'instance ; null : nouveau monde. */
@@ -192,7 +183,7 @@ export interface HearthCreateInput {
 }
 
 /** Choix après une partie mal terminée : attendre l'hôte, reprendre au point de reprise ou à la dernière version. */
-export type HearthUncleanChoice = "wait" | "checkpoint" | "last";
+type HearthUncleanChoice = "wait" | "checkpoint" | "last";
 
 /** Erreur renvoyée par `hearthPlay` tant que le contrat d'utilisation de Minecraft n'est pas accepté. */
 export const HEARTH_EULA_REQUIRED = "eula_required";

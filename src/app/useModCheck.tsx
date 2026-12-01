@@ -5,7 +5,7 @@ import { Button } from "../ui";
 import { Modal } from "../screens/Main/Modal";
 
 /** Au-delà, on lance sans bloquer : la vérification ne doit jamais empêcher de jouer. */
-export const CHECK_TIMEOUT_MS = 4000;
+const CHECK_TIMEOUT_MS = 4000;
 const SHOWN = 3;
 
 export interface ModCheckGate {

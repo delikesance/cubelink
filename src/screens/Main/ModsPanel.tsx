@@ -30,7 +30,7 @@ const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 /** Délai pendant lequel une suppression reste annulable. */
 export const UNDO_MS = 5000;
 /** Durée d'affichage du résultat d'une correction (avec « Annuler la correction »). */
-export const FIX_RESULT_MS = 30000;
+const FIX_RESULT_MS = 30000;
 
 export function formatSize(n: number): string {
   if (n >= 1_048_576) return `${(n / 1_048_576).toFixed(1).replace(".", ",")} Mo`;

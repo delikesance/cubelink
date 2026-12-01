@@ -13,4 +13,3 @@ export function createServices(): Services {
   return isTauri() ? createTauriServices() : createFakeServices();
 }
 
-export { createFakeServices, createTauriServices };

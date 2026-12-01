@@ -333,6 +333,16 @@ pub fn manifest_hash(m: &Manifest) -> Sha256Hex {
     hex::encode(Sha256::digest(canonical_json(m).as_bytes()))
 }
 
+/// Empreinte du modpack d'un serveur de groupe (`PackPin::manifest_hash`) : seulement les fichiers de `mods/` (ce que
+/// `build_manifest` prend avec les options par défaut), sans le nom. Un manifeste servi avec les configs donne la même
+/// empreinte que celui de l'instance qu'il décrit.
+pub fn pack_pin_hash(m: &Manifest) -> Sha256Hex {
+    let mut pin = m.clone();
+    pin.name = String::new();
+    pin.files.retain(|f| f.path.starts_with("mods/"));
+    manifest_hash(&pin)
+}
+
 // ---------- Validation (côté invité) ----------
 
 fn check_segment(seg: &str) -> std::result::Result<(), String> {
@@ -690,6 +700,18 @@ mod tests {
         let mut m = mf(vec![]);
         m.java_major = 0;
         assert!(validate_manifest(&m).is_err());
+    }
+
+    #[test]
+    fn pack_pin_hash_ignore_nom_et_configs() {
+        let base = mf(vec![file("mods/a.jar")]);
+        let mut served = mf(vec![file("config/a.toml"), file("kubejs/x.js"), file("mods/a.jar")]);
+        served.name = "Les copains".into();
+        let mut bare = base.clone();
+        bare.name = String::new();
+        assert_eq!(pack_pin_hash(&served), manifest_hash(&bare));
+        assert_eq!(pack_pin_hash(&base), pack_pin_hash(&served));
+        assert_ne!(pack_pin_hash(&mf(vec![file("mods/b.jar")])), pack_pin_hash(&base));
     }
 
     #[test]

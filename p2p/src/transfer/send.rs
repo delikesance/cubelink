@@ -436,8 +436,8 @@ mod iroh_impl {
     struct Protected {
         known: KnownMap,
         inflight: Mutex<HashMap<Hash, usize>>,
-        /// Fournisseur de l'hôte courant (posé par `handlers_dynamic`) : sert à ne protéger que ce qui est encore servi.
-        host: Mutex<Option<HostProvider>>,
+        /// Fournisseur des hôtes servis (posé par `handlers_dynamic`) : sert à ne protéger que ce qui est encore servi.
+        host: Mutex<Option<HostsProvider>>,
     }
 
     impl Protected {
@@ -447,13 +447,10 @@ mod iroh_impl {
         /// garde ses entrées : pas de réimport. Le fournisseur est appelé AVANT de prendre le verrou de `known`.
         fn snapshot(&self) -> Vec<Hash> {
             let provider = lock(&self.host).clone();
-            let host = provider.and_then(|p| p());
+            let hosts = provider.map(|p| p()).unwrap_or_default();
             let mut v: Vec<Hash> = {
                 let mut known = lock(&self.known);
-                match &host {
-                    Some(h) => known.retain(|sha, _| h.serves(sha)),
-                    None => known.clear(),
-                }
+                known.retain(|sha, _| hosts.iter().any(|h| h.serves(sha)));
                 known.values().map(|(h, _)| *h).collect()
             };
             v.extend(lock(&self.inflight).keys().copied());
@@ -729,9 +726,15 @@ mod iroh_impl {
         /// Comme [`Self::handlers`], mais l'hôte est demandé à chaque connexion/requête : `None`
         /// refuse tout (rien de partagé). Permet de changer d'instance partagée à chaud.
         pub fn handlers_dynamic(&self, host: HostProvider) -> (ControlHandler, GatedBlobsHandler) {
-            *lock(&self.protected.host) = Some(host.clone());
-            let control = ControlHandler { host: host.clone(), store: self.store.clone(), known: self.protected.known.clone() };
-            let blobs = GatedBlobsHandler { host, inner: BlobsProtocol::new(&self.store, None) };
+            self.handlers_multi(Arc::new(move || host().into_iter().collect()))
+        }
+
+        /// Comme [`Self::handlers_dynamic`], avec plusieurs hôtes servis en même temps (partie partagée et modpacks
+        /// de groupe) : chaque requête va au premier hôte qui autorise le pair et sert le fichier demandé.
+        pub fn handlers_multi(&self, hosts: HostsProvider) -> (ControlHandler, GatedBlobsHandler) {
+            *lock(&self.protected.host) = Some(hosts.clone());
+            let control = ControlHandler { hosts: hosts.clone(), store: self.store.clone(), known: self.protected.known.clone() };
+            let blobs = GatedBlobsHandler { hosts, inner: BlobsProtocol::new(&self.store, None) };
             (control, blobs)
         }
 
@@ -748,11 +751,14 @@ mod iroh_impl {
     /// de changer d'instance partagée sans recréer le `Router`.
     pub type HostProvider = Arc<dyn Fn() -> Option<Arc<Host>> + Send + Sync>;
 
+    /// Fournit les hôtes servis en ce moment (vide : rien n'est partagé, tout est refusé).
+    pub type HostsProvider = Arc<dyn Fn() -> Vec<Arc<Host>> + Send + Sync>;
+
     /// Canal de contrôle (ALPN [`CONTROL_ALPN`]) : traduit sha256 -> BLAKE3 pour les seuls fichiers
     /// du manifeste. À enregistrer dans un `Router` (voir [`IrohTransport::handlers`]).
     #[derive(Clone)]
     pub struct ControlHandler {
-        host: HostProvider,
+        hosts: HostsProvider,
         store: FsStore,
         /// sha256 -> (BLAKE3, empreinte du fichier au moment de l'import), rempli paresseusement.
         /// L'entrée n'est valable que si le fichier vivant n'a pas changé (taille + date de modification) :
@@ -794,7 +800,14 @@ mod iroh_impl {
 
     impl ControlHandler {
         async fn answer(&self, peer: &str, sha: &str) -> std::result::Result<(Permit, Hash), AnswerErr> {
-            let host = (self.host)().ok_or_else(|| Error::Auth("rien n'est partagé".into()))?;
+            let hosts: Vec<Arc<Host>> = (self.hosts)().into_iter().filter(|h| h.check_peer(peer).is_ok()).collect();
+            // L'hôte qui sert ce fichier ; à défaut, un hôte du pair, qui répondra « contenu absent du manifeste ».
+            let host = hosts
+                .iter()
+                .find(|h| h.serves(sha))
+                .or_else(|| hosts.first())
+                .cloned()
+                .ok_or_else(|| Error::Auth("rien n'est partagé".into()))?;
             let permit = host.authorize(peer, sha)?;
             // Empreinte prise AVANT l'import : si le fichier change pendant, l'entrée sera périmée au prochain appel.
             let now = stamp(&permit.file().path);
@@ -840,12 +853,13 @@ mod iroh_impl {
         async fn accept(&self, conn: Connection) -> std::result::Result<(), AcceptError> {
             let peer = conn.remote_id().to_string();
             // Comme les blobs : un pair qui n'est pas ami (ou rien de partagé) est refusé dès la connexion.
-            match (self.host)() {
-                Some(h) if h.check_peer(&peer).is_ok() => h.begin_session(&peer),
-                _ => {
-                    conn.close(1u32.into(), b"unauthorized");
-                    return Ok(());
-                }
+            let allowed: Vec<Arc<Host>> = (self.hosts)().into_iter().filter(|h| h.check_peer(&peer).is_ok()).collect();
+            if allowed.is_empty() {
+                conn.close(1u32.into(), b"unauthorized");
+                return Ok(());
+            }
+            for h in &allowed {
+                h.begin_session(&peer);
             }
             // Chaque requête = un flux bidi ; le créneau est tenu jusqu'à la fermeture côté invité.
             while let Ok((mut send, mut recv)) = conn.accept_bi().await {
@@ -883,7 +897,7 @@ mod iroh_impl {
     /// Protège le protocole iroh-blobs (ALPN `iroh_blobs::ALPN`) : connexions refusées si le pair
     /// n'est pas autorisé ou si rien n'est partagé.
     pub struct GatedBlobsHandler {
-        host: HostProvider,
+        hosts: HostsProvider,
         inner: BlobsProtocol,
     }
 
@@ -895,7 +909,8 @@ mod iroh_impl {
 
     impl ProtocolHandler for GatedBlobsHandler {
         async fn accept(&self, conn: Connection) -> std::result::Result<(), AcceptError> {
-            let ok = (self.host)().is_some_and(|h| h.check_peer(&conn.remote_id().to_string()).is_ok());
+            let peer = conn.remote_id().to_string();
+            let ok = (self.hosts)().iter().any(|h| h.check_peer(&peer).is_ok());
             if !ok {
                 conn.close(1u32.into(), b"unauthorized");
                 return Ok(());
@@ -976,7 +991,7 @@ mod iroh_impl {
             host.set_on_drift(Arc::new(move || {
                 d2.fetch_add(1, Ordering::SeqCst);
             }));
-            let ctl = ControlHandler { host: Arc::new(move || Some(host.clone())), store, known: Arc::default() };
+            let ctl = ControlHandler { hosts: Arc::new(move || vec![host.clone()]), store, known: Arc::default() };
 
             std::fs::write(&path, &evil).unwrap();
             assert!(matches!(ctl.answer("p", &sha).await, Err(AnswerErr::Changed)), "fichier altéré : refusé");
@@ -989,6 +1004,24 @@ mod iroh_impl {
             drop(f);
             let (_, h_good) = ctl.answer("p", &sha).await.unwrap();
             assert_eq!(h_good, Hash::new(&good), "le fichier réparé est servi sous son vrai BLAKE3");
+        }
+
+        /// Plusieurs hôtes servis (partie solo et modpack de groupe) : chaque pair n'obtient que les fichiers d'un hôte
+        /// qui l'autorise, jamais ceux d'un autre hôte.
+        #[tokio::test]
+        async fn each_peer_gets_only_files_of_hosts_that_allow_it() {
+            let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let (idx1, r1) = one_file(d1.path(), b"mod de la partie solo");
+            let (idx2, r2) = one_file(d2.path(), b"mod du modpack du groupe");
+            let solo = Host::new(idx1, Arc::new(AllowList(vec!["ami".into()])), ServeLimits::default());
+            let group = Host::new(idx2, Arc::new(AllowList(vec!["membre".into()])), ServeLimits::default());
+            let store = FsStore::load(d1.path().join("blobs")).await.unwrap();
+            let ctl = ControlHandler { hosts: Arc::new(move || vec![solo.clone(), group.clone()]), store, known: Arc::default() };
+            assert!(ctl.answer("ami", &r1.sha256).await.is_ok());
+            assert!(ctl.answer("membre", &r2.sha256).await.is_ok());
+            assert!(ctl.answer("ami", &r2.sha256).await.is_err(), "l'ami n'obtient pas le modpack du groupe");
+            assert!(ctl.answer("membre", &r1.sha256).await.is_err(), "le membre n'obtient pas la partie solo");
+            assert!(matches!(ctl.answer("inconnu", &r1.sha256).await, Err(AnswerErr::Refused)));
         }
 
         async fn ep(alpns: bool) -> Endpoint {
@@ -1149,7 +1182,7 @@ mod iroh_impl {
     }
 }
 
-pub use iroh_impl::{ControlHandler, GatedBlobsHandler, HostProvider, IrohTransport};
+pub use iroh_impl::{ControlHandler, GatedBlobsHandler, HostProvider, HostsProvider, IrohTransport};
 
 #[cfg(test)]
 pub(crate) mod tests {

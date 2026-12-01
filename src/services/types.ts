@@ -154,6 +154,8 @@ export type Unsubscribe = () => void;
 
 export type HearthStateKind = B.HearthStateKind;
 export type HearthMemberLite = B.HearthMemberLite;
+/** Plan de réception du modpack d'un groupe : le membre en ligne qui le fournit et ce qui sera reçu. */
+export type HearthPackPlan = B.HearthPackPlan_Serialize;
 export type HearthUnclean = B.HearthUnclean_Serialize;
 export type HearthCard = B.HearthCard_Serialize;
 export type HearthInvite = B.HearthInvite;
@@ -438,6 +440,10 @@ export interface Services {
   hearthVote(id: string, proposalId: string): Promise<void>;
   hearthContinueWithout(id: string, publicKey: string): Promise<void>;
   hearthPackUpdate(id: string, instanceId: string): Promise<void>;
+  /** Cherche un membre en ligne qui a le modpack du groupe et rend son plan de réception (rejette si personne n'est joignable). */
+  hearthPackPlan(id: string): Promise<HearthPackPlan>;
+  /** Démarre le transfert du modpack depuis `from` ; progression par les mêmes événements transfer://progress que `joinStart`. À la fin, l'instance est créée et liée au groupe (hearth://state). */
+  hearthPackInstall(id: string, from: string, manifestHash: string, acceptUnknown: boolean): Promise<void>;
   hearthRestore(id: string, versionId: string): Promise<void>;
   hearthResolveFork(id: string, versionId: string): Promise<void>;
   /** Publie une fin de partie non publiée, mise de côté après un plantage : une nouvelle version, enfant de celle dont elle est partie. */

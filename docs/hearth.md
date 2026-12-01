@@ -32,6 +32,7 @@ Nouvelle règle :
 |---|---|
 | Monde solo partagé | Un ami **invité** pour cette partie, ou dont la **demande à rejoindre** a été acceptée |
 | Serveur de groupe | Tout **membre** du groupe hébergé |
+| Modpack d'un serveur de groupe (« Installer le modpack ») | Tout **membre** du groupe, auprès de tout autre membre dont l'instance liée a le modpack épinglé, même sans partie en cours (requête `G` du canal de manifeste, `hearth_pack_serve.rs`) |
 | Tout autre pair | Personne |
 
 - L'accès est une liste de clés tenue par l'hôte pour la partie en cours (`SessionAccess`, `src-tauri/src/session_access.rs`). Elle est vidée par `host_stop_sharing`. Monde solo : chaque clé porte un laissez-passer (`guest_pass.rs`) qui périme au bout de 5 min s'il ne sert pas ; il devient valable jusqu'à la fin de la partie dès que l'ami entre (manifeste, fichier ou tunnel). Avant cette échéance, une invitation ancienne laissait l'ami entrer et sa demande à rejoindre était acceptée d'office, sans rien montrer à l'hôte.

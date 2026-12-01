@@ -30,7 +30,11 @@ fn main() {
     embed_srg_tables();
     println!("cargo:rerun-if-env-changed=CUBELINK_CF_API_KEY");
     let env_file = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("..").join(".env");
-    println!("cargo:rerun-if-changed={}", env_file.display());
+    // Un fichier surveillé mais absent rend le script toujours périmé : cargo recompilerait cubelink-core et tout ce qui
+    // en dépend à chaque commande. Sans `.env`, on ne le surveille pas (après l'avoir créé : `touch core/build.rs`).
+    if env_file.exists() {
+        println!("cargo:rerun-if-changed={}", env_file.display());
+    }
     if env::var("CUBELINK_CF_API_KEY").map(|v| !v.trim().is_empty()).unwrap_or(false) {
         return;
     }

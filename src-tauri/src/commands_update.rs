@@ -840,9 +840,18 @@ mod tests {
         assert_eq!(classify(&Error::TargetsNotFound(vec!["linux-x86_64".into()]).to_string()), FailureKind::NoRelease);
         let json = Error::Serialization(serde_json::from_str::<serde_json::Value>("").unwrap_err());
         assert_eq!(classify(&json.to_string()), FailureKind::NoRelease, "{json}");
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // libéré aussitôt : fermé
+        // Un port gardé ouvert sans jamais répondre : libéré, il pouvait être repris par un autre test en parallèle (qui
+        // répondait 404, classé « pas de version »).
+        let muet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = muet.local_addr().unwrap().port();
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let err = rt.block_on(reqwest::Client::new().get(format!("http://127.0.0.1:{port}/latest.json")).send()).unwrap_err();
+        let err = rt
+            .block_on(async {
+                let client = reqwest::Client::builder().timeout(std::time::Duration::from_millis(300)).build().unwrap();
+                client.get(format!("http://127.0.0.1:{port}/latest.json")).send().await
+            })
+            .unwrap_err();
+        drop(muet);
         assert_eq!(classify(&err.to_string()), FailureKind::Network);
     }
 }

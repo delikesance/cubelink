@@ -21,6 +21,7 @@ pub mod commands_settings;
 pub mod commands_update;
 pub mod deeplink;
 pub mod error;
+pub mod fs_patient;
 pub mod iroh_backend;
 pub mod last_seen;
 pub mod trusted_mods;

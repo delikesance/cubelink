@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use crate::flow::{Bar, Content, Event, Machine, View, CAPTION_SWITCH, CAPTION_TO_GAME, CAPTION_TO_LAUNCHER};
 use crate::guard::Guards;
 use crate::health::{FallbackReason, Observer};
+use crate::observer::ObserverSlot;
 use crate::progress::{count_jars, feed_tracker, line_body, Closer, Profile, Tracker};
 
 /// Etat du lancement commun aux deux systemes (une fenetre est un `W` : HWND sous Windows, XID sous X11).
@@ -149,7 +150,11 @@ pub trait Backend: Send + Sync + 'static {
     fn lock(&self) -> MutexGuard<'_, Self::State>;
     /// Journal de l'hote (`HostEvent::Log`).
     fn log(&self, m: String);
-    fn set_observer(&self, observer: Observer);
+    /// L'observateur de l'appelant.
+    fn observer(&self) -> &ObserverSlot;
+    fn set_observer(&self, observer: Observer) {
+        self.observer().set(observer);
+    }
     /// Passe `ev` a la machine et applique sous le verrou la part des effets qui ne touche que l'etat.
     fn dispatch(st: &mut Self::State, ev: Event) -> Self::Todo;
     /// Le rideau a ete (re)ferme par cette transition.

@@ -36,6 +36,8 @@ pub mod system;
 pub use guard::Guards;
 
 #[cfg(any(windows, target_os = "linux"))]
+mod observer;
+#[cfg(any(windows, target_os = "linux"))]
 mod scene;
 pub use health::{FallbackReason, HostEvent, Observer};
 

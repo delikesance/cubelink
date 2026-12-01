@@ -34,7 +34,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::flow::{Effect, Event, CAPTION_TO_LAUNCHER};
 use crate::guard::{self, Watched, ADOPTION_RETRY};
-use crate::health::{FallbackReason, HostEvent, Observer};
+use crate::health::{FallbackReason, HostEvent};
+use crate::observer::ObserverSlot;
 use crate::scene::{Backend, Common};
 use debug::dbg;
 use game_window::{Origin, Returned};
@@ -119,7 +120,7 @@ pub struct Shared {
     parent: isize,
     state: Mutex<State>,
     /// Observateur de l'appelant. Verrou distinct de l'etat : il n'est tenu que le temps de cloner le pointeur.
-    observer: Mutex<Option<Observer>>,
+    observer: ObserverSlot,
     /// File du fil des appels synchrones vers la fenetre du jeu.
     game: mpsc::Sender<game_window::Cmd>,
 }
@@ -140,7 +141,7 @@ impl Shared {
             curtain: AtomicIsize::new(0),
             parent,
             state: Mutex::new(State::default()),
-            observer: Mutex::new(None),
+            observer: ObserverSlot::default(),
             game: tx,
         });
         SHARED.set(shared.clone()).map_err(|_| "hote deja demarre")?;
@@ -163,10 +164,7 @@ impl Shared {
 
     /// Annonce `ev` a l'observateur. JAMAIS sous le verrou d'etat : l'observateur est du code de l'appelant.
     fn emit(&self, ev: HostEvent) {
-        let observer = self.observer.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(o) = observer {
-            o(&ev);
-        }
+        self.observer.emit(&ev);
     }
 
     /// Etape cle : journal permanent (observateur) et, avec `CUBELINK_STAGE_DEBUG`, dans le fil horodate du diagnostic.
@@ -495,6 +493,10 @@ impl Backend for Shared {
     type State = State;
     type Todo = Todo;
 
+    fn observer(&self) -> &ObserverSlot {
+        &self.observer
+    }
+
     fn install(parent: isize) -> Result<Arc<Self>, String> {
         let s = Shared::install(parent)?;
         unsafe { embedded::create(&s)? };
@@ -508,10 +510,6 @@ impl Backend for Shared {
 
     fn log(&self, m: String) {
         Shared::log(self, m);
-    }
-
-    fn set_observer(&self, observer: Observer) {
-        *self.observer.lock().unwrap_or_else(|e| e.into_inner()) = Some(observer);
     }
 
     fn dispatch(st: &mut State, ev: Event) -> Todo {

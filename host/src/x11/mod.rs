@@ -39,7 +39,8 @@ use x11rb::rust_connection::RustConnection;
 
 use crate::flow::{Cadence, Effect, Event, CAPTION_TO_LAUNCHER};
 use crate::guard::{self, Watched, ADOPTION_RETRY};
-use crate::health::{FallbackReason, HostEvent, Observer};
+use crate::health::{FallbackReason, HostEvent};
+use crate::observer::ObserverSlot;
 use crate::scene::{Backend, Common};
 use embedded::Origin;
 use util::Atoms;
@@ -133,7 +134,7 @@ pub struct Shared {
     scale: AtomicU32,
     state: Mutex<State>,
     /// Observateur de l'appelant. Verrou distinct de l'etat : il n'est tenu que le temps de cloner le pointeur.
-    observer: Mutex<Option<Observer>>,
+    observer: ObserverSlot,
     render: Mutex<curtain_window::Render>,
     curtain_mapped: AtomicBool,
     tick: AtomicU8,
@@ -165,7 +166,7 @@ impl Shared {
             wm_present,
             scale: AtomicU32::new(scale.to_bits()),
             state: Mutex::new(State::default()),
-            observer: Mutex::new(None),
+            observer: ObserverSlot::default(),
             render: Mutex::new(curtain_window::Render::new()),
             curtain_mapped: AtomicBool::new(false),
             tick: AtomicU8::new(Cadence::Off as u8),
@@ -189,10 +190,7 @@ impl Shared {
 
     /// Annonce `ev` a l'observateur. JAMAIS sous le verrou d'etat : l'observateur est du code de l'appelant.
     fn emit(&self, ev: HostEvent) {
-        let observer = self.observer.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(o) = observer {
-            o(&ev);
-        }
+        self.observer.emit(&ev);
     }
 
     /// Etape cle : journal permanent (observateur) et, avec `CUBELINK_STAGE_DEBUG`, sur stderr.
@@ -517,6 +515,10 @@ impl Backend for Shared {
     type State = State;
     type Todo = Todo;
 
+    fn observer(&self) -> &ObserverSlot {
+        &self.observer
+    }
+
     fn install(parent: isize) -> Result<Arc<Self>, String> {
         let parent = u32::try_from(parent).map_err(|_| "XID de fenetre invalide".to_string())?;
         Shared::install(parent)
@@ -528,10 +530,6 @@ impl Backend for Shared {
 
     fn log(&self, m: String) {
         Shared::log(self, m);
-    }
-
-    fn set_observer(&self, observer: Observer) {
-        *self.observer.lock().unwrap_or_else(|e| e.into_inner()) = Some(observer);
     }
 
     fn dispatch(st: &mut State, ev: Event) -> Todo {

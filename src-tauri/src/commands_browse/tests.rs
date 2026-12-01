@@ -1,5 +1,10 @@
+use super::mod_fix::FIX_STALE;
+use super::pack_update::PackUpdateGuard;
+use super::search::valid_version_id;
 use super::*;
+use crate::state::lock;
 use crate::state::test_support::test_state;
+use core_lib::browse::BrowseKind;
 use core_lib::types::{Loader, LoaderSpec};
 
 fn vanilla() -> LoaderSpec {

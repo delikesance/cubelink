@@ -12,6 +12,45 @@ use windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
 
 const T: Duration = Duration::from_secs(15);
 
+/// Journal permanent et evenements d'un lancement mene a son terme.
+fn assert_journal(host: &GameHost, events: &Events) {
+    // ---- journal permanent et evenements
+    assert_eq!(events.adopted(), vec!["GLFW30".to_string()], "Adopted une fois par lancement");
+    for needle in [
+        "lancement",
+        "hooks poses",
+        "fenetre detectee (creation) : classe GLFW30",
+        "adoptee en",
+        "posee sur la zone de jeu",
+        "fermeture demandee",
+        "jeu termine",
+    ] {
+        events.assert_logged(needle);
+    }
+    assert!(events.fallbacks().is_empty(), "aucun repli attendu : {:?}", events.fallbacks());
+    assert!(host.staged());
+}
+
+/// Second lancement dans le meme hote, autre bibliotheque de fenetrage (LWJGL 2), en mouvement reduit.
+fn second_launch(host: &GameHost, events: &Events, parent: &Parent, zone: (i32, i32, i32, i32), curtain: isize) {
+    host.set_calm(true);
+    host.relayout(zone.0, zone.1, zone.2, zone.3);
+    host.begin("Vieux modpack", "Lancement", None, None);
+    let mut old = FakeGame::spawn(&["LWJGL", "300"]);
+    host.watch(old.pid());
+    wait_until("second Adopted", T, || events.adopted().len() == 2);
+    assert_eq!(events.adopted()[1], "LWJGL");
+    let win2 = old.window("LWJGL").unwrap();
+    wait_until("seconde fenetre posee", T, || visible(win2) && rect(win2) == parent.to_screen(zone));
+    host.reveal();
+    wait_until("rideau ouvert (mouvement reduit)", T, || host.in_game() && !visible(curtain));
+    host.request_close();
+    wait_until("le second faux jeu s'arrete", T, || old.exited());
+    host.run_finished();
+    wait_until("retour au launcher", T, || host.view() == (false, false) && !visible(curtain));
+    assert!(events.fallbacks().is_empty());
+}
+
 #[test]
 fn jeu_adopte_pose_bascule_et_ferme() {
     let parent = Parent::new();
@@ -90,37 +129,7 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     host.run_finished();
     wait_until("retour au launcher apres la fin du jeu", T, || host.view() == (false, false) && !visible(curtain));
 
-    // ---- journal permanent et evenements
-    assert_eq!(events.adopted(), vec!["GLFW30".to_string()], "Adopted une fois par lancement");
-    for needle in [
-        "lancement",
-        "hooks poses",
-        "fenetre detectee (creation) : classe GLFW30",
-        "adoptee en",
-        "posee sur la zone de jeu",
-        "fermeture demandee",
-        "jeu termine",
-    ] {
-        events.assert_logged(needle);
-    }
-    assert!(events.fallbacks().is_empty(), "aucun repli attendu : {:?}", events.fallbacks());
-    assert!(host.staged());
+    assert_journal(&host, &events);
 
-    // ---- second lancement dans le meme hote, autre bibliotheque de fenetrage (LWJGL 2), en mouvement reduit
-    host.set_calm(true);
-    host.relayout(zone.0, zone.1, zone.2, zone.3);
-    host.begin("Vieux modpack", "Lancement", None, None);
-    let mut old = FakeGame::spawn(&["LWJGL", "300"]);
-    host.watch(old.pid());
-    wait_until("second Adopted", T, || events.adopted().len() == 2);
-    assert_eq!(events.adopted()[1], "LWJGL");
-    let win2 = old.window("LWJGL").unwrap();
-    wait_until("seconde fenetre posee", T, || visible(win2) && rect(win2) == parent.to_screen(zone));
-    host.reveal();
-    wait_until("rideau ouvert (mouvement reduit)", T, || host.in_game() && !visible(curtain));
-    host.request_close();
-    wait_until("le second faux jeu s'arrete", T, || old.exited());
-    host.run_finished();
-    wait_until("retour au launcher", T, || host.view() == (false, false) && !visible(curtain));
-    assert!(events.fallbacks().is_empty());
+    second_launch(&host, &events, &parent, zone, curtain);
 }

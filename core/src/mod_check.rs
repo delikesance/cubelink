@@ -215,6 +215,81 @@ fn range_text(range: &str, flavor: Flavor) -> String {
     }
 }
 
+/// Dépendance `minecraft` d'un mod : version du jeu hors de la plage demandée ou exclue.
+fn check_minecraft_dep(
+    out: &mut Vec<ModIssue>,
+    file: &str,
+    name: &str,
+    dep: &crate::mod_meta::Dep,
+    minecraft: &str,
+    flavor: Flavor,
+) {
+    let bad = match dep.kind {
+        // Forge / NeoForge ne bloquent pas le lancement quand la borne est dans la même famille (`[1.21,1.21.1)` en 1.21.1).
+        DepKind::Required => {
+            vr::matches(&dep.range, minecraft, flavor) == Some(false)
+                && (flavor == Flavor::Fabric || !vr::same_family(&dep.range, minecraft))
+        }
+        DepKind::Breaks | DepKind::Incompatible => {
+            !vr::is_any(&dep.range) && vr::matches(&dep.range, minecraft, flavor) == Some(true)
+        }
+        DepKind::Conflicts => false,
+    };
+    if bad {
+        let msg = if dep.kind == DepKind::Required {
+            format!("Fait pour Minecraft {}, ce pack est en {minecraft}.", range_text(&dep.range, flavor))
+        } else {
+            format!("Incompatible avec Minecraft {minecraft}.")
+        };
+        push(out, file, name, "wrong_minecraft", "error", msg, None);
+    }
+}
+
+/// Dépendance `breaks` / `incompatible` / `conflicts` : un autre jar présent tombe dans la plage visée.
+fn check_conflict(
+    out: &mut Vec<ModIssue>,
+    idx: &Index,
+    file: &str,
+    name: &str,
+    dep: &crate::mod_meta::Dep,
+    kind: DepKind,
+    flavor: Flavor,
+) {
+    let id = dep.id.as_str();
+    let (k, sev, text) = match kind {
+        DepKind::Conflicts => ("incompatible", "warning", "Déconseillé avec"),
+        _ => ("incompatible", "error", "Incompatible avec"),
+    };
+    for p in idx.get(id).into_iter().flatten().filter(|p| p.file != file) {
+        let hit = if vr::is_any(&dep.range) {
+            Some(true)
+        } else {
+            p.version.as_deref().and_then(|v| vr::matches(&dep.range, v, flavor))
+        };
+        if hit == Some(true) {
+            push(out, file, name, k, sev, format!("{text} {}.", p.name), Some(p.file.clone()));
+        }
+    }
+}
+
+/// Doublons : même id à la racine de deux jars activés. Le premier par ordre de nom est la référence.
+fn check_duplicates(out: &mut Vec<ModIssue>, jars: &[(String, Arc<JarMeta>)], loader: &str) {
+    let mut by_id: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for (file, meta) in jars {
+        let sel = selected(meta, loader);
+        let name = display_name(meta, &sel, file);
+        let ids: BTreeSet<&str> = sel.iter().map(|m| m.id.as_str()).filter(|i| !BUILTIN_IDS.contains(i)).collect();
+        for id in ids {
+            by_id.entry(id.to_string()).or_default().push((file.clone(), name.clone()));
+        }
+    }
+    for files in by_id.values().filter(|f| f.len() > 1) {
+        for (f, n) in &files[1..] {
+            push(out, f, n, "duplicate", "error", format!("Déjà présent : {}.", files[0].0), Some(files[0].0.clone()));
+        }
+    }
+}
+
 pub(crate) fn analyze(jars: &[(String, Arc<JarMeta>)], minecraft: &str, loader: &str) -> (Vec<ModIssue>, Details) {
     let loader = loader.to_ascii_lowercase();
     let mut out = Vec::new();
@@ -253,28 +328,7 @@ pub(crate) fn analyze(jars: &[(String, Arc<JarMeta>)], minecraft: &str, loader: 
                 }
                 let id = dep.id.as_str();
                 if id == "minecraft" {
-                    let bad = match dep.kind {
-                        // Forge / NeoForge ne bloquent pas le lancement quand la borne est dans la même famille (`[1.21,1.21.1)` en 1.21.1).
-                        DepKind::Required => {
-                            vr::matches(&dep.range, minecraft, flavor) == Some(false)
-                                && (flavor == Flavor::Fabric || !vr::same_family(&dep.range, minecraft))
-                        }
-                        DepKind::Breaks | DepKind::Incompatible => {
-                            !vr::is_any(&dep.range) && vr::matches(&dep.range, minecraft, flavor) == Some(true)
-                        }
-                        DepKind::Conflicts => false,
-                    };
-                    if bad {
-                        let msg = if dep.kind == DepKind::Required {
-                            format!(
-                                "Fait pour Minecraft {}, ce pack est en {minecraft}.",
-                                range_text(&dep.range, flavor)
-                            )
-                        } else {
-                            format!("Incompatible avec Minecraft {minecraft}.")
-                        };
-                        push(&mut out, file, &name, "wrong_minecraft", "error", msg, None);
-                    }
+                    check_minecraft_dep(&mut out, file, &name, dep, minecraft, flavor);
                     continue;
                 }
                 if BUILTIN_IDS.contains(&id) || (id == "mixinextras" && mixinextras_builtin) {
@@ -284,58 +338,13 @@ pub(crate) fn analyze(jars: &[(String, Arc<JarMeta>)], minecraft: &str, loader: 
                     DepKind::Required => {
                         check_required(&mut out, &mut details, &idx, file, &name, dep, flavor, &loader)
                     }
-                    kind => {
-                        let (k, sev, text) = match kind {
-                            DepKind::Conflicts => ("incompatible", "warning", "Déconseillé avec"),
-                            _ => ("incompatible", "error", "Incompatible avec"),
-                        };
-                        for p in idx.get(id).into_iter().flatten().filter(|p| &p.file != file) {
-                            let hit = if vr::is_any(&dep.range) {
-                                Some(true)
-                            } else {
-                                p.version.as_deref().and_then(|v| vr::matches(&dep.range, v, flavor))
-                            };
-                            if hit == Some(true) {
-                                push(
-                                    &mut out,
-                                    file,
-                                    &name,
-                                    k,
-                                    sev,
-                                    format!("{text} {}.", p.name),
-                                    Some(p.file.clone()),
-                                );
-                            }
-                        }
-                    }
+                    kind => check_conflict(&mut out, &idx, file, &name, dep, kind, flavor),
                 }
             }
         }
     }
 
-    // Doublons : même id à la racine de deux jars activés. Le premier par ordre de nom est la référence.
-    let mut by_id: HashMap<String, Vec<(String, String)>> = HashMap::new();
-    for (file, meta) in &jars {
-        let sel = selected(meta, &loader);
-        let name = display_name(meta, &sel, file);
-        let ids: BTreeSet<&str> = sel.iter().map(|m| m.id.as_str()).filter(|i| !BUILTIN_IDS.contains(i)).collect();
-        for id in ids {
-            by_id.entry(id.to_string()).or_default().push((file.clone(), name.clone()));
-        }
-    }
-    for files in by_id.values().filter(|f| f.len() > 1) {
-        for (f, n) in &files[1..] {
-            push(
-                &mut out,
-                f,
-                n,
-                "duplicate",
-                "error",
-                format!("Déjà présent : {}.", files[0].0),
-                Some(files[0].0.clone()),
-            );
-        }
-    }
+    check_duplicates(&mut out, &jars, &loader);
 
     out.sort_by(|a, b| {
         let rank = |i: &ModIssue| u8::from(i.severity != "error");

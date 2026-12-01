@@ -18,33 +18,14 @@ const T: Duration = Duration::from_secs(15);
 /// Silence du faux jeu apres l'affichage de sa fenetre : plus long que le delai de garde du rattachement.
 const STALL: Duration = Duration::from_millis(12_000);
 
-#[test]
-fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
-    assert!(STALL > ADOPTION_GUARD);
-    let parent = Parent::new();
-    let host = GameHost::embed(parent.hwnd).expect("embed");
-    let events = Events::default();
-    host.set_observer(events.observer());
-    let (cw, ch) = parent.client_size();
-    let zone = (0, 40, cw, ch - 40);
-    host.relayout(zone.0, zone.1, zone.2, zone.3);
-    let curtain = curtain();
-
-    host.begin("Gros modpack", "Lancement", None, None);
-    let mut game = FakeGame::spawn(&["GLFW30", "300", "glfwhelper", "stall=12000"]);
-    host.watch(game.pid());
-
-    // le jeu affiche sa fenetre lui-meme et se tait : elle est a l'ecran, avec son cadre, pas rattachee
-    wait_until("fenetre affichee par le jeu", T, || game.window("GLFW30").is_some_and(visible));
-    let shown_at = Instant::now();
-    let win = game.window("GLFW30").unwrap();
-    let helpers: Vec<isize> = windows_of(game.pid(), "GLFW3 Helper")
-        .into_iter()
-        .chain(windows_of(game.pid(), "GLFW30").into_iter().filter(|h| title(*h) == GLFW_HELPER_TITLE))
-        .collect();
-    assert_eq!(helpers.len(), 2, "fenetres d'aide du faux jeu (GLFW 3.4 et GLFW 3.3)");
-    let before: Vec<_> = helpers.iter().map(|h| (style(*h), exstyle(*h), owner(*h), rect(*h))).collect();
-
+/// Tant que le jeu se tait : le rideau reste au-dessus de sa fenetre, aucun repli, rien n'est adopte.
+fn hold_curtain_while_stalled(
+    host: &GameHost,
+    parent: &Parent,
+    events: &Events,
+    (curtain, win): (isize, isize),
+    shown_at: Instant,
+) {
     // tant que le jeu se tait : le rideau reste AU-DESSUS de sa fenetre (il repasse devant ~300 ms apres l'affichage), aucun repli
     let quiet_until = shown_at + STALL - Duration::from_millis(1500);
     let mut checks = 0;
@@ -93,6 +74,36 @@ fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
         "une ligne, une seule :\n{}",
         events.logs().join("\n")
     );
+}
+
+#[test]
+fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
+    assert!(STALL > ADOPTION_GUARD);
+    let parent = Parent::new();
+    let host = GameHost::embed(parent.hwnd).expect("embed");
+    let events = Events::default();
+    host.set_observer(events.observer());
+    let (cw, ch) = parent.client_size();
+    let zone = (0, 40, cw, ch - 40);
+    host.relayout(zone.0, zone.1, zone.2, zone.3);
+    let curtain = curtain();
+
+    host.begin("Gros modpack", "Lancement", None, None);
+    let mut game = FakeGame::spawn(&["GLFW30", "300", "glfwhelper", "stall=12000"]);
+    host.watch(game.pid());
+
+    // le jeu affiche sa fenetre lui-meme et se tait : elle est a l'ecran, avec son cadre, pas rattachee
+    wait_until("fenetre affichee par le jeu", T, || game.window("GLFW30").is_some_and(visible));
+    let shown_at = Instant::now();
+    let win = game.window("GLFW30").unwrap();
+    let helpers: Vec<isize> = windows_of(game.pid(), "GLFW3 Helper")
+        .into_iter()
+        .chain(windows_of(game.pid(), "GLFW30").into_iter().filter(|h| title(*h) == GLFW_HELPER_TITLE))
+        .collect();
+    assert_eq!(helpers.len(), 2, "fenetres d'aide du faux jeu (GLFW 3.4 et GLFW 3.3)");
+    let before: Vec<_> = helpers.iter().map(|h| (style(*h), exstyle(*h), owner(*h), rect(*h))).collect();
+
+    hold_curtain_while_stalled(&host, &parent, &events, (curtain, win), shown_at);
 
     // le jeu repond a nouveau : adoption normale, pose sur la zone sous le rideau
     wait_until("Adopted", T, || !events.adopted().is_empty());

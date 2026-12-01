@@ -274,30 +274,14 @@ fn s(p: &std::path::Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-pub fn build_command(spec: &LaunchSpec) -> Result<LaunchCommand> {
-    if spec.ram_mb == 0 {
-        return Err(Error::Invalid("mémoire vive nulle".into()));
-    }
-    let norm = normalize(&spec.version)?;
-
-    let (name, uuid, user_type) = match &spec.profile {
-        Profile::Online { name, uuid } => (name, uuid, "msa"),
-        Profile::Offline { name, uuid } => (name, uuid, "legacy"),
-    };
-    let token = match &spec.profile {
-        Profile::Offline { .. } => OFFLINE_TOKEN.to_string(),
-        Profile::Online { .. } => spec
-            .access_token
-            .clone()
-            .filter(|t| !t.is_empty())
-            .ok_or_else(|| Error::Auth("jeton d'accès manquant pour un profil en ligne".into()))?,
-    };
-
-    let libs = resolve(norm.libraries, spec.os, spec.arch)?;
-    let mut cp: Vec<String> = classpath(&libs, &spec.libs_dir).iter().map(|p| s(p)).collect();
-    cp.push(s(&spec.client_jar));
-    let sep = if spec.os == Os::Windows { ";" } else { ":" };
-
+fn base_vars(
+    spec: &LaunchSpec,
+    norm: &Norm<'_>,
+    (name, uuid, user_type): (&String, &String, &str),
+    token: String,
+    cp: &[String],
+    sep: &str,
+) -> HashMap<&'static str, String> {
     let mut vars: HashMap<&'static str, String> = HashMap::new();
     for (k, v) in [
         ("auth_player_name", name.clone()),
@@ -324,7 +308,11 @@ pub fn build_command(spec: &LaunchSpec) -> Result<LaunchCommand> {
         vars.insert(k, v);
     }
 
-    // Gabarits JVM.
+    vars
+}
+
+/// Gabarits JVM, avec les arguments que le format légacy ne fournit pas.
+fn jvm_templates(spec: &LaunchSpec, norm: &Norm<'_>) -> Result<Vec<String>> {
     let mut jvm_tpl = if norm.legacy.is_some() { Vec::new() } else { expand(&norm.jvm, spec.os, spec.arch)? };
     if !jvm_tpl.iter().any(|a| a.starts_with("-Djava.library.path=")) {
         jvm_tpl.insert(0, "-Djava.library.path=${natives_directory}".into());
@@ -337,6 +325,55 @@ pub fn build_command(spec: &LaunchSpec) -> Result<LaunchCommand> {
         jvm_tpl.push("-cp".into());
         jvm_tpl.push("${classpath}".into());
     }
+
+    Ok(jvm_tpl)
+}
+
+/// Arguments de connexion directe à un serveur et de lancement d'un monde.
+fn push_join_args(args: &mut Vec<String>, spec: &LaunchSpec, version_id: &str) {
+    if let Some((host, port)) = &spec.join_server {
+        if supports_quick_play(version_id) {
+            args.push("--quickPlayMultiplayer".into());
+            args.push(format!("{host}:{port}"));
+        } else {
+            args.extend(["--server".to_string(), host.clone(), "--port".to_string(), port.to_string()]);
+        }
+    }
+
+    if let Some(world) = &spec.quick_play_world {
+        if supports_quick_play(version_id) {
+            args.extend(["--quickPlaySingleplayer".to_string(), world.clone()]);
+        }
+    }
+}
+
+pub fn build_command(spec: &LaunchSpec) -> Result<LaunchCommand> {
+    if spec.ram_mb == 0 {
+        return Err(Error::Invalid("mémoire vive nulle".into()));
+    }
+    let norm = normalize(&spec.version)?;
+
+    let (name, uuid, user_type) = match &spec.profile {
+        Profile::Online { name, uuid } => (name, uuid, "msa"),
+        Profile::Offline { name, uuid } => (name, uuid, "legacy"),
+    };
+    let token = match &spec.profile {
+        Profile::Offline { .. } => OFFLINE_TOKEN.to_string(),
+        Profile::Online { .. } => spec
+            .access_token
+            .clone()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| Error::Auth("jeton d'accès manquant pour un profil en ligne".into()))?,
+    };
+
+    let libs = resolve(norm.libraries, spec.os, spec.arch)?;
+    let mut cp: Vec<String> = classpath(&libs, &spec.libs_dir).iter().map(|p| s(p)).collect();
+    cp.push(s(&spec.client_jar));
+    let sep = if spec.os == Os::Windows { ";" } else { ":" };
+
+    let vars = base_vars(spec, &norm, (name, uuid, user_type), token, &cp, sep);
+
+    let jvm_tpl = jvm_templates(spec, &norm)?;
 
     let game_tpl: Vec<String> = match norm.legacy {
         Some(l) => l.split_whitespace().map(str::to_string).collect(),
@@ -370,20 +407,7 @@ pub fn build_command(spec: &LaunchSpec) -> Result<LaunchCommand> {
     for t in &game_tpl {
         push(&mut args, t, &vars)?;
     }
-    if let Some((host, port)) = &spec.join_server {
-        if supports_quick_play(norm.id) {
-            args.push("--quickPlayMultiplayer".into());
-            args.push(format!("{host}:{port}"));
-        } else {
-            args.extend(["--server".to_string(), host.clone(), "--port".to_string(), port.to_string()]);
-        }
-    }
-
-    if let Some(world) = &spec.quick_play_world {
-        if supports_quick_play(norm.id) {
-            args.extend(["--quickPlaySingleplayer".to_string(), world.clone()]);
-        }
-    }
+    push_join_args(&mut args, spec, norm.id);
 
     Ok(LaunchCommand {
         program: spec.java_path.clone(),

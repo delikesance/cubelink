@@ -105,26 +105,39 @@ pub(super) async fn identify(ctx: &Ctx<'_>, files: &[String]) -> HashMap<String,
     let mut sha_to_file: HashMap<String, String> = HashMap::new();
     for f in files {
         let mut id = Ident::default();
-        if let Some(p) = prov.get(base_name(f)) {
-            match p.source.as_str() {
-                "modrinth" if !p.id.is_empty() => {
-                    id.mr_project = Some(p.id.clone());
-                    id.hints.pref = Some(BrowseSource::Modrinth);
-                }
-                "curseforge" => {
-                    if let Ok(n) = p.id.parse::<u64>() {
-                        id.cf_mod = Some(n);
-                        id.hints.pref = Some(BrowseSource::Curseforge);
-                    }
-                }
-                _ => {}
-            }
-        }
+        seed_from_provenance(&mut id, prov.get(base_name(f)));
         out.insert(f.clone(), id);
         if let Ok(bytes) = std::fs::read(dir.join(f)) {
             sha_to_file.insert(crate::mojang::versions::sha1_hex(&bytes), f.clone());
         }
     }
+    apply_modrinth(ctx, &mut out, &sha_to_file).await;
+    // CurseForge : seulement ce que Modrinth ne connaît pas.
+    if ctx.p.cf.has_key() {
+        apply_curseforge(ctx, &mut out, files).await;
+    }
+    out
+}
+
+/// Identifiant noté à l'installation du mod (provenance).
+fn seed_from_provenance(id: &mut Ident, prov: Option<&mods::Provenance>) {
+    let Some(p) = prov else { return };
+    match p.source.as_str() {
+        "modrinth" if !p.id.is_empty() => {
+            id.mr_project = Some(p.id.clone());
+            id.hints.pref = Some(BrowseSource::Modrinth);
+        }
+        "curseforge" => {
+            if let Ok(n) = p.id.parse::<u64>() {
+                id.cf_mod = Some(n);
+                id.hints.pref = Some(BrowseSource::Curseforge);
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn apply_modrinth(ctx: &Ctx<'_>, out: &mut HashMap<String, Ident>, sha_to_file: &HashMap<String, String>) {
     let hashes: Vec<String> = sha_to_file.keys().cloned().collect();
     match ctx.p.modrinth.versions_from_hashes(&hashes).await {
         Ok(map) => {
@@ -140,35 +153,35 @@ pub(super) async fn identify(ctx: &Ctx<'_>, files: &[String]) -> HashMap<String,
         }
         Err(e) => tracing::warn!("identification Modrinth impossible : {e}"),
     }
-    // CurseForge : seulement ce que Modrinth ne connaît pas.
-    if ctx.p.cf.has_key() {
-        let mut fps: HashMap<u32, Vec<String>> = HashMap::new();
-        for f in files {
-            if out.get(f).is_some_and(|i| i.mr_project.is_some() && !i.hints.mr_deps.is_empty()) {
-                continue;
-            }
-            if let Ok(bytes) = std::fs::read(dir.join(f)) {
-                fps.entry(cfapi::murmur2_fingerprint(&bytes)).or_default().push(f.clone());
-            }
+}
+
+async fn apply_curseforge(ctx: &Ctx<'_>, out: &mut HashMap<String, Ident>, files: &[String]) {
+    let dir = ctx.mods_dir();
+    let mut fps: HashMap<u32, Vec<String>> = HashMap::new();
+    for f in files {
+        if out.get(f).is_some_and(|i| i.mr_project.is_some() && !i.hints.mr_deps.is_empty()) {
+            continue;
         }
-        let list: Vec<u32> = fps.keys().copied().collect();
-        match ctx.p.cf.fingerprints(&list).await {
-            Ok(ms) => {
-                for m in ms {
-                    let fp = m.file.file_fingerprint as u32;
-                    for f in fps.get(&fp).into_iter().flatten() {
-                        let e = out.entry(f.clone()).or_default();
-                        e.cf_mod = Some(m.id);
-                        let h = cf_hints(&m.file);
-                        e.hints.cf_deps = h.cf_deps;
-                        if e.hints.pref.is_none() {
-                            e.hints.pref = Some(BrowseSource::Curseforge);
-                        }
+        if let Ok(bytes) = std::fs::read(dir.join(f)) {
+            fps.entry(cfapi::murmur2_fingerprint(&bytes)).or_default().push(f.clone());
+        }
+    }
+    let list: Vec<u32> = fps.keys().copied().collect();
+    match ctx.p.cf.fingerprints(&list).await {
+        Ok(ms) => {
+            for m in ms {
+                let fp = m.file.file_fingerprint as u32;
+                for f in fps.get(&fp).into_iter().flatten() {
+                    let e = out.entry(f.clone()).or_default();
+                    e.cf_mod = Some(m.id);
+                    let h = cf_hints(&m.file);
+                    e.hints.cf_deps = h.cf_deps;
+                    if e.hints.pref.is_none() {
+                        e.hints.pref = Some(BrowseSource::Curseforge);
                     }
                 }
             }
-            Err(e) => tracing::warn!("identification CurseForge impossible : {e}"),
         }
+        Err(e) => tracing::warn!("identification CurseForge impossible : {e}"),
     }
-    out
 }

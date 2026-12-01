@@ -1,4 +1,11 @@
-use super::*;
+use std::path::Path;
+use std::time::Duration;
+
+use core_lib::types::{Error, Friend, FriendRequest, TrustLevel, VerifyCode};
+use rusqlite::Connection;
+
+use super::schema::{migrate, MIGRATIONS};
+use super::{Direction, FriendsDb, PeerAddr, MAX_PEER_ADDRS, SCHEMA_VERSION};
 
 fn key(n: u32) -> String {
     format!("{n:064x}")

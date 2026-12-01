@@ -1,4 +1,5 @@
 use super::*;
+use crate::mojang::versions::sha1_hex;
 use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -21,7 +22,7 @@ fn profile(server: &MockServer) -> Value {
     })
 }
 
-fn vanilla() -> VersionJson {
+pub(in crate::loader) fn vanilla() -> VersionJson {
     serde_json::from_value(json!({
         "id": "1.21.1",
         "mainClass": "net.minecraft.client.main.Main",
@@ -34,7 +35,7 @@ fn vanilla() -> VersionJson {
     .unwrap()
 }
 
-async fn serve(server: &MockServer, p: &str, body: &[u8], expect: u64) {
+pub(in crate::loader) async fn serve(server: &MockServer, p: &str, body: &[u8], expect: u64) {
     Mock::given(method("GET"))
         .and(path(p))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()))

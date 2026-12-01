@@ -1,4 +1,5 @@
 use super::*;
+use crate::mojang::versions::VersionJson;
 use serde_json::json;
 use std::cell::RefCell;
 use std::io::Write;

@@ -1,4 +1,7 @@
 use super::*;
+use crate::mojang::versions::{sha1_hex, DownloadInfo};
+use crate::types::Error;
+use std::path::PathBuf;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

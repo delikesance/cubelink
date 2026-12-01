@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::mojang::libraries::maven_path;
-use crate::mojang::versions::{sha1_hex, AssetIndexRef, JavaVersion, VersionDownloads, VersionJson};
+use super::profile_install::install_profile;
+use crate::mojang::versions::{AssetIndexRef, JavaVersion, VersionDownloads, VersionJson};
 use crate::types::{Error, Result};
 
 pub const DEFAULT_META_URL: &str = "https://meta.fabricmc.net";
@@ -136,70 +136,7 @@ impl FabricClient {
 
     /// Écrit `<versions_dir>/<id>/<id>.json` (atomique) et télécharge les libraries manquantes ou invalides.
     pub async fn install(&self, profile: &Value, libs_dir: &Path, versions_dir: &Path) -> Result<InstalledProfile> {
-        let id = profile.get("id").and_then(Value::as_str).ok_or_else(|| Error::Invalid("profil sans `id`".into()))?;
-        if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
-            return Err(Error::Invalid(format!("identifiant de profil invalide « {id} »")));
-        }
-        let libraries = profile.get("libraries").and_then(Value::as_array).cloned().unwrap_or_default();
-
-        // Libraries d'abord : le JSON n'apparaît que si tout est présent.
-        for lib in &libraries {
-            self.ensure_library(lib, libs_dir).await?;
-        }
-
-        let dir = versions_dir.join(id);
-        tokio::fs::create_dir_all(&dir).await?;
-        let json_path = dir.join(format!("{id}.json"));
-        let body = serde_json::to_vec_pretty(profile).map_err(|e| Error::Other(e.to_string()))?;
-        super::write_atomic(&json_path, &body).await?;
-        Ok(InstalledProfile { id: id.to_string(), json_path })
-    }
-
-    async fn ensure_library(&self, lib: &Value, libs_dir: &Path) -> Result<()> {
-        let name =
-            lib.get("name").and_then(Value::as_str).ok_or_else(|| Error::Invalid("library sans `name`".into()))?;
-        let rel = maven_path(name)?;
-        if rel.split('/').any(|s| s == "..") {
-            return Err(Error::Invalid(format!("chemin de library invalide « {name} »")));
-        }
-        let sha1 = lib.get("sha1").and_then(Value::as_str).filter(|s| !s.is_empty());
-        let dest = libs_dir.join(&rel);
-
-        if is_valid(&dest, sha1).await {
-            return Ok(());
-        }
-
-        let base = match lib.get("url").and_then(Value::as_str) {
-            Some(u) if !u.is_empty() => u.to_string(),
-            _ => DEFAULT_MAVEN_URL.to_string(),
-        };
-        let base = if base.ends_with('/') { base } else { format!("{base}/") };
-        let bytes = self.get_bytes(&format!("{base}{rel}")).await?;
-        if bytes.is_empty() {
-            return Err(Error::Network(format!("fichier vide pour {name}")));
-        }
-        if let Some(expected) = sha1 {
-            let actual = sha1_hex(&bytes);
-            if !actual.eq_ignore_ascii_case(expected) {
-                return Err(Error::Integrity { expected: expected.to_lowercase(), actual });
-            }
-        }
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        super::write_atomic(&dest, &bytes).await
-    }
-}
-
-/// Fichier présent, non vide et, si `sha1` est fourni, de même empreinte.
-async fn is_valid(path: &Path, sha1: Option<&str>) -> bool {
-    let Ok(data) = tokio::fs::read(path).await else { return false };
-    if data.is_empty() {
-        return false;
-    }
-    match sha1 {
-        Some(expected) => sha1_hex(&data).eq_ignore_ascii_case(expected),
-        None => true,
+        install_profile(&self.http, DEFAULT_MAVEN_URL, profile, libs_dir, versions_dir).await
     }
 }
 
@@ -264,4 +201,4 @@ pub fn merge_with_vanilla(vanilla: &VersionJson, profile: &Value) -> MergedVersi
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

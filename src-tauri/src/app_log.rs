@@ -48,39 +48,9 @@ fn mask_ipv4(s: &str) -> String {
         // Une adresse commence à une frontière (pas au milieu d'un nombre ou d'une version `1.2.3.4.5`).
         let boundary = i == 0 || !(c[i - 1].is_ascii_alphanumeric() || c[i - 1] == '.');
         if boundary && c[i].is_ascii_digit() {
-            let mut j = i;
-            let mut groups = 0;
-            loop {
-                let st = j;
-                while j < c.len() && c[j].is_ascii_digit() && j - st < 3 {
-                    j += 1;
-                }
-                if j == st {
-                    break;
-                }
-                groups += 1;
-                if groups < 4 && j + 1 < c.len() && c[j] == '.' && c[j + 1].is_ascii_digit() {
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            let octets_ok =
-                c[i..j].iter().collect::<String>().split('.').all(|g| g.parse::<u16>().is_ok_and(|n| n <= 255));
-            let after_ok = j >= c.len()
-                || !(c[j].is_ascii_alphanumeric() || (c[j] == '.' && c.get(j + 1).is_some_and(|x| x.is_ascii_digit())));
-            if groups == 4 && octets_ok && after_ok {
-                if c.get(j) == Some(&':') {
-                    let mut k = j + 1;
-                    while k < c.len() && c[k].is_ascii_digit() {
-                        k += 1;
-                    }
-                    if k > j + 1 {
-                        j = k;
-                    }
-                }
+            if let Some(end) = ipv4_end(&c, i) {
                 out.push_str("<ip>");
-                i = j;
+                i = end;
                 continue;
             }
         }
@@ -88,6 +58,51 @@ fn mask_ipv4(s: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Fin (port éventuel compris) de l'adresse IPv4 qui commence en `i`, ou `None` si ce n'en est pas une.
+fn ipv4_end(c: &[char], i: usize) -> Option<usize> {
+    let (groups, j) = scan_groups(c, i);
+    let octets_ok = c[i..j].iter().collect::<String>().split('.').all(|g| g.parse::<u16>().is_ok_and(|n| n <= 255));
+    let after_ok = j >= c.len()
+        || !(c[j].is_ascii_alphanumeric() || (c[j] == '.' && c.get(j + 1).is_some_and(|x| x.is_ascii_digit())));
+    (groups == 4 && octets_ok && after_ok).then(|| skip_port(c, j))
+}
+
+/// Groupes de 1 à 3 chiffres séparés par des points à partir de `i` : leur nombre (4 au plus) et l'indice de fin.
+fn scan_groups(c: &[char], i: usize) -> (usize, usize) {
+    let mut j = i;
+    let mut groups = 0;
+    loop {
+        let st = j;
+        while j < c.len() && c[j].is_ascii_digit() && j - st < 3 {
+            j += 1;
+        }
+        if j == st {
+            break;
+        }
+        groups += 1;
+        if groups < 4 && j + 1 < c.len() && c[j] == '.' && c[j + 1].is_ascii_digit() {
+            j += 1;
+        } else {
+            break;
+        }
+    }
+    (groups, j)
+}
+
+/// Avance après un `:port` éventuel qui suit l'adresse.
+fn skip_port(c: &[char], j: usize) -> usize {
+    if c.get(j) == Some(&':') {
+        let mut k = j + 1;
+        while k < c.len() && c[k].is_ascii_digit() {
+            k += 1;
+        }
+        if k > j + 1 {
+            return k;
+        }
+    }
+    j
 }
 
 /// Pur : le texte d'une ligne (`message champ=valeur ...`), masque par `sanitize` puis sans adresse IPv4.
@@ -201,23 +216,45 @@ mod tests {
         assert!(s.contains("<chemin>") && s.ends_with("code=3"), "{s}");
     }
 
-    #[test]
-    fn ecrit_les_evenements_horodates_et_masques() {
+    /// Journal produit par une série d'évènements de niveaux et de cibles variés.
+    fn journal_d_exemple() -> String {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().join("Jean Dupont").join("x.json");
-        let txt = journal(d.path(), filter_from(None), || {
-            tracing::warn!("raccourci « Foo+Bar » invalide : {}", home.display());
-            tracing::error!(code = 7, nom = "abc", "échec P2P");
-            tracing::info!(target: "core_lib::x", "info du coeur");
-            tracing::debug!("trop bavard");
-            tracing::info!(target: "iroh::net", "info Iroh coupee");
-            tracing::warn!(target: "iroh::net", "relais injoignable");
-        });
+        journal(d.path(), filter_from(None), || {
+            emet_evenements_cubelink(&home);
+            emet_evenements_iroh();
+        })
+    }
+
+    fn emet_evenements_cubelink(home: &Path) {
+        tracing::warn!("raccourci « Foo+Bar » invalide : {}", home.display());
+        tracing::error!(code = 7, nom = "abc", "échec P2P");
+        emet_evenements_coeur();
+    }
+
+    fn emet_evenements_coeur() {
+        tracing::info!(target: "core_lib::x", "info du coeur");
+        tracing::debug!("trop bavard");
+    }
+
+    fn emet_evenements_iroh() {
+        tracing::info!(target: "iroh::net", "info Iroh coupee");
+        tracing::warn!(target: "iroh::net", "relais injoignable");
+    }
+
+    #[test]
+    fn ecrit_les_evenements_filtres() {
+        let txt = journal_d_exemple();
         assert!(txt.contains("[WARN cubelink_app::app_log::tests] raccourci « Foo+Bar » invalide"), "{txt}");
         assert!(txt.contains("échec P2P code=7 nom=abc"), "{txt}");
         assert!(txt.contains("info du coeur"), "{txt}");
         assert!(txt.contains("relais injoignable"), "iroh en warn est collecte : {txt}");
         assert!(!txt.contains("trop bavard") && !txt.contains("info Iroh coupee"), "{txt}");
+    }
+
+    #[test]
+    fn ecrit_les_evenements_horodates_et_masques() {
+        let txt = journal_d_exemple();
         assert!(!txt.contains("Dupont"), "chemin brut dans le journal : {txt}");
         // `2026-11-12 14:03:22.123Z [` : horodatage UTC en tete de chaque ligne.
         assert!(txt.lines().all(|l| l.len() > 24 && l.as_bytes()[4] == b'-' && l.contains("Z [")), "{txt}");

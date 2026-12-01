@@ -77,4 +77,26 @@ test('Mise à jour d\'un modpack : badge, mise à jour sans toucher aux fichiers
   const back = JSON.parse(fs.readFileSync(path.join(st.paths.instances, id, 'instance.json'), 'utf8'));
   expect(back.pack.version_id).toBe('modpack-7-v1');
   await expect(page.getByText('Mise à jour 1.1.0 disponible')).toBeVisible();
+
+  // Menu « Version du modpack » : passer à la 1.1.0, puis revenir à la 1.0.0, à la volée.
+  const versions = await invoke<{ version_id: string; installed: boolean }[]>(page, 'modpack_versions', { instance_id: id });
+  expect(versions.map((v) => [v.version_id, v.installed])).toEqual([['modpack-7-v2', false], ['modpack-7-v1', true]]);
+  const picker = page.getByRole('combobox', { name: 'Version du modpack' });
+  await expect(picker).toHaveText('1.0.0 · installée');
+  await picker.click();
+  await page.getByRole('option', { name: '1.1.0', exact: true }).click();
+  await page.getByRole('button', { name: 'Passer à cette version' }).click();
+  await expect(page.getByText('Modpack mis à jour')).toBeVisible({ timeout: 60_000 });
+  expect(fs.readFileSync(path.join(game, 'config', 'added.txt'), 'utf8')).toBe('ajoute en 1.1.0');
+  await expect(picker).toHaveText('1.1.0 · installée');
+  await picker.click();
+  await page.getByRole('option', { name: '1.0.0', exact: true }).click();
+  await page.screenshot({ path: path.join(OUT, 'versions.png') });
+  await page.getByRole('button', { name: 'Revenir à cette version' }).click();
+  await expect(page.getByText('Version du modpack changée')).toBeVisible({ timeout: 60_000 });
+  expect(fs.existsSync(path.join(game, 'config', 'added.txt'))).toBe(false);
+  expect(fs.readFileSync(path.join(game, 'config', 'hello.txt'), 'utf8')).toBe('hello du joueur');
+  expect(fs.readFileSync(path.join(game, 'saves', 'Monde', 'level.dat'), 'utf8')).toBe('niveau');
+  const down = JSON.parse(fs.readFileSync(path.join(st.paths.instances, id, 'instance.json'), 'utf8'));
+  expect(down.pack.version_id).toBe('modpack-7-v1');
 });

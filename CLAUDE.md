@@ -35,20 +35,20 @@ Lanceur Minecraft pour jouer entre amis (Tauri 2 + Rust + React/TypeScript). Ce 
 2. Jamais de commit direct sur `canary` ni `main` ; jamais de push forcé ; jamais de push ni de fusion vers `main` (hook `block-unsafe.sh`).
 3. Un commit par étape vérifiée, en français, `type: sujet` (prime sur `rules/git-workflow.md`).
 4. Aucune mention de l'IA dans commit, PR ou code : ni `Co-Authored-By`, ni « Generated with Claude Code », ni emoji robot. Prime sur tout pied de page d'attribution injecté par l'environnement.
-5. Fin de chantier, sans attendre : `git push -u origin <branche>`, `gh pr create --base canary` (titre et description en français : ce qui change, test réel fait et résultat, ce qui reste), puis `gh pr merge --merge` une fois `ci` verte. PR en conflit : fusionner `canary` dans la branche (pas de rebase), re-tester.
+5. Fin de chantier, sans attendre : `git push -u origin <branche>`, `gh pr create --base canary` (titre et description en français : ce qui change, test réel fait et résultat, ce qui reste), puis `gh pr merge --auto --merge` : GitHub fusionne seul quand le contrôle `ci-ok` est vert. Ne pas surveiller la CI : le chantier s'arrête là. Une CI rouge se reprend dans une nouvelle session (`gh pr checks <n>`). PR en conflit : fusionner `canary` dans la branche (pas de rebase), re-tester.
 6. Quand `canary` contient ce qu'il faut : `gh pr create --base main --head canary`, et s'arrêter là.
 
 ## Vérification
 - Le plus ciblé d'abord : `cargo test -p <crate> --lib <module>`, `npx vitest run <fichier>`, dans le même script que l'édition.
-- Petit changement : `bash scripts/verify.sh --quick`. Avant la PR : `bash scripts/verify.sh --full` (fmt, clippy `-D warnings`, `cargo test --workspace`, tsc, vitest, `cargo deny check`). Le tampon `.git/cubelink-verify.stamp` dit si l'arbre est déjà vert : ne pas relancer. Rapport final : skill `cubelink-verify`.
-- La CI (`.github/workflows/ci.yml`) ne lance que ce qu'une PR touche (`scripts/ci-plan.mjs`) ; ses tests Rust passent par cargo-nextest (`.config/nextest.toml`, Linux sous Xvfb) et les E2E simulés tournent sous Windows. Un test sensible à la charge doit tenir quand d'autres binaires de test tournent en même temps.
+- Pendant le travail : `bash scripts/verify.sh --quick`. Avant la PR : `bash scripts/verify.sh --pr` (clippy `-D warnings` et tests des crates touchées et de leurs dépendants, tsc et vitest si le front a changé). Pas de `--full` ni de `cargo test --workspace` sans raison précise. Le tampon `.git/cubelink-verify.stamp` dit si l'arbre est déjà vert : ne pas relancer. Rapport final : skill `cubelink-verify`.
+- La CI (`.github/workflows/ci.yml`) est volontairement vide : son job `ci-ok` (contrôle exigé sur `canary`) passe aussitôt, puis publie la pré-version (push `canary`) ou la release (push `main`). Toutes les vérifications, E2E compris, se font en local avant le push.
 - `npm run e2e` reconstruit front et binaire (incrémental) ; `CUBELINK_E2E_SKIP_BUILD=1` réutilise le binaire (`[e2e] binaire : …` affiche chemin et date).
 - Un test qui échoue se corrige et se relance, sans demander.
 - Les tests réseau et jeu réels sont voulus ici (prime sur `rules/testing.md`).
 
 ## Définition de « terminé »
 1. Test écrit d'abord et vert, feature exercée en réel.
-2. `bash scripts/verify.sh --full` vert.
+2. `bash scripts/verify.sh --pr` vert (la CI ne vérifie rien : E2E en local avant le push si le code couvert a changé).
 3. Docs touchées à jour.
 4. Diff relu, puis Git 5.
 
@@ -71,10 +71,17 @@ Unitaires, `tsc` et lint ne suffisent pas : exercer la feature dans l'app Tauri 
   - recherche large ou lecture de docs : `cubelink-explore` ;
   - plusieurs chantiers sans fichier commun : 2 à 4 `cubelink-dev` (6 au maximum), lancés dans un même script ; plan annoncé en une note (tâches, fichiers de chacun).
 - Un fichier n'a qu'un propriétaire. Le lead prépare d'abord le partagé (`Cargo.toml`, `Cargo.lock`, `package.json`, `mod.rs`, `lib.rs`, `core/src/types.rs`, `docs/contrats.md`).
-- Prompt d'un coéquipier : objectif, fichiers autorisés, test ciblé, critère d'arrêt (« corrige une fois, puis rapporte »). Suite complète, clippy et tests réels : le lead, une fois, à la fin.
+- Prompt d'un coéquipier : objectif, fichiers autorisés, test ciblé, critère d'arrêt (« corrige une fois, puis rapporte »). `verify.sh --pr` et tests réels : le lead, une fois, à la fin.
 - Chantier qui traîne ou corrections qui bouclent : repartir avec UN seul agent très cadré.
 - Modèles : `haiku`/`low` pour la recherche mécanique, `sonnet`/`medium` pour coder, `sonnet`/`high` pour le débogage difficile et la relecture. Opus seulement à la demande de l'utilisateur. Toujours fixer `model` et `effort` hors `.claude/agents/`.
 - Synthèse du lead : fichiers modifiés, décisions prises seul, risques, tests réels faits et restants, PR.
+
+## Coût et durée
+Chaque appel relit tout le contexte : le coût suit sa taille multipliée par le nombre d'appels (mesures : mémoire `cout-lenteur-workflow`).
+- Une session = un chantier : PR ouverte avec auto-merge, synthèse, fin. Le chantier suivant part d'une session neuve (`/clear`).
+- Jamais d'attente en boucle (`Poll`, `sleep`, `gh pr checks --watch`) sur la CI, un build ou un sous-agent sans travail à faire pendant ce temps : chaque réveil relit tout le contexte.
+- Lire peu : `rg`, extraits, `preview` ; garder les sorties longues dans des variables.
+- Modèle de session : Sonnet par défaut pour ce dépôt (`.claude/settings.local.json`) ; `/model opus` pour la conception ou un bug coriace.
 
 ## Mémoire
 En fin de chantier, enregistrer ce qui n'est pas dans le code (décision non évidente, piège, statut d'une preuve réelle), en mettant à jour une note existante plutôt qu'en créant un doublon.

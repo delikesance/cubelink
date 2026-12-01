@@ -133,7 +133,9 @@ describe("Réglages > Comptes", () => {
   });
 
   it("ajout Microsoft : code d'appareil affiché puis compte ajouté", async () => {
-    const svc = createFakeServices({ tickMs: 0, loginDelayMs: 50, accounts: [NOOR] });
+    // La connexion simulée doit durer plus que l'attente du code : à 50 ms, sous charge, le compte était déjà ajouté
+    // (et le code retiré) avant que le test ne le cherche.
+    const svc = createFakeServices({ tickMs: 0, loginDelayMs: 1500, accounts: [NOOR] });
     render(<Shell services={svc} />);
     await screen.findByRole("list");
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un compte Microsoft" }));

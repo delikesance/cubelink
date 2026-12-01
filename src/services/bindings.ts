@@ -157,6 +157,8 @@ export const commands = {
 	modpackUpdateApply: (instanceId: string, versionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ModpackUpdateResult>("modpack_update_apply", { instance_id: instanceId, version_id: versionId }, options),
 	/**  Annule une mise à jour de modpack à partir de sa sauvegarde : retire les fichiers ajoutés, remet ceux qui avaient été déplacés, l'ancienne origine du pack et l'ancien loader. Un fichier que le joueur a modifié depuis la mise à jour reste tel quel. Refusé si une mise à jour plus récente a eu lieu depuis, si le jeu tourne ou si une autre opération est en cours. */
 	modpackUpdateUndo: (instanceId: string, backupId: string, options?: InvokeOptions) => __TAURI_INVOKE<Instance_Serialize>("modpack_update_undo", { instance_id: instanceId, backup_id: backupId }, options),
+	/**  Versions du modpack installé depuis Modrinth ou CurseForge, compatibles avec l'instance (même Minecraft, même loader), de la plus récente à la plus ancienne, pré-versions comprises ; la version installée porte `installed`. Vide : instance sans origine de modpack ou CurseForge sans clé d'API. Résultat gardé 30 minutes tant que la version installée ne change pas ; en cas d'erreur réseau la commande échoue. Changer de version : `modpack_update_apply`. */
+	modpackVersions: (instanceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ModpackVersion[]>("modpack_versions", { instance_id: instanceId }, options),
 	/**  Active ou désactive un mod (`.disabled`). */
 	modsToggle: (instanceId: string, file: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("mods_toggle", { instance_id: instanceId, file, enabled }, options),
 	/**  Supprime un mod de l'instance. */
@@ -1437,6 +1439,22 @@ export type ModpackUpdateResult = {
 	missing: string[],
 	/**  Sauvegarde à passer à `modpack_update_undo`. */
 	backup_id: string,
+};
+
+/**  Une version du modpack installé, proposée dans le menu. */
+export type ModpackVersion = {
+	/**  Identifiant à passer à `modpack_update_apply` (Modrinth : id de version ; CurseForge : id de fichier). */
+	version_id: string,
+	/**  Nom affiché (« Mon pack 1.4.2 »). */
+	name: string,
+	/**  Numéro de version (« 1.4.2 » ; CurseForge : le nom affiché). */
+	version_number: string,
+	/**  Date de publication ISO 8601. */
+	published: string,
+	/**  `release`, `beta` ou `alpha`. */
+	channel: string,
+	/**  Version actuellement installée. */
+	installed: boolean,
 };
 
 /**

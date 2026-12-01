@@ -1,7 +1,7 @@
 import { validateOfflineName } from "./accounts";
 import { HEARTH_CONFIRM_HOST, HEARTH_EULA_REQUIRED, HEARTH_HEAD_UNAVAILABLE, HearthLeaveError } from "./types";
 import type {
-  AccountInfo, AccountsState, BrowseHit, BrowseInstallResult, BrowseKind, BrowseProgressEvent, BrowseSource, BrowseVersion, FixPlan, FixProgressEvent, FixResult, ModCheck, ModEntry, ModIssue, ModpackUpdate, PackEntry, PackKind,
+  AccountInfo, AccountsState, BrowseHit, BrowseInstallResult, BrowseKind, BrowseProgressEvent, BrowseSource, BrowseVersion, FixPlan, FixProgressEvent, FixResult, ModCheck, ModEntry, ModIssue, ModpackUpdate, ModpackVersion, PackEntry, PackKind,
   CreateInstanceInput, DetectedInstance, DeviceCode, HostGuest, HostState, Invite, JoinAnswer, JoinRequest, ImportWarningEvent, ImportProgressEvent, ImportDeferredEvent, LaunchLogEvent, FriendRequest, FriendWithPresence, Instance, InstanceArt,
   JoinPlan, JoinWarning, LaunchState, Manifest, PresenceEvent, UnknownModsEvent, Profile, Services, Settings,
   StageFallback, StageState, TransferProgress, TunnelStateEvent, Unsubscribe, UpdateState,
@@ -92,6 +92,8 @@ export interface FakeControls {
   setHearthHeadUnavailable(info: { author: string; head: number; previous: number | null } | null): void;
   /** Test : mise à jour de modpack que `modpackUpdateCheck` renverra pour cette instance (`"offline"` : la détection échoue). */
   setPackUpdate(instanceId: string, u: ModpackUpdate | null | "offline"): void;
+  /** Test : versions que `modpackVersions` renverra pour cette instance (`"offline"` : la requête échoue). `modpackUpdateApply` y déplace la marque `installed`. */
+  setPackVersions(instanceId: string, list: ModpackVersion[] | "offline"): void;
   /** Test : appels `modpackUpdateApply` / `modpackUpdateUndo`, dans l'ordre. */
   readonly packUpdateCalls: Array<{ kind: "apply" | "undo"; args: string[] }>;
   /** Test : héberger sans la majorité du groupe demande une confirmation : `hearthPlay` rejette avec `confirm_host|best_effort|…` (état `idle`) tant que `hearthConfirmHost` n'a pas été appelé. L'état `blocked` demande toujours `confirm_host|alone|…`. */
@@ -394,6 +396,7 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
   let hearthN = 0;
   const hearthCalls: Array<{ kind: string; args: unknown[] }> = [];
   const packUpdates = new Map<string, ModpackUpdate | null | "offline">();
+  const packVersions = new Map<string, ModpackVersion[] | "offline">();
   const packUpdateCalls: Array<{ kind: "apply" | "undo"; args: string[] }> = [];
   /** Exports déjà faits par groupe : le deuxième prend le suffixe « 2 », comme le vrai (jamais d'écrasement). */
   const hearthExports = new Map<string, number>();
@@ -1008,6 +1011,7 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     hearthCalls,
     packUpdateCalls,
     setPackUpdate: (id, u) => { packUpdates.set(id, u); },
+    setPackVersions: (id, list) => { packVersions.set(id, list); },
     friendInvites: async () => invites.map((i) => ({ ...i })),
     friendInviteDismiss: async (id) => {
       invites = invites.filter((i) => i.id !== id);
@@ -1236,9 +1240,17 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
       packUpdateCalls.push({ kind: "apply", args: [id, versionId] });
       need(id);
       packUpdates.set(id, null);
+      const list = packVersions.get(id);
+      if (Array.isArray(list)) packVersions.set(id, list.map((v) => ({ ...v, installed: v.version_id === versionId })));
       // Identifiant numérique = fichier CurseForge : un mod non redistribuable reste à télécharger soi-même.
       const missing = /^\d+$/.test(versionId) ? ["mods/mod-exclusif.jar"] : [];
       return { added: 3, removed: 1, replaced: 12, kept: ["config/sodium-options.json"], missing, backup_id: "pack-backup-demo" };
+    },
+    modpackVersions: async (id) => {
+      need(id);
+      const list = packVersions.get(id) ?? [];
+      if (list === "offline") throw new Error("réseau : hors ligne");
+      return list.map((v) => ({ ...v }));
     },
     modpackUpdateUndo: async (id, backupId) => {
       packUpdateCalls.push({ kind: "undo", args: [id, backupId] });

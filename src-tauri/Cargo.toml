@@ -61,3 +61,6 @@ wiremock.workspace = true
 zip.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 rusqlite.workspace = true
+
+[lints]
+workspace = true

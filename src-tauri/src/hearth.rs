@@ -82,11 +82,17 @@ pub struct Timings {
     pub checkpoint: Duration,
     pub idle_stop: Duration,
     pub idle_poll: Duration,
+    /// Connexion et `Hello` d'une ronde de sondage, par membre ([`ROUND_HELLO_TIMEOUT`] en production).
+    pub round_hello: Duration,
+    /// Connexion et réponse d'un membre à un `LeaseClaim` ([`CLAIM_TIMEOUT`] en production).
+    pub claim: Duration,
+    /// Connexion et visite d'un membre par [`HearthRuntime::broadcast`] (`PROBE_TIMEOUT` en production).
+    pub broadcast: Duration,
 }
 
 impl Default for Timings {
     fn default() -> Self {
-        Self { checkpoint: CHECKPOINT_INTERVAL, idle_stop: IDLE_STOP, idle_poll: IDLE_POLL }
+        Self { checkpoint: CHECKPOINT_INTERVAL, idle_stop: IDLE_STOP, idle_poll: IDLE_POLL, round_hello: ROUND_HELLO_TIMEOUT, claim: CLAIM_TIMEOUT, broadcast: PROBE_TIMEOUT }
     }
 }
 
@@ -1210,12 +1216,13 @@ impl HearthRuntime {
     /// Exécute `f` auprès des autres membres (ceux en ligne seulement si `only_online`). Rend le nombre de succès.
     pub async fn broadcast(self: &Arc<Self>, gid: GroupId, only_online: bool, f: Visit) -> usize {
         let Some(st) = self.state(&gid) else { return 0 };
+        let wait = lock(&self.timings).broadcast;
         let mut set = tokio::task::JoinSet::new();
         for k in self.others(&st).into_iter().filter(|k| !only_online || self.is_online(&gid, k)) {
             let (rt, f) = (self.clone(), f.clone());
             set.spawn(async move {
-                let conn = tokio::time::timeout(PROBE_TIMEOUT, rt.connect(&k)).await.ok()?.ok()?;
-                tokio::time::timeout(PROBE_TIMEOUT, f(Arc::new(conn))).await.ok()?.ok()
+                let conn = tokio::time::timeout(wait, rt.connect(&k)).await.ok()?.ok()?;
+                tokio::time::timeout(wait, f(Arc::new(conn))).await.ok()?.ok()
             });
         }
         let mut ok = 0;
@@ -1368,8 +1375,9 @@ impl HearthRuntime {
         }
         let (seq, heads) = self.with_group(&gid, |g| (g.state().op_seq, g.heads()))?;
         let complete = self.complete_heads_of(&gid);
-        // Connexion et `Hello` : 4 s au plus (le rattrapage qui suit a son propre délai).
-        let (conn, st) = tokio::time::timeout(ROUND_HELLO_TIMEOUT, async {
+        // Connexion et `Hello` : 4 s au plus en production (le rattrapage qui suit a son propre délai).
+        let hello_timeout = lock(&self.timings).round_hello;
+        let (conn, st) = tokio::time::timeout(hello_timeout, async {
             let conn = self.connect(&key).await?;
             let st = conn.hello_with(&gid, seq, &heads, Some(&complete)).await.map_err(|e| e.to_string())?;
             Ok::<_, String>((conn, st))
@@ -2757,7 +2765,10 @@ impl HearthRuntime {
         // un dossier que personne ne sait retrouver.
         self.update_meta(&gid, |m| m.orphans.push(rec));
         let target = orphans.join(&id);
-        let moved = std::fs::create_dir_all(&target).and_then(|()| std::fs::rename(&world, target.join("world")));
+        let moved = match std::fs::create_dir_all(&target) {
+            Ok(()) => crate::fs_patient::rename_patiently(&world, &target.join("world")).await,
+            Err(e) => Err(e),
+        };
         if let Err(e) = moved {
             self.update_meta(&gid, |m| m.orphans.retain(|o| o.id != id));
             let _ = std::fs::remove_dir(&target);
@@ -3072,13 +3083,14 @@ impl HearthRuntime {
     /// le nombre d'acquittements (moi exclu), les conflits reçus et les membres qui n'ont pas répondu.
     async fn claim_round(self: &Arc<Self>, gid: GroupId, claim: &Claim) -> (usize, Vec<ClaimConflict>, Vec<PeerKey>) {
         let Some(st) = self.state(&gid) else { return (0, Vec::new(), Vec::new()) };
+        let wait = lock(&self.timings).claim;
         let mut set = tokio::task::JoinSet::new();
         for k in self.others(&st) {
             let (rt, claim) = (self.clone(), claim.clone());
             set.spawn(async move {
                 let r = async {
-                    let conn = tokio::time::timeout(CLAIM_TIMEOUT, rt.connect(&k)).await.ok()?.ok()?;
-                    tokio::time::timeout(CLAIM_TIMEOUT, conn.claim_lease(&claim)).await.ok()?.ok()
+                    let conn = tokio::time::timeout(wait, rt.connect(&k)).await.ok()?.ok()?;
+                    tokio::time::timeout(wait, conn.claim_lease(&claim)).await.ok()?.ok()
                 }
                 .await;
                 (k, r)

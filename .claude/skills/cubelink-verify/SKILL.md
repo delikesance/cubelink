@@ -9,8 +9,8 @@ Se déclenche tout seul dès que tu t'apprêtes à écrire « terminé », à co
 
 ## Marche à suivre
 
-1. Après un petit changement : `bash scripts/verify.sh --quick` (tsc, vitest, `cargo check -p <crate>` des crates Rust modifiées).
-2. Avant la PR : `bash scripts/verify.sh --full` (fmt, clippy `-D warnings`, `cargo test --workspace`, tsc, vitest, `cargo deny check` si installé).
+1. Pendant le travail : `bash scripts/verify.sh --quick` (`cargo check` des crates touchées et de leurs dépendants ; tsc et vitest si le front a changé).
+2. Avant la PR : `bash scripts/verify.sh --pr` (clippy `-D warnings` et tests, par cargo-nextest s'il est installé, des mêmes crates ; tsc et vitest si le front a changé). Le workspace entier, Windows, les E2E et `cargo deny` sont le travail de la CI (contrôle `ci-ok`) : `--full` seulement sur raison précise.
 3. « déjà vert pour cet arbre » signifie que le tampon `.git/cubelink-verify.stamp` correspond à l'arbre actuel : citer cette ligne, ne pas relancer.
 4. Ne jamais lancer ici les scénarios `host/tests/` ni `E2E_REAL*` : ils ouvrent des fenêtres ou le jeu et exigent l'accord explicite de l'utilisateur.
 5. Un échec se rapporte tel quel. Ne pas reformater ni corriger des tests étrangers au chantier pour faire passer la vérification ; dire quelle commande échoue et pourquoi.

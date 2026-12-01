@@ -195,6 +195,7 @@ impl Peer {
         self.node.st.hearth.set_enabled(true);
         self.node.st.hearth.set_runner(self.runner.clone());
         self.node.st.hearth.set_launcher(self.launcher.clone());
+        self.node.st.hearth.set_timings(Timings { round_hello: TEST_PEER_WAIT, claim: TEST_PEER_WAIT, broadcast: TEST_PEER_WAIT, ..Timings::default() });
     }
 
     /// Arrêt puis redémarrage avec le même dossier (même identité, mêmes groupes).
@@ -1428,8 +1429,20 @@ async fn mise_de_cote_impossible_ne_supprime_rien() {
 const JOINED: &str = "[12:00:00] [Server thread/INFO]: Steve joined the game";
 const LEFT: &str = "[12:05:00] [Server thread/INFO]: Steve left the game";
 
+/// Attente d'un membre hors ligne (sonde, claim, diffusion) : 4 à 8 s en production, raccourcie ici (chaque scénario en
+/// enchaîne des dizaines). Assez large pour qu'un membre en ligne réponde même quand d'autres binaires de test chargent la
+/// machine.
+const TEST_PEER_WAIT: Duration = Duration::from_secs(2);
+
 fn timings(checkpoint_ms: u64, idle_stop_ms: u64) -> Timings {
-    Timings { checkpoint: Duration::from_millis(checkpoint_ms), idle_stop: Duration::from_millis(idle_stop_ms), idle_poll: Duration::from_millis(100) }
+    Timings {
+        checkpoint: Duration::from_millis(checkpoint_ms),
+        idle_stop: Duration::from_millis(idle_stop_ms),
+        idle_poll: Duration::from_millis(100),
+        round_hello: TEST_PEER_WAIT,
+        claim: TEST_PEER_WAIT,
+        broadcast: TEST_PEER_WAIT,
+    }
 }
 
 fn on_line_of(a: &Peer) -> core_lib::hearth::server::LineSink {

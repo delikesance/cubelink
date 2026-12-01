@@ -364,7 +364,7 @@ describe("Join", () => {
       setup();
       await startJoin();
       back();
-      expect(screen.getByText(/Annuler l'installation/)).toBeTruthy();
+      expect(await screen.findByText(/Annuler l'installation/)).toBeTruthy();
     });
 
     it("échec ou fin : la confirmation se ferme et Retour redevient libre ; Réessayer réarme la garde", async () => {
@@ -374,7 +374,7 @@ describe("Join", () => {
       await startJoin();
       emit(P());
       back();
-      expect(screen.getByText(/Annuler l'installation/)).toBeTruthy();
+      expect(await screen.findByText(/Annuler l'installation/)).toBeTruthy();
       emit(P({ phase: "failed", error: "Réception : réponse inattendue" }));
       expect(screen.queryByText(/Annuler l'installation/)).toBeNull();
       back();

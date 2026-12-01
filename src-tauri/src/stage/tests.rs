@@ -1,5 +1,6 @@
 use super::fake;
 use super::*;
+use crate::state::EventSink;
 
 #[test]
 fn scene_linux_seulement_avec_x11() {

@@ -11,6 +11,7 @@ pub mod commands_friend_refresh;
 pub mod commands_friends;
 pub mod commands_game;
 pub mod commands_hearth;
+pub mod commands_hearth_pack;
 pub mod commands_identity;
 pub mod commands_host;
 pub mod commands_instances;
@@ -23,6 +24,7 @@ pub mod commands_update;
 pub mod deeplink;
 pub mod error;
 pub mod fs_patient;
+pub mod hearth_pack_serve;
 pub mod iroh_backend;
 pub mod last_seen;
 pub mod trusted_mods;
@@ -154,6 +156,8 @@ macro_rules! commands {
             commands_hearth::hearth_play_from_version,
             commands_hearth::hearth_export_solo,
             commands_hearth::hearth_set_instance,
+            commands_hearth_pack::hearth_pack_plan,
+            commands_hearth_pack::hearth_pack_install,
             commands_hearth::hearth_add_member,
             commands_hearth::hearth_remove_member,
             commands_hearth::hearth_leave,

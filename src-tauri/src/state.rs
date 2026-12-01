@@ -302,6 +302,9 @@ impl P2pBackend for PendingBackend {
     fn fetch_manifest(&self, friend_public_key: String) -> BoxFuture<'_, Result<HostManifest, String>> {
         Box::pin(async move { self.wait().await?.fetch_manifest(friend_public_key).await })
     }
+    fn fetch_group_manifest(&self, member: String, group: [u8; 16]) -> BoxFuture<'_, Result<HostManifest, String>> {
+        Box::pin(async move { self.wait().await?.fetch_group_manifest(member, group).await })
+    }
     fn find_unknown_mods(&self, files: Vec<ManifestFile>, game_dir: PathBuf) -> BoxFuture<'_, Vec<String>> {
         Box::pin(async move {
             match self.wait().await {

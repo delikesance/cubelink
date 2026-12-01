@@ -5,7 +5,7 @@ import type {
   CreateInstanceInput, DetectedInstance, DeviceCode, HostGuest, HostState, Invite, JoinAnswer, JoinRequest, ImportWarningEvent, ImportProgressEvent, ImportDeferredEvent, LaunchLogEvent, FriendRequest, FriendWithPresence, Instance, InstanceArt,
   JoinPlan, JoinWarning, LaunchState, Manifest, PresenceEvent, UnknownModsEvent, Profile, Services, Settings,
   StageFallback, StageState, TransferProgress, TunnelStateEvent, Unsubscribe, UpdateState,
-  HearthCard, HearthDetail, HearthHandover, HearthHostPrompt, HearthInvite, HearthRamWarning, HearthMember, HearthMemberLite,
+  HearthCard, HearthDetail, HearthHandover, HearthHostPrompt, HearthInvite, HearthRamWarning, HearthMember, HearthMemberLite, HearthPackPlan,
 } from "./types";
 
 export interface FakeOptions {
@@ -572,6 +572,24 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
     }, tickMs);
   }
 
+  const makeJoinPlan = (pk: string): JoinPlan => {
+    // Comme le backend : disque d'abord (reçu + 1 Gio de marge), puis compte hors ligne actif.
+    const warnings: JoinWarning[] = [];
+    const need = bytes_total + 1_073_741_824;
+    if (opts.freeDiskBytes !== undefined && opts.freeDiskBytes < need) warnings.push({ kind: "disk", need, free: opts.freeDiskBytes });
+    if (accounts.find((a) => a.id === active)?.kind === "offline") warnings.push({ kind: "offline_account" });
+    const friendTrusted = friends.find((x) => x.friend.public_key === pk)?.friend.trust === "always";
+    return {
+      manifest: makeManifest(), manifest_hash: FAKE_MANIFEST_HASH, cached: 91, to_receive: 3, to_receive_bytes: bytes_total,
+      unknown_mods: friendTrusted ? [] : ["mods/mod-maison.jar"],
+      unknown_unchecked: [],
+      unknown_scripts: [],
+      unknown_trusted: [],
+      unknown_friend_trusted: friendTrusted ? ["mods/mod-maison.jar"] : [],
+      warnings,
+    };
+  };
+
   return {
     authStatus: async () => profileOf(accounts.find((a) => a.id === active)),
     authBeginLogin: async (): Promise<DeviceCode> => ({
@@ -928,6 +946,30 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
       g.proposals = [...g.proposals, { id: `prop-${++hearthN}`, kind: "continue_without", subject: liteOf(pk), approvals: 1, needed: Math.floor(g.members.length / 2) + 1, i_voted: true, can_vote: true }];
       hearthEmit();
     },
+    hearthPackPlan: async (id): Promise<HearthPackPlan> => {
+      const from = hearthCard(id).members.find((m) => !m.is_me && m.online);
+      if (!from) throw new Error("Aucun membre en ligne n'a le modpack du groupe : réessaie quand l'un d'eux est connecté.");
+      return { from: { public_key: from.public_key, name: from.name, online: true }, plan: makeJoinPlan(from.public_key) };
+    },
+    // Comme le backend : refuse un autre manifeste, et des mods inconnus sans la case de confiance ; à la fin, l'instance est créée et liée.
+    hearthPackInstall: async (id, from, manifestHash, acceptUnknown) => {
+      hearthCalls.push({ kind: "PackInstall", args: [id, from, manifestHash, acceptUnknown] });
+      const g = hearthCard(id);
+      if (manifestHash !== FAKE_MANIFEST_HASH) throw new Error("Le modpack du membre a changé depuis l'affichage du plan : vérifie le nouveau plan avant d'installer.");
+      const trusted = friends.find((x) => x.friend.public_key === from)?.friend.trust === "always";
+      if (!acceptUnknown && !trusted) throw new Error("Des mods inconnus ou non vérifiés demandent ton accord : coche la case de confiance pour les installer.");
+      const inst: Instance = {
+        ...noExtras, id: `inst-${instances.length + 1}`, name: g.card.name, minecraft: g.card.minecraft,
+        loader: { loader: g.card.loader.toLowerCase() as Instance["loader"]["loader"], version: "21.1.77" }, ram_mb: 4096, mod_count: 24,
+      };
+      instances.push(inst);
+      const link = () => hearthPatch(id, { instance_id: inst.id, state: "idle", can_host: true });
+      step = 0;
+      emit(listeners.transfer, progress("preparing"));
+      if (tickMs <= 0) { link(); emit(listeners.transfer, progress("done")); return; }
+      startTimer();
+      setTimeout(link, tickMs * (TOTAL_STEPS + 1));
+    },
     hearthPackUpdate: async (id, instanceId) => {
       hearthCalls.push({ kind: "PackUpdate", args: [id, instanceId] });
       need(instanceId);
@@ -1097,23 +1139,7 @@ export function createFakeServices(opts: FakeOptions = {}): Services & FakeContr
       f.friend.trust = trust;
     },
 
-    joinPlan: async (pk): Promise<JoinPlan> => {
-      // Comme le backend : disque d'abord (reçu + 1 Gio de marge), puis compte hors ligne actif.
-      const warnings: JoinWarning[] = [];
-      const need = bytes_total + 1_073_741_824;
-      if (opts.freeDiskBytes !== undefined && opts.freeDiskBytes < need) warnings.push({ kind: "disk", need, free: opts.freeDiskBytes });
-      if (accounts.find((a) => a.id === active)?.kind === "offline") warnings.push({ kind: "offline_account" });
-      const friendTrusted = friends.find((x) => x.friend.public_key === pk)?.friend.trust === "always";
-      return {
-        manifest: makeManifest(), manifest_hash: FAKE_MANIFEST_HASH, cached: 91, to_receive: 3, to_receive_bytes: bytes_total,
-        unknown_mods: friendTrusted ? [] : ["mods/mod-maison.jar"],
-        unknown_unchecked: [],
-        unknown_scripts: [],
-        unknown_trusted: [],
-        unknown_friend_trusted: friendTrusted ? ["mods/mod-maison.jar"] : [],
-        warnings,
-      };
-    },
+    joinPlan: async (pk) => makeJoinPlan(pk),
     joinPlay: async () => {},
     // Comme le backend : refuse un autre manifeste, et des mods inconnus sans la case de confiance.
     joinStart: async (pk, manifestHash, acceptUnknown) => {

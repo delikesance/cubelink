@@ -520,14 +520,12 @@ fn file_declares_port(path: &Path, port: u16, depth: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// Message de l'arrêt du serveur : « BlueMap ouvre le port 8100 sur ton réseau : le serveur a été arrêté. »
+/// Note du journal quand un mod écoute hors de la boucle locale : « BlueMap écoute sur le port 8100 de ton réseau ». Le
+/// serveur n'est pas arrêté : le groupe est libre de ses mods, les amis passent de toute façon par le tunnel.
 pub fn exposure_message(l: &Listener, mod_name: Option<&str>) -> String {
     let who = mod_name.map_or_else(|| "Un mod du serveur".to_string(), str::to_string);
     let kind = if l.proto == Proto::Udp { "UDP " } else { "" };
-    format!(
-        "{who} ouvre le port {kind}{} sur ton réseau : le serveur a été arrêté. Les amis passent par le tunnel de Cubelink, aucun port ne doit être ouvert. Retire ce mod du modpack, ou désactive son serveur web, puis réessaie.",
-        l.port
-    )
+    format!("{who} écoute sur le port {kind}{} de ton réseau ; le serveur continue (les amis passent par le tunnel de Cubelink).", l.port)
 }
 
 #[cfg(test)]
@@ -734,8 +732,8 @@ mod tests {
     #[test]
     fn message_names_mod_and_port() {
         let l = Listener { proto: Proto::Tcp, addr: "0.0.0.0".parse().unwrap(), port: 8100 };
-        assert!(exposure_message(&l, Some("BlueMap")).starts_with("BlueMap ouvre le port 8100 sur ton réseau : le serveur a été arrêté."));
-        assert!(exposure_message(&l, None).starts_with("Un mod du serveur ouvre le port 8100"));
+        assert!(exposure_message(&l, Some("BlueMap")).starts_with("BlueMap écoute sur le port 8100 de ton réseau ; le serveur continue"));
+        assert!(exposure_message(&l, None).starts_with("Un mod du serveur écoute sur le port 8100"));
         let u = Listener { proto: Proto::Udp, ..l };
         assert!(exposure_message(&u, None).contains("port UDP 8100"));
     }

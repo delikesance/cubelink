@@ -41,21 +41,13 @@ pub fn is_publishable(addr: &SocketAddr) -> bool {
 /// Filtre des adresses publiées dans la DHT (jamais de relais).
 pub fn publish_filter() -> AddrFilter {
     AddrFilter::new(|addrs| {
-        Cow::Owned(
-            addrs
-                .iter()
-                .filter(|a| matches!(a, TransportAddr::Ip(s) if is_publishable(s)))
-                .cloned()
-                .collect(),
-        )
+        Cow::Owned(addrs.iter().filter(|a| matches!(a, TransportAddr::Ip(s) if is_publishable(s))).cloned().collect())
     })
 }
 
 /// Service à donner au constructeur de l'endpoint : publie nos adresses (clé de l'endpoint) et résout celles des pairs.
 pub fn address_lookup() -> iroh_mainline_address_lookup::Builder {
-    DhtAddressLookup::builder()
-        .addr_filter(publish_filter())
-        .republish_delay(REPUBLISH_DELAY)
+    DhtAddressLookup::builder().addr_filter(publish_filter()).republish_delay(REPUBLISH_DELAY)
 }
 
 /// Republication : le service ne réessaie une publication ratée (réseau pas encore prêt au démarrage) qu'à ce rythme ;
@@ -121,21 +113,14 @@ mod tests {
         let start = Instant::now();
         // La publication de A attend l'amorçage de sa DHT : on réessaie jusqu'à 3 minutes.
         let conn = loop {
-            match tokio::time::timeout(
-                Duration::from_secs(20),
-                b.connect(iroh::EndpointAddr::new(a.id()), ALPN),
-            )
-            .await
+            match tokio::time::timeout(Duration::from_secs(20), b.connect(iroh::EndpointAddr::new(a.id()), ALPN)).await
             {
                 Ok(Ok(c)) => break c,
                 r if start.elapsed() < Duration::from_secs(180) => {
                     eprintln!("pas encore ({:?}) : {r:?}", start.elapsed());
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
-                r => panic!(
-                    "A introuvable par la DHT après {:?} : {r:?}",
-                    start.elapsed()
-                ),
+                r => panic!("A introuvable par la DHT après {:?} : {r:?}", start.elapsed()),
             }
         };
         eprintln!("joint par la DHT en {:?}", start.elapsed());

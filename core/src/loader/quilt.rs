@@ -104,10 +104,7 @@ impl QuiltClient {
 
     /// Écrit `<versions_dir>/<id>/<id>.json` (atomique) et télécharge les libraries manquantes ou invalides.
     pub async fn install(&self, profile: &Value, libs_dir: &Path, versions_dir: &Path) -> Result<InstalledProfile> {
-        let id = profile
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::Invalid("profil sans `id`".into()))?;
+        let id = profile.get("id").and_then(Value::as_str).ok_or_else(|| Error::Invalid("profil sans `id`".into()))?;
         if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
             return Err(Error::Invalid(format!("identifiant de profil invalide « {id} »")));
         }
@@ -127,10 +124,8 @@ impl QuiltClient {
     }
 
     async fn ensure_library(&self, lib: &Value, libs_dir: &Path) -> Result<()> {
-        let name = lib
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::Invalid("library sans `name`".into()))?;
+        let name =
+            lib.get("name").and_then(Value::as_str).ok_or_else(|| Error::Invalid("library sans `name`".into()))?;
         let rel = maven_path(name)?;
         if rel.split('/').any(|s| s == "..") {
             return Err(Error::Invalid(format!("chemin de library invalide « {name} »")));
@@ -190,7 +185,6 @@ pub async fn fetch_profile(minecraft: &str, loader_version: &str) -> Result<Valu
 pub async fn install(profile: &Value, libs_dir: &Path, versions_dir: &Path) -> Result<InstalledProfile> {
     QuiltClient::new().install(profile, libs_dir, versions_dir).await
 }
-
 
 /// Fusion profil Quilt + JSON vanilla (mêmes règles que Fabric).
 pub fn merge_with_vanilla(vanilla: &VersionJson, profile: &Value) -> MergedVersion {

@@ -33,7 +33,9 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     let sampler = Sampler::start(game.pid(), "GLFW30");
     host.watch(game.pid());
     assert_eq!(host.view(), (true, true));
-    wait_until("fenetre du faux jeu possedee par la fenetre parente", T, || game.window("GLFW30").is_some_and(|w| owner(w) == parent.hwnd));
+    wait_until("fenetre du faux jeu possedee par la fenetre parente", T, || {
+        game.window("GLFW30").is_some_and(|w| owner(w) == parent.hwnd)
+    });
     let win = game.window("GLFW30").unwrap();
 
     // ---- affichee par le jeu : posee sur la zone de jeu SOUS le rideau ferme, sans cadre, hors barre des taches
@@ -54,7 +56,11 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     assert!(visible(win) && owner(win) == parent.hwnd && !framed(win));
     let (samples, seen) = sampler.stop();
     assert!(samples > 200, "echantillonnage trop maigre pour conclure : {samples}");
-    assert!(seen.is_empty(), "fenetre de jeu autonome apercue avant ou pendant l'adoption ({samples} echantillons) :\n{}", seen.join("\n"));
+    assert!(
+        seen.is_empty(),
+        "fenetre de jeu autonome apercue avant ou pendant l'adoption ({samples} echantillons) :\n{}",
+        seen.join("\n")
+    );
 
     // ---- la zone de jeu change (redimensionnement du launcher) : la fenetre suit
     let small = (20, 60, 500, 300);
@@ -86,7 +92,15 @@ fn jeu_adopte_pose_bascule_et_ferme() {
 
     // ---- journal permanent et evenements
     assert_eq!(events.adopted(), vec!["GLFW30".to_string()], "Adopted une fois par lancement");
-    for needle in ["lancement", "hooks poses", "fenetre detectee (creation) : classe GLFW30", "adoptee en", "posee sur la zone de jeu", "fermeture demandee", "jeu termine"] {
+    for needle in [
+        "lancement",
+        "hooks poses",
+        "fenetre detectee (creation) : classe GLFW30",
+        "adoptee en",
+        "posee sur la zone de jeu",
+        "fermeture demandee",
+        "jeu termine",
+    ] {
         events.assert_logged(needle);
     }
     assert!(events.fallbacks().is_empty(), "aucun repli attendu : {:?}", events.fallbacks());

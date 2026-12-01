@@ -38,7 +38,8 @@ async fn ancien_code_refuse_nouveau_accepte_ami_existant_intact() {
     let old_code = a.st.friend_my_code();
     let new_code = a.st.friend_regenerate_code().unwrap();
     assert_ne!(old_code, new_code);
-    let (old_token, new_token) = (friend_code::parse(&old_code.0).unwrap().token, friend_code::parse(&new_code.0).unwrap().token);
+    let (old_token, new_token) =
+        (friend_code::parse(&old_code.0).unwrap().token, friend_code::parse(&new_code.0).unwrap().token);
     assert_ne!(old_token, new_token, "un jeton neuf, pas seulement de nouvelles adresses");
     assert_eq!(friend_code::parse(&a.st.friend_my_code().0).unwrap().token, new_token);
 

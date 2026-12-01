@@ -381,10 +381,7 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 pub fn default_settings() -> Settings {
@@ -442,7 +439,14 @@ impl AppState {
                 }
             }));
         }
-        let hearth = crate::hearth::HearthRuntime::new(&paths.root, identity.clone(), friends.clone(), instances.clone(), access.clone(), emit.clone())?;
+        let hearth = crate::hearth::HearthRuntime::new(
+            &paths.root,
+            identity.clone(),
+            friends.clone(),
+            instances.clone(),
+            access.clone(),
+            emit.clone(),
+        )?;
         Ok(Self {
             last_seen,
             code_token: Mutex::new(None),
@@ -599,7 +603,10 @@ mod gc_tests {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
         let vanilla = || LoaderSpec { loader: Loader::Vanilla, version: String::new() };
-        let (a, b) = (st.instances.create("A", "1.21.1", vanilla(), 2048).unwrap(), st.instances.create("B", "1.21.1", vanilla(), 2048).unwrap());
+        let (a, b) = (
+            st.instances.create("A", "1.21.1", vanilla(), 2048).unwrap(),
+            st.instances.create("B", "1.21.1", vanilla(), 2048).unwrap(),
+        );
         let (sha_own, p_own) = put(&st, 1);
         let (sha_shared, p_shared) = put(&st, 2);
         link_into(&st.instances.game_dir(&a.id).unwrap(), "mods/own.jar", &p_own).unwrap();

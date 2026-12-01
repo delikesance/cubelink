@@ -9,7 +9,9 @@ use super::Stage;
 #[cfg(target_os = "linux")]
 pub fn x11_reachable() -> bool {
     let allowed = !crate::test_hooks::hooks().test_mode || std::env::var_os("CUBELINK_STAGE_TEST").is_some();
-    std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) && std::env::var_os("CUBELINK_NO_STAGE").is_none() && allowed
+    std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty())
+        && std::env::var_os("CUBELINK_NO_STAGE").is_none()
+        && allowed
 }
 
 /// Identifiant natif de la fenetre du launcher : HWND (Windows).

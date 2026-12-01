@@ -38,7 +38,8 @@ pub type Token = [u8; TOKEN_LEN];
 /// Message affiché pour un code d'une ancienne version (`mcl1-`).
 pub const LEGACY_CODE_MSG: &str = "Ce code ami vient d'une ancienne version de Cubelink : demande à ton ami de mettre l'application à jour, puis de te renvoyer son code (il commence par mcl2-).";
 /// Message affiché pour un code d'une version plus récente que la nôtre.
-pub const NEWER_CODE_MSG: &str = "Ce code ami vient d'une version plus récente de Cubelink : mets l'application à jour.";
+pub const NEWER_CODE_MSG: &str =
+    "Ce code ami vient d'une version plus récente de Cubelink : mets l'application à jour.";
 
 /// Contenu d'un code ami : la clé publique de l'appareil et son jeton courant. Rien d'autre.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +87,8 @@ pub fn encode(p: &FriendCodePayload) -> String {
     let crc = crc16(&buf);
     buf.extend_from_slice(&crc.to_be_bytes());
     let raw = BASE32_NOPAD.encode(&buf).to_ascii_lowercase();
-    let groups: Vec<&str> = raw.as_bytes().chunks(GROUP).map(|c| std::str::from_utf8(c).expect("base32 ascii")).collect();
+    let groups: Vec<&str> =
+        raw.as_bytes().chunks(GROUP).map(|c| std::str::from_utf8(c).expect("base32 ascii")).collect();
     format!("{PREFIX}{}", groups.join("-"))
 }
 
@@ -200,7 +202,12 @@ mod tests {
     #[test]
     fn lien_d_un_autre_schema_ou_action_refuse() {
         let c = encode(&sample());
-        for bad in [format!("https://add/{c}"), format!("cubelink://evil/{c}"), format!("cubelink://add/x/{c}"), format!("cubelink://{c}")] {
+        for bad in [
+            format!("https://add/{c}"),
+            format!("cubelink://evil/{c}"),
+            format!("cubelink://add/x/{c}"),
+            format!("cubelink://{c}"),
+        ] {
             assert!(parse(&bad).is_err(), "{bad}");
         }
     }

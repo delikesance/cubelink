@@ -187,12 +187,20 @@ mod tests {
         assert_eq!(Guards::default(), G);
         assert!((180..=300).contains(&NO_WINDOW_GUARD.as_secs()), "de l'ordre de 3 a 5 minutes");
         assert!(ADOPTION_GUARD < NO_WINDOW_GUARD);
-        assert!(ADOPTION_RETRY * ADOPTION_MIN_ATTEMPTS < ADOPTION_GUARD, "les tentatives minimales tiennent dans le delai");
+        assert!(
+            ADOPTION_RETRY * ADOPTION_MIN_ATTEMPTS < ADOPTION_GUARD,
+            "les tentatives minimales tiennent dans le delai"
+        );
     }
 
     #[test]
     fn aucune_fenetre() {
-        let w = |s: u64, shown: bool| Watched { active: true, since_watch: Some(secs(s)), window_shown: shown, refused: None };
+        let w = |s: u64, shown: bool| Watched {
+            active: true,
+            since_watch: Some(secs(s)),
+            window_shown: shown,
+            refused: None,
+        };
         assert_eq!(verdict(&G, &w(0, false)), None);
         assert_eq!(verdict(&G, &w(239, false)), None, "un gros modpack lent n'est pas ejecte");
         assert_eq!(verdict(&G, &w(240, false)), Some(FallbackReason::NoWindow));
@@ -208,7 +216,12 @@ mod tests {
     #[test]
     fn rien_sans_jeu_surveille() {
         // pas de jeu, jeu deja rendu, jeu termine : aucune garde ne se declenche
-        let w = Watched { active: false, since_watch: Some(secs(100_000)), window_shown: false, refused: Some((secs(100_000), 99)) };
+        let w = Watched {
+            active: false,
+            since_watch: Some(secs(100_000)),
+            window_shown: false,
+            refused: Some((secs(100_000), 99)),
+        };
         assert_eq!(verdict(&G, &w), None);
         // surveille mais sans horodatage (ne devrait pas arriver) : pas de repli sur une duree inconnue
         assert_eq!(verdict(&G, &Watched { active: true, ..Watched::default() }), None);
@@ -216,7 +229,12 @@ mod tests {
 
     #[test]
     fn rattachement_refuse() {
-        let w = |s: u64, attempts: u32| Watched { active: true, since_watch: Some(secs(s + 5)), window_shown: true, refused: Some((secs(s), attempts)) };
+        let w = |s: u64, attempts: u32| Watched {
+            active: true,
+            since_watch: Some(secs(s + 5)),
+            window_shown: true,
+            refused: Some((secs(s), attempts)),
+        };
         assert_eq!(verdict(&G, &w(0, 1)), None);
         assert_eq!(verdict(&G, &w(9, 30)), None, "delai pas encore ecoule");
         assert_eq!(verdict(&G, &w(10, 30)), Some(FallbackReason::AdoptionFailed));
@@ -228,7 +246,8 @@ mod tests {
 
     #[test]
     fn le_refus_passe_avant_l_absence_de_fenetre() {
-        let w = Watched { active: true, since_watch: Some(secs(1000)), window_shown: false, refused: Some((secs(60), 10)) };
+        let w =
+            Watched { active: true, since_watch: Some(secs(1000)), window_shown: false, refused: Some((secs(60), 10)) };
         assert_eq!(verdict(&G, &w), Some(FallbackReason::AdoptionFailed));
         // refus pas encore etabli : l'absence de fenetre affichee decide
         let w = Watched { refused: Some((secs(1), 1)), ..w };
@@ -325,6 +344,9 @@ mod tests {
         assert!(overflows((100, 90, 100, 100), zone), "en haut");
         assert!(overflows((500, 300, 401, 100), zone), "a droite");
         assert!(overflows((500, 300, 100, 401), zone), "en bas");
-        assert!(overflows((525, 269, 870, 519), (300, 200, 960, 540)), "cas mesure : fenetre de jeu plus basse que la zone");
+        assert!(
+            overflows((525, 269, 870, 519), (300, 200, 960, 540)),
+            "cas mesure : fenetre de jeu plus basse que la zone"
+        );
     }
 }

@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = ["core", "p2p", "src-tauri", "host"]
-exclude = ["spike/p2p-tunnel"]
 
 [workspace.package]
 version = "0.1.0"

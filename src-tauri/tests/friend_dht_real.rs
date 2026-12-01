@@ -16,14 +16,8 @@ async fn ajout_d_ami_par_code_court_via_la_dht() {
     let started = std::time::Instant::now();
     a.st.friend_send_request(&code).await.unwrap();
     eprintln!("demande arrivée par la DHT en {:?}", started.elapsed());
-    wait_for("demande chez B", 30, || {
-        b.st.friend_requests(0, 10, None).unwrap().total == 1
-    })
-    .await;
+    wait_for("demande chez B", 30, || b.st.friend_requests(0, 10, None).unwrap().total == 1).await;
     b.st.friend_accept(&a.key()).await.unwrap();
-    wait_for("ami chez A", 30, || {
-        a.st.friends.is_friend(&b.key()).unwrap()
-    })
-    .await;
+    wait_for("ami chez A", 30, || a.st.friends.is_friend(&b.key()).unwrap()).await;
     assert!(b.st.friends.is_friend(&a.key()).unwrap());
 }

@@ -25,11 +25,7 @@ pub(super) struct State {
     pub(super) items: BTreeMap<String, Item>,
 }
 
-pub(super) fn state_of(
-    pack: &MrpackIndex,
-    overrides: &[OverrideEntry],
-    hashes: &[String],
-) -> State {
+pub(super) fn state_of(pack: &MrpackIndex, overrides: &[OverrideEntry], hashes: &[String]) -> State {
     let mut items = BTreeMap::new();
     for (i, f) in pack.files.iter().enumerate() {
         if f.client_unsupported() {
@@ -50,10 +46,7 @@ pub(super) fn state_of(
             o.rel.to_ascii_lowercase(),
             Item {
                 path: o.rel.clone(),
-                digest: Digest {
-                    alg: Alg::Sha512,
-                    hex: hashes[i].clone(),
-                },
+                digest: Digest { alg: Alg::Sha512, hex: hashes[i].clone() },
                 source: Source::Over(i),
                 provenance: None,
             },
@@ -62,8 +55,7 @@ pub(super) fn state_of(
     State { items }
 }
 
-pub(super) const PROTECTED_DIRS: &[&str] =
-    &["saves", "screenshots", "logs", "crash-reports", "backups"];
+pub(super) const PROTECTED_DIRS: &[&str] = &["saves", "screenshots", "logs", "crash-reports", "backups"];
 pub(super) const PROTECTED_FILES: &[&str] = &[
     "options.txt",
     "optionsof.txt",

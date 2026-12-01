@@ -232,7 +232,9 @@ pub fn setup_tray(app: &AppHandle, st: Arc<AppState>) -> tauri::Result<()> {
     b.build(app)?;
     TRAY_BUILT.store(true, Ordering::SeqCst);
     if !tray_host_present() {
-        tracing::warn!("aucun hote StatusNotifier (GNOME sans extension AppIndicator ?) : fermer la fenetre quittera Cubelink");
+        tracing::warn!(
+            "aucun hote StatusNotifier (GNOME sans extension AppIndicator ?) : fermer la fenetre quittera Cubelink"
+        );
     }
     Ok(())
 }

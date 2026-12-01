@@ -23,7 +23,10 @@ async fn invitation_recue_limitee_annulee_et_refusee_si_non_ami() {
     wait_for("invitation reçue", 10, || !guest.st.friend_invites().is_empty()).await;
     let q = guest.st.friend_invites();
     assert_eq!(q.len(), 1);
-    assert_eq!((q[0].public_key.as_str(), q[0].world_name.as_str(), q[0].minecraft.as_str()), (host.key().as_str(), "Monde", "1.21.1"));
+    assert_eq!(
+        (q[0].public_key.as_str(), q[0].world_name.as_str(), q[0].minecraft.as_str()),
+        (host.key().as_str(), "Monde", "1.21.1")
+    );
     assert!(!q[0].name.is_empty());
     assert_eq!(guest.count("friend://invite"), 1);
     assert!(guest.count("friend://invites") >= 1);

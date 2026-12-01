@@ -28,7 +28,10 @@ async fn modrinth_lists_every_compatible_version_newest_first_with_the_installed
     assert_eq!(ids(&list), ["v3beta", "v3", "v2", "v1"], "plus anciennes et pré-versions comprises");
     assert_eq!(list.iter().filter(|v| v.installed).map(|v| v.version_id.as_str()).collect::<Vec<_>>(), ["v2"]);
     assert_eq!((list[0].channel.as_str(), list[1].channel.as_str()), ("beta", "release"));
-    assert_eq!((list[1].name.as_str(), list[1].version_number.as_str(), list[1].published.as_str()), ("Pack 1.4.2", "1.4.2", "2026-04-01T00:00:00Z"));
+    assert_eq!(
+        (list[1].name.as_str(), list[1].version_number.as_str(), list[1].published.as_str()),
+        ("Pack 1.4.2", "1.4.2", "2026-04-01T00:00:00Z")
+    );
 }
 
 #[tokio::test]

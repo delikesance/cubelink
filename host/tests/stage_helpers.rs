@@ -36,8 +36,17 @@ fn fenetres_d_aide_intactes_et_sans_repli() {
     let win = game.window("SDL_app").unwrap();
 
     // les fenetres d'aide arrivent apres la fenetre principale
-    wait_until("fenetres d'aide creees", T, || HELPERS.iter().all(|c| !message_windows_of(game.pid(), c).is_empty() || !windows_of(game.pid(), c).is_empty()));
-    let helpers: Vec<isize> = HELPERS.iter().map(|c| *message_windows_of(game.pid(), c).first().unwrap_or_else(|| panic!("{c} n'est plus une fenetre « message seulement »"))).collect();
+    wait_until("fenetres d'aide creees", T, || {
+        HELPERS.iter().all(|c| !message_windows_of(game.pid(), c).is_empty() || !windows_of(game.pid(), c).is_empty())
+    });
+    let helpers: Vec<isize> = HELPERS
+        .iter()
+        .map(|c| {
+            *message_windows_of(game.pid(), c)
+                .first()
+                .unwrap_or_else(|| panic!("{c} n'est plus une fenetre « message seulement »"))
+        })
+        .collect();
     let styles: Vec<(u32, u32)> = helpers.iter().map(|h| (style(*h), exstyle(*h))).collect();
 
     // la fenetre secondaire, elle, est une candidate : garee, rattachement refuse, signalee une fois, puis laissee tranquille
@@ -55,29 +64,61 @@ fn fenetres_d_aide_intactes_et_sans_repli() {
     let until = adopted_at + ADOPTION_GUARD + Duration::from_millis(2500);
     while Instant::now() < until {
         pump_for(Duration::from_millis(100));
-        assert!(events.fallbacks().is_empty(), "repli a tort {:?} apres l'adoption : {:?}\n{}", adopted_at.elapsed(), events.fallbacks(), events.logs().join("\n"));
+        assert!(
+            events.fallbacks().is_empty(),
+            "repli a tort {:?} apres l'adoption : {:?}\n{}",
+            adopted_at.elapsed(),
+            events.fallbacks(),
+            events.logs().join("\n")
+        );
     }
     assert!(adopted_at.elapsed() >= Duration::from_secs(12));
     assert!(host.staged() && host.in_game());
-    assert!(visible(win) && owner(win) == parent.hwnd && !framed(win), "la fenetre du jeu est restee dans la Scene : visible {}, proprietaire {:#x}, style {:#x}
+    assert!(
+        visible(win) && owner(win) == parent.hwnd && !framed(win),
+        "la fenetre du jeu est restee dans la Scene : visible {}, proprietaire {:#x}, style {:#x}
 {}
-{}", visible(win), owner(win), style(win), desktop_state(parent.hwnd), events.logs().join("
-"));
+{}",
+        visible(win),
+        owner(win),
+        style(win),
+        desktop_state(parent.hwnd),
+        events.logs().join(
+            "
+"
+        )
+    );
     assert_eq!(rect(win), parent.to_screen(zone));
 
     // fenetres d'aide intactes : toujours « message seulement », memes styles, sans proprietaire, jamais affichees
     for ((h, before), class) in helpers.iter().zip(&styles).zip(HELPERS) {
         assert!(exists(*h), "{class} detruite");
-        assert_eq!(message_windows_of(game.pid(), class), vec![*h], "{class} n'est plus une fenetre « message seulement »");
+        assert_eq!(
+            message_windows_of(game.pid(), class),
+            vec![*h],
+            "{class} n'est plus une fenetre « message seulement »"
+        );
         assert!(windows_of(game.pid(), class).is_empty(), "{class} est devenue une fenetre de premier niveau");
         assert_eq!((style(*h), exstyle(*h)), *before, "styles de {class} modifies");
         assert_eq!(owner(*h), 0, "{class} a recu un proprietaire");
         assert!(!visible(*h));
     }
     assert!(exists(aux) && !visible(aux) && owner(aux) == 0);
-    assert_eq!(events.logs().iter().filter(|l| l.contains("fenetre secondaire")).count(), 1, "une ligne de journal, pas une par tentative");
-    assert!(!events.logged("rattachement refuse"), "une fenetre d'aide a ete prise pour une fenetre de jeu :\n{}", events.logs().join("\n"));
-    assert!(!events.logs().iter().any(|l| l.contains("fenetre detectee") && l.contains("classe SDLHelper")), "fenetre d'aide retenue :\n{}", events.logs().join("\n"));
+    assert_eq!(
+        events.logs().iter().filter(|l| l.contains("fenetre secondaire")).count(),
+        1,
+        "une ligne de journal, pas une par tentative"
+    );
+    assert!(
+        !events.logged("rattachement refuse"),
+        "une fenetre d'aide a ete prise pour une fenetre de jeu :\n{}",
+        events.logs().join("\n")
+    );
+    assert!(
+        !events.logs().iter().any(|l| l.contains("fenetre detectee") && l.contains("classe SDLHelper")),
+        "fenetre d'aide retenue :\n{}",
+        events.logs().join("\n")
+    );
     assert_eq!(events.adopted(), vec!["SDL_app".to_string()]);
 
     host.request_close();

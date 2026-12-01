@@ -14,7 +14,10 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONULL,
+    MONITOR_DEFAULTTOPRIMARY,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::debug::dbg;
@@ -26,7 +29,8 @@ use crate::health::{FallbackReason, HostEvent};
 
 /// Bits de cadre seuls : leur retour (plein ecran quitte, F11) est ce qui declenche une correction. `WS_POPUP` n'en fait PAS partie :
 /// le mode integre le pose lui-meme, le tester ici relancerait la correction a chaque synchronisation.
-pub(super) const FRAME_BITS: u32 = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER | WS_DLGFRAME;
+pub(super) const FRAME_BITS: u32 =
+    WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER | WS_DLGFRAME;
 /// Bits de style a retirer a une fenetre de jeu adoptee (legende, bordures, boutons).
 pub(super) const STRIP: u32 = WS_POPUP | FRAME_BITS;
 
@@ -102,7 +106,11 @@ static PLACE_QUEUED: AtomicBool = AtomicBool::new(false);
 
 /// Demarre le fil (une fois, a la creation de l'etat partage).
 pub(super) fn spawn(rx: mpsc::Receiver<Cmd>) -> Result<(), String> {
-    std::thread::Builder::new().name("cubelink-host-game".into()).spawn(move || serve(rx)).map(|_| ()).map_err(|e| e.to_string())
+    std::thread::Builder::new()
+        .name("cubelink-host-game".into())
+        .spawn(move || serve(rx))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// `win` est toujours une fenetre de jeu dont on s'occupe. Faux des qu'elle a ete rendue (repli) ou que son jeu est parti : une
@@ -136,7 +144,15 @@ fn serve(rx: mpsc::Receiver<Cmd>) {
                         if strip_frame(hw(win)) {
                             s.log("cadre remis par le jeu avant la pose : retire hors ecran, puis pose");
                         }
-                        SetWindowPos(hw(win), hw(after), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS);
+                        SetWindowPos(
+                            hw(win),
+                            hw(after),
+                            x,
+                            y,
+                            w,
+                            h,
+                            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
+                        );
                     }
                 }
             }
@@ -150,7 +166,22 @@ fn serve(rx: mpsc::Receiver<Cmd>) {
             },
             Cmd::Hide(win) => {
                 if ours(s, win) {
-                    unsafe { SetWindowPos(hw(win), null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW | SWP_ASYNCWINDOWPOS) };
+                    unsafe {
+                        SetWindowPos(
+                            hw(win),
+                            null_mut(),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE
+                                | SWP_NOSIZE
+                                | SWP_NOZORDER
+                                | SWP_NOACTIVATE
+                                | SWP_HIDEWINDOW
+                                | SWP_ASYNCWINDOWPOS,
+                        )
+                    };
                 }
             }
             Cmd::Place => {
@@ -158,10 +189,26 @@ fn serve(rx: mpsc::Receiver<Cmd>) {
                 let p = std::mem::take(&mut *PLACE.lock().unwrap_or_else(|e| e.into_inner()));
                 unsafe {
                     if let Some((win, (x, y, w, h))) = p.rect.filter(|(win, _)| ours(s, *win)) {
-                        SetWindowPos(hw(win), null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                        SetWindowPos(
+                            hw(win),
+                            null_mut(),
+                            x,
+                            y,
+                            w,
+                            h,
+                            SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                        );
                     }
                     if let Some((win, after)) = p.below.filter(|(win, _)| ours(s, *win)) {
-                        SetWindowPos(hw(win), hw(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                        SetWindowPos(
+                            hw(win),
+                            hw(after),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                        );
                     }
                 }
             }
@@ -203,7 +250,9 @@ fn serve(rx: mpsc::Receiver<Cmd>) {
                     }
                 }
                 if again > 0 {
-                    s.log(format!("repli : {again} fenetre(s) rendue(s) a nouveau (un deplacement en attente l'avait reprise)"));
+                    s.log(format!(
+                        "repli : {again} fenetre(s) rendue(s) a nouveau (un deplacement en attente l'avait reprise)"
+                    ));
                 }
             }
         }
@@ -289,7 +338,9 @@ pub(super) fn clear_region(s: &Shared, wins: Vec<isize>) {
 /// Met en file la restitution de `wins` ; `HostEvent::Fallback` est emis quand elles sont REELLEMENT rendues (un jeu qui ne pompe
 /// pas ses messages retarde donc l'annonce : on n'annonce jamais « ton jeu est dans sa propre fenetre » avant que ce soit vrai).
 pub(super) fn release(s: &Shared, wins: Vec<Returned>, reason: FallbackReason, detail: String) {
-    if let Err(mpsc::SendError(Cmd::Release { reason, detail, .. })) = s.game.send(Cmd::Release { wins, reason, detail }) {
+    if let Err(mpsc::SendError(Cmd::Release { reason, detail, .. })) =
+        s.game.send(Cmd::Release { wins, reason, detail })
+    {
         // fil arrete (ne devrait pas arriver) : l'appelant doit quand meme apprendre que la Scene a renonce
         s.emit(HostEvent::Fallback { reason, detail });
     }
@@ -303,7 +354,11 @@ fn adopt_now(s: &Shared, win: isize) {
         }
         let ms = t.elapsed().as_millis();
         let owned = note_owner(s, win);
-        s.log(format!("fenetre {} adoptee en {ms} ms{}", class_name(hw(win)), if owned { "" } else { " (proprietaire refuse)" }));
+        s.log(format!(
+            "fenetre {} adoptee en {ms} ms{}",
+            class_name(hw(win)),
+            if owned { "" } else { " (proprietaire refuse)" }
+        ));
         // deja visible (adoption tardive) : equivalent d'un affichage
         if IsWindowVisible(hw(win)) != 0 {
             let mut st = s.lock();
@@ -356,8 +411,14 @@ fn note_owner(s: &Shared, win: isize) -> bool {
         }
     };
     match note {
-        Note::Refused => s.log(format!("rattachement refuse : proprietaire de la fenetre = {owner:#x} (attendu {:#x}), nouvelles tentatives", s.parent)),
-        Note::Shrugged => s.log(format!("fenetre secondaire ({}) non rattachee : sans consequence, la fenetre du jeu est dans la Scene", unsafe { class_name(hw(win)) })),
+        Note::Refused => s.log(format!(
+            "rattachement refuse : proprietaire de la fenetre = {owner:#x} (attendu {:#x}), nouvelles tentatives",
+            s.parent
+        )),
+        Note::Shrugged => s.log(format!(
+            "fenetre secondaire ({}) non rattachee : sans consequence, la fenetre du jeu est dans la Scene",
+            unsafe { class_name(hw(win)) }
+        )),
         Note::Nothing => {}
     }
     owned
@@ -396,7 +457,15 @@ pub(super) unsafe fn hide_from_taskbar(win: HWND) {
         ShowWindow(win, SW_HIDE);
     }
     SetWindowLongPtrW(win, GWL_EXSTYLE, want as isize);
-    SetWindowPos(win, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    SetWindowPos(
+        win,
+        null_mut(),
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+    );
     if visible {
         ShowWindow(win, SW_SHOWNA);
     }
@@ -450,13 +519,29 @@ unsafe fn fix_now(s: &Shared, g: HWND, parent: isize, region: Option<(i32, i32, 
         SetWindowLongPtrW(g, GWLP_HWNDPARENT, parent);
         // Aller-retour synchrone vers le jeu : quand il revient, le jeu a traite le changement. Le proprietaire relu plus bas est
         // donc celui qui tient vraiment, pas une valeur que le jeu s'apprete a defaire.
-        SetWindowPos(g, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        SetWindowPos(
+            g,
+            null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
     let style = GetWindowLongPtrW(g, GWL_STYLE) as u32;
     // `IsWindow` relu APRES le style : une fenetre detruite entre-temps rend un style nul, qui n'est pas un cadre remis
     if (style & FRAME_BITS != 0 || style & WS_POPUP == 0) && IsWindow(g) != 0 {
         SetWindowLongPtrW(g, GWL_STYLE, ((style & !STRIP) | WS_POPUP) as isize);
-        SetWindowPos(g, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        SetWindowPos(
+            g,
+            null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
         if style & FRAME_BITS != 0 {
             log_style_fix(s);
         }
@@ -543,13 +628,22 @@ unsafe fn give_back(parent: isize, r: &Returned) {
         let (x, y, w, h) = returned_rect(work_area(parent), (ow, oh));
         // devant le launcher ; le premier plan seulement si le joueur etait dans le launcher (jamais de vol de focus a une autre application)
         let front = GetForegroundWindow() == hw(parent);
-        SetWindowPos(g, HWND_TOP, x, y, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW | if front { 0 } else { SWP_NOACTIVATE });
+        SetWindowPos(
+            g,
+            HWND_TOP,
+            x,
+            y,
+            w,
+            h,
+            SWP_FRAMECHANGED | SWP_SHOWWINDOW | if front { 0 } else { SWP_NOACTIVATE },
+        );
         if front {
             SetForegroundWindow(g);
         }
     } else {
         // releve hors ecran (ne devrait pas arriver : la detection precede le garage) : place visible quand meme
-        let (x, y, w, h) = if ox <= -30000 || oy <= -30000 { returned_rect(work_area(parent), (ow, oh)) } else { (ox, oy, ow, oh) };
+        let (x, y, w, h) =
+            if ox <= -30000 || oy <= -30000 { returned_rect(work_area(parent), (ow, oh)) } else { (ox, oy, ow, oh) };
         SetWindowPos(g, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 }
@@ -578,7 +672,12 @@ fn release_now(s: &Shared, wins: Vec<Returned>, reason: FallbackReason, detail: 
     for r in &alive {
         unsafe { give_back(s.parent, r) };
     }
-    s.log(format!("repli ({}) : {} fenetre(s) rendue(s) au jeu en {} ms", reason.as_str(), alive.len(), t.elapsed().as_millis()));
+    s.log(format!(
+        "repli ({}) : {} fenetre(s) rendue(s) au jeu en {} ms",
+        reason.as_str(),
+        alive.len(),
+        t.elapsed().as_millis()
+    ));
     s.emit(HostEvent::Fallback { reason, detail });
     if alive.is_empty() {
         return;

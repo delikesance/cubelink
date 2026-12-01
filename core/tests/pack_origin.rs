@@ -42,12 +42,17 @@ async fn imported_mrpack_gets_exact_origin_and_art_not_the_homonym() {
     let index = StoreIndex::open(store.join("index.db")).unwrap();
     let instances = InstanceStore::new(d.path().join("instances"));
     let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-    let p = Providers { modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"), cf: CfApi::with_base(cf.uri(), "k"), allow_loopback: true };
+    let p = Providers {
+        modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"),
+        cf: CfApi::with_base(cf.uri(), "k"),
+        allow_loopback: true,
+    };
 
     // Vrai .mrpack sur le disque, importé par le vrai flux d'import.
     let file = write_mrpack(d.path(), "pack");
     let opts = ImportOptions { allowed_hosts: vec!["127.0.0.1".into()], allow_http: true, ..Default::default() };
-    let inst = mrpack::import(&file, &instances, &store, &index, &opts, None, Arc::new(AtomicBool::new(false))).await.unwrap();
+    let inst =
+        mrpack::import(&file, &instances, &store, &index, &opts, None, Arc::new(AtomicBool::new(false))).await.unwrap();
     assert_eq!(inst.pack, None);
     assert_eq!(std::fs::read(instances.game_dir(&inst.id).unwrap().join("config/x.toml")).unwrap(), b"a=1");
 
@@ -55,7 +60,9 @@ async fn imported_mrpack_gets_exact_origin_and_art_not_the_homonym() {
     let sha1 = core_lib::unknown_mods::sha1_hex(&std::fs::read(&file).unwrap());
     Mock::given(method("GET"))
         .and(path(format!("/v2/version_file/{sha1}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "VER1", "project_id": "VRAI", "version_number": "2.0", "files": [], "dependencies": []})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"id": "VER1", "project_id": "VRAI", "version_number": "2.0", "files": [], "dependencies": []}),
+        ))
         .mount(&mr)
         .await;
     Mock::given(method("GET"))
@@ -66,10 +73,16 @@ async fn imported_mrpack_gets_exact_origin_and_art_not_the_homonym() {
         .await;
     Mock::given(method("GET"))
         .and(path("/v2/project/VRAI"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "VRAI", "title": "Le vrai pack", "icon_url": format!("{}/img/icon", mr.uri())})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"id": "VRAI", "title": "Le vrai pack", "icon_url": format!("{}/img/icon", mr.uri())}),
+        ))
         .mount(&mr)
         .await;
-    Mock::given(method("GET")).and(path("/img/icon")).respond_with(ResponseTemplate::new(200).set_body_bytes(PNG.to_vec())).mount(&mr).await;
+    Mock::given(method("GET"))
+        .and(path("/img/icon"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(PNG.to_vec()))
+        .mount(&mr)
+        .await;
 
     let origin = resolve_pack_origin(&p, &file).await.expect("le fichier est connu de Modrinth");
     assert_eq!(origin, PackOrigin { source: "modrinth".into(), project_id: "VRAI".into(), version_id: "VER1".into() });
@@ -78,11 +91,17 @@ async fn imported_mrpack_gets_exact_origin_and_art_not_the_homonym() {
     // Illustration : projet exact, sans recherche par nom (le faux serveur échoue si /v2/search est appelé).
     let with_art = lookup_and_apply(&p, &instances, &inst.id, true).await.unwrap();
     let art = with_art.art.clone().unwrap();
-    assert_eq!((art.source.as_str(), art.project_id.as_str(), art.title.as_str()), ("modrinth", "VRAI", "Le vrai pack"));
+    assert_eq!(
+        (art.source.as_str(), art.project_id.as_str(), art.title.as_str()),
+        ("modrinth", "VRAI", "Le vrai pack")
+    );
     assert!(instances.art_dir(&inst.id).unwrap().join(art.icon.as_deref().unwrap()).is_file());
 
     // Sur le disque : l'origine et l'art cohabitent dans instance.json, y compris après un rechargement.
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("instances").join(&inst.id).join("instance.json")).unwrap()).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(d.path().join("instances").join(&inst.id).join("instance.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(raw["pack"], json!({"source": "modrinth", "project_id": "VRAI", "version_id": "VER1"}));
     assert_eq!(raw["art"]["project_id"], "VRAI");
     let reloaded = InstanceStore::new(d.path().join("instances")).get(&inst.id).unwrap();
@@ -92,6 +111,10 @@ async fn imported_mrpack_gets_exact_origin_and_art_not_the_homonym() {
     let other = write_mrpack(d.path(), "maison");
     let unknown_mr = MockServer::start().await;
     Mock::given(method("GET")).respond_with(ResponseTemplate::new(404)).mount(&unknown_mr).await;
-    let p2 = Providers { modrinth: ModrinthClient::with_base_url(format!("{}/v2", unknown_mr.uri()), "test"), cf: CfApi::with_base(cf.uri(), "k"), allow_loopback: true };
+    let p2 = Providers {
+        modrinth: ModrinthClient::with_base_url(format!("{}/v2", unknown_mr.uri()), "test"),
+        cf: CfApi::with_base(cf.uri(), "k"),
+        allow_loopback: true,
+    };
     assert_eq!(resolve_pack_origin(&p2, &other).await, None);
 }

@@ -28,11 +28,7 @@ fn invalid(msg: impl Into<String>) -> Error {
     Error::Invalid(format!("natives : {}", msg.into()))
 }
 
-pub fn extract_natives(
-    libs: &[Library],
-    libs_dir: &Path,
-    natives_dir: &Path,
-) -> Result<ExtractReport> {
+pub fn extract_natives(libs: &[Library], libs_dir: &Path, natives_dir: &Path) -> Result<ExtractReport> {
     extract_with_limits(libs, libs_dir, natives_dir, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES)
 }
 
@@ -76,20 +72,14 @@ fn extract_with_limits(
         let file = match fs::File::open(&jar) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(Error::NotFound(format!(
-                    "jar natif {} ({})",
-                    lib.name,
-                    jar.display()
-                )))
+                return Err(Error::NotFound(format!("jar natif {} ({})", lib.name, jar.display())))
             }
             Err(e) => return Err(e.into()),
         };
-        let mut zip = zip::ZipArchive::new(file)
-            .map_err(|e| invalid(format!("archive {} illisible : {e}", lib.name)))?;
+        let mut zip =
+            zip::ZipArchive::new(file).map_err(|e| invalid(format!("archive {} illisible : {e}", lib.name)))?;
         for i in 0..zip.len() {
-            let mut entry = zip
-                .by_index(i)
-                .map_err(|e| invalid(format!("archive {} : {e}", lib.name)))?;
+            let mut entry = zip.by_index(i).map_err(|e| invalid(format!("archive {} : {e}", lib.name)))?;
             let name = entry
                 .name()
                 .map_err(|e| invalid(format!("archive {} : nom d'entrée illisible : {e}", lib.name)))?
@@ -105,11 +95,7 @@ fn extract_with_limits(
                 continue;
             }
             let rel_str = rel.to_string_lossy().replace('\\', "/");
-            if lib
-                .extract_excludes
-                .iter()
-                .any(|p| rel_str.starts_with(p.trim_start_matches('/')))
-            {
+            if lib.extract_excludes.iter().any(|p| rel_str.starts_with(p.trim_start_matches('/'))) {
                 report.skipped += 1;
                 continue;
             }
@@ -191,11 +177,7 @@ mod tests {
     #[test]
     fn nominal_and_excludes() {
         let (_t, libs, nat) = setup();
-        make_zip(
-            &libs,
-            "a.jar",
-            &[("lwjgl.dll", b"dll"), ("sub/x.so", b"so"), ("META-INF/MANIFEST.MF", b"m")],
-        );
+        make_zip(&libs, "a.jar", &[("lwjgl.dll", b"dll"), ("sub/x.so", b"so"), ("META-INF/MANIFEST.MF", b"m")]);
         let l = [lib("a.jar", &["META-INF/"])];
         let r = extract_natives(&l, &libs, &nat).unwrap();
         assert_eq!(r.extracted, 2);

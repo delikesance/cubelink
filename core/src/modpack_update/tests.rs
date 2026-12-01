@@ -35,7 +35,11 @@ async fn env() -> Env {
     let idx = StoreIndex::open(store.join("index.db")).unwrap();
     let server = MockServer::start().await;
     for c in [A1, A2, B1, C1, D1] {
-        Mock::given(method("GET")).and(path(format!("/{}", &sha512(c)[..16]))).respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/{}", &sha512(c)[..16])))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec()))
+            .mount(&server)
+            .await;
     }
     Env { instances: InstanceStore::new(tmp.path().join("instances")), tmp, store, idx, server }
 }
@@ -50,7 +54,14 @@ fn opts() -> ImportOptions {
 }
 
 /// `.mrpack` : `files` = (chemin, contenu servi par le faux serveur), `overrides` = (chemin dans le zip, contenu).
-fn pack(e: &Env, name: &str, version: &str, loader_version: &str, files: &[(&str, &[u8])], overrides: &[(&str, &[u8])]) -> PathBuf {
+fn pack(
+    e: &Env,
+    name: &str,
+    version: &str,
+    loader_version: &str,
+    files: &[(&str, &[u8])],
+    overrides: &[(&str, &[u8])],
+) -> PathBuf {
     let files: Vec<serde_json::Value> = files
         .iter()
         .map(|(p, c)| {
@@ -81,14 +92,29 @@ fn origin(v: &str) -> PackOrigin {
 
 /// Installe `v1` comme le fait « Parcourir » : import, puis origine enregistrée.
 async fn install(e: &Env, v1: &Path) -> (Instance, PathBuf) {
-    let inst = mrpack::import(v1, &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false))).await.unwrap();
+    let inst = mrpack::import(v1, &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
     let inst = e.instances.set_pack(&inst.id, Some(origin("v1"))).unwrap();
     let g = e.instances.game_dir(&inst.id).unwrap();
     (inst, g)
 }
 
 async fn update(e: &Env, id: &str, v1: &Path, v2: &Path) -> Result<ModpackUpdateResult> {
-    apply(&e.instances, id, Some(v1), v2, origin("v2"), &CfResolver::new(), &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false))).await
+    apply(
+        &e.instances,
+        id,
+        Some(v1),
+        v2,
+        origin("v2"),
+        &CfResolver::new(),
+        &e.store,
+        &e.idx,
+        &opts(),
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
 }
 
 /// Photographie du dossier de jeu : chemin -> contenu, sans le dossier de sauvegarde.
@@ -118,8 +144,22 @@ fn refs(e: &Env) -> BTreeMap<String, u32> {
 
 /// v1 : a1, b, d + config ; v2 : a2 (remplace a1), b (inchangé), c (ajouté), d retiré + config changée.
 fn v1v2(e: &Env) -> (PathBuf, PathBuf) {
-    let v1 = pack(e, "v1", "v1", "0.16.5", &[("mods/a.jar", A1), ("mods/b.jar", B1), ("mods/d.jar", D1)], &[("overrides/config/x.toml", CFG1), ("overrides/config/y.toml", b"y=1")]);
-    let v2 = pack(e, "v2", "v2", "0.16.5", &[("mods/a.jar", A2), ("mods/b.jar", B1), ("mods/c.jar", C1)], &[("overrides/config/x.toml", CFG2), ("overrides/config/y.toml", b"y=1")]);
+    let v1 = pack(
+        e,
+        "v1",
+        "v1",
+        "0.16.5",
+        &[("mods/a.jar", A1), ("mods/b.jar", B1), ("mods/d.jar", D1)],
+        &[("overrides/config/x.toml", CFG1), ("overrides/config/y.toml", b"y=1")],
+    );
+    let v2 = pack(
+        e,
+        "v2",
+        "v2",
+        "0.16.5",
+        &[("mods/a.jar", A2), ("mods/b.jar", B1), ("mods/c.jar", C1)],
+        &[("overrides/config/x.toml", CFG2), ("overrides/config/y.toml", b"y=1")],
+    );
     (v1, v2)
 }
 
@@ -245,7 +285,14 @@ async fn failed_download_leaves_the_instance_untouched() {
     let e = env().await;
     let (v1, _) = v1v2(&e);
     // v2 demande un mod que le faux serveur ne sert pas (404) : rien ne doit bouger.
-    let v2 = pack(&e, "v2bad", "v2", "0.16.5", &[("mods/a.jar", A2), ("mods/b.jar", B1), ("mods/zzz.jar", b"introuvable")], &[("overrides/config/x.toml", CFG2)]);
+    let v2 = pack(
+        &e,
+        "v2bad",
+        "v2",
+        "0.16.5",
+        &[("mods/a.jar", A2), ("mods/b.jar", B1), ("mods/zzz.jar", b"introuvable")],
+        &[("overrides/config/x.toml", CFG2)],
+    );
     let (inst, g) = install(&e, &v1).await;
     let before = snapshot(&g);
     assert!(update(&e, &inst.id, &v1, &v2).await.is_err());
@@ -264,7 +311,13 @@ async fn saves_and_options_in_the_new_overrides_are_never_written() {
         "v2",
         "0.16.5",
         &[("mods/a.jar", A1)],
-        &[("overrides/saves/Monde/level.dat", b"pack"), ("overrides/options.txt", b"fov:30"), ("overrides/servers.dat", b"s"), ("overrides/config/ok.toml", b"ok=1"), ("client-overrides/logs/latest.log", b"l")],
+        &[
+            ("overrides/saves/Monde/level.dat", b"pack"),
+            ("overrides/options.txt", b"fov:30"),
+            ("overrides/servers.dat", b"s"),
+            ("overrides/config/ok.toml", b"ok=1"),
+            ("client-overrides/logs/latest.log", b"l"),
+        ],
     );
     let (inst, g) = install(&e, &v1).await;
     std::fs::write(g.join("options.txt"), b"fov:90").unwrap();
@@ -279,7 +332,14 @@ async fn saves_and_options_in_the_new_overrides_are_never_written() {
 async fn player_file_at_a_new_path_wins() {
     let e = env().await;
     let v1 = pack(&e, "v1", "v1", "0.16.5", &[("mods/a.jar", A1)], &[]);
-    let v2 = pack(&e, "v2", "v2", "0.16.5", &[("mods/a.jar", A1), ("mods/c.jar", C1)], &[("overrides/config/n.toml", b"pack")]);
+    let v2 = pack(
+        &e,
+        "v2",
+        "v2",
+        "0.16.5",
+        &[("mods/a.jar", A1), ("mods/c.jar", C1)],
+        &[("overrides/config/n.toml", b"pack")],
+    );
     let (inst, g) = install(&e, &v1).await;
     std::fs::write(g.join("mods/c.jar"), b"c du joueur").unwrap();
     std::fs::create_dir_all(g.join("config")).unwrap();
@@ -298,7 +358,20 @@ async fn refuses_minecraft_or_loader_kind_change_and_foreign_project() {
     let before = snapshot(&g);
     // Autre projet.
     let other = PackOrigin { source: "modrinth".into(), project_id: "AUTRE".into(), version_id: "v2".into() };
-    let r = apply(&e.instances, &inst.id, Some(&v1), &v2, other, &CfResolver::new(), &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false))).await;
+    let r = apply(
+        &e.instances,
+        &inst.id,
+        Some(&v1),
+        &v2,
+        other,
+        &CfResolver::new(),
+        &e.store,
+        &e.idx,
+        &opts(),
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await;
     assert!(matches!(r, Err(Error::Invalid(_))));
     // Autre loader (neoforge) : refus.
     let neo = {
@@ -371,7 +444,11 @@ async fn provenance_follows_the_update_and_the_undo() {
     let e = env().await;
     let (v1, v2) = v1v2(&e);
     let (inst, g) = install(&e, &v1).await;
-    mods::record_provenance(&g, &[("a.jar".into(), prov("PA")), ("d.jar".into(), prov("PD")), ("b.jar".into(), prov("PB"))]).unwrap();
+    mods::record_provenance(
+        &g,
+        &[("a.jar".into(), prov("PA")), ("d.jar".into(), prov("PD")), ("b.jar".into(), prov("PB"))],
+    )
+    .unwrap();
     let before = mods::read_provenance(&g);
     // Les URLs de test ne sont pas celles du CDN : on pose la provenance que l'index en aurait déduite.
     let mut p = prepare(&e.instances.get(&inst.id).unwrap(), &v1, &v2, &origin("v2"), &opts()).unwrap();
@@ -384,7 +461,19 @@ async fn provenance_follows_the_update_and_the_undo() {
         p.old_state.items.get_mut(k).unwrap().provenance = Some(prov(id));
     }
     let inst = e.instances.get(&inst.id).unwrap();
-    let r = apply_prepared(&e.instances, &inst, p, origin("v2"), &e.store, &e.idx, &opts(), &None, &Arc::new(AtomicBool::new(false))).await.unwrap();
+    let r = apply_prepared(
+        &e.instances,
+        &inst,
+        p,
+        origin("v2"),
+        &e.store,
+        &e.idx,
+        &opts(),
+        &None,
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
     let now = mods::read_provenance(&g);
     assert_eq!(now.get("a.jar"), Some(&prov("PA")));
     assert_eq!(now.get("c.jar"), Some(&prov("PC")));
@@ -408,7 +497,19 @@ async fn disabled_mod_stays_disabled_in_its_new_version() {
     let i = p.new_idx.files.iter().position(|f| f.path == "mods/a-2.jar").unwrap();
     p.new_idx.files[i].provenance = Some(prov("PA"));
     let inst = e.instances.get(&inst.id).unwrap();
-    let r = apply_prepared(&e.instances, &inst, p, origin("v2"), &e.store, &e.idx, &opts(), &None, &Arc::new(AtomicBool::new(false))).await.unwrap();
+    let r = apply_prepared(
+        &e.instances,
+        &inst,
+        p,
+        origin("v2"),
+        &e.store,
+        &e.idx,
+        &opts(),
+        &None,
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
     assert_eq!((r.added, r.removed), (1, 1));
     assert!(g.join("mods/a-2.jar.disabled").is_file() && !g.join("mods/a-2.jar").exists());
     assert!(!g.join("mods/a-1.jar.disabled").exists());
@@ -429,7 +530,19 @@ async fn a_newer_player_version_of_the_same_mod_is_not_duplicated() {
     let mut p = prepare(&e.instances.get(&inst.id).unwrap(), &v1, &v2, &origin("v2"), &opts()).unwrap();
     p.new_state.items.get_mut("mods/a-2.jar").unwrap().provenance = Some(prov("PA"));
     let inst = e.instances.get(&inst.id).unwrap();
-    let r = apply_prepared(&e.instances, &inst, p, origin("v2"), &e.store, &e.idx, &opts(), &None, &Arc::new(AtomicBool::new(false))).await.unwrap();
+    let r = apply_prepared(
+        &e.instances,
+        &inst,
+        p,
+        origin("v2"),
+        &e.store,
+        &e.idx,
+        &opts(),
+        &None,
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
     assert_eq!(r.added, 0);
     assert_eq!(r.kept, vec!["mods/a-joueur.jar".to_string()]);
     assert!(!g.join("mods/a-2.jar").exists());
@@ -437,7 +550,16 @@ async fn a_newer_player_version_of_the_same_mod_is_not_duplicated() {
 
 #[test]
 fn protected_paths() {
-    for p in ["saves/x/level.dat", "screenshots/a.png", "logs/latest.log", "options.txt", "servers.dat", "mods/.cubelink-backup/x/a.jar", ".cubelink-pack-backup/x", "Options.TXT"] {
+    for p in [
+        "saves/x/level.dat",
+        "screenshots/a.png",
+        "logs/latest.log",
+        "options.txt",
+        "servers.dat",
+        "mods/.cubelink-backup/x/a.jar",
+        ".cubelink-pack-backup/x",
+        "Options.TXT",
+    ] {
         assert!(protected(p), "{p}");
     }
     for p in ["config/options.txt", "mods/a.jar", "saves", "resourcepacks/x.zip", "config/saves.toml"] {
@@ -448,7 +570,11 @@ fn protected_paths() {
 // ---------- Détection ----------
 
 pub(super) fn providers(mr: &MockServer) -> Providers {
-    Providers { modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"), cf: CfApi::with_base("http://127.0.0.1:1", ""), allow_loopback: true }
+    Providers {
+        modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"),
+        cf: CfApi::with_base("http://127.0.0.1:1", ""),
+        allow_loopback: true,
+    }
 }
 
 pub(super) fn installed_inst(version: &str, source: &str) -> Instance {
@@ -474,7 +600,11 @@ pub(super) fn ver(id: &str, number: &str, date: &str, kind: &str) -> serde_json:
 }
 
 pub(super) async fn serve_versions(mr: &MockServer, list: Vec<serde_json::Value>) {
-    Mock::given(method("GET")).and(path("/v2/project/PROJ/version")).respond_with(ResponseTemplate::new(200).set_body_json(list)).mount(mr).await;
+    Mock::given(method("GET"))
+        .and(path("/v2/project/PROJ/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(list))
+        .mount(mr)
+        .await;
 }
 
 #[tokio::test]
@@ -502,7 +632,14 @@ async fn check_proposes_the_newest_release_only() {
 #[tokio::test]
 async fn check_proposes_a_beta_when_the_installed_one_is_a_beta() {
     let mr = MockServer::start().await;
-    serve_versions(&mr, vec![ver("v2b", "2.0-beta.2", "2026-05-01T00:00:00Z", "beta"), ver("v1b", "2.0-beta.1", "2026-04-01T00:00:00Z", "beta")]).await;
+    serve_versions(
+        &mr,
+        vec![
+            ver("v2b", "2.0-beta.2", "2026-05-01T00:00:00Z", "beta"),
+            ver("v1b", "2.0-beta.1", "2026-04-01T00:00:00Z", "beta"),
+        ],
+    )
+    .await;
     let u = check(&providers(&mr), &installed_inst("v1b", "modrinth")).await.unwrap().unwrap();
     assert_eq!(u.version_id, "v2b");
 }
@@ -520,14 +657,22 @@ async fn check_is_none_without_modrinth_origin_and_errors_on_network_failure() {
     Mock::given(method("GET")).and(path("/v2/version/gone")).respond_with(ResponseTemplate::new(404)).mount(&mr).await;
     assert_eq!(check(&p, &installed_inst("gone", "modrinth")).await.unwrap(), None);
     // Hors ligne : erreur (l'appelant l'ignore).
-    let dead = Providers { modrinth: ModrinthClient::with_base_url("http://127.0.0.1:1/v2", "test"), cf: CfApi::with_base("http://127.0.0.1:1", ""), allow_loopback: true };
+    let dead = Providers {
+        modrinth: ModrinthClient::with_base_url("http://127.0.0.1:1/v2", "test"),
+        cf: CfApi::with_base("http://127.0.0.1:1", ""),
+        allow_loopback: true,
+    };
     assert!(check(&dead, &installed_inst("v1", "modrinth")).await.is_err());
 }
 
 #[tokio::test]
 async fn check_uses_the_api_date_when_installed_version_is_not_in_the_filtered_list() {
     let mr = MockServer::start().await;
-    serve_versions(&mr, vec![ver("v2", "2", "2026-05-01T00:00:00Z", "release"), ver("v0", "0.9", "2025-01-01T00:00:00Z", "release")]).await;
+    serve_versions(
+        &mr,
+        vec![ver("v2", "2", "2026-05-01T00:00:00Z", "release"), ver("v0", "0.9", "2025-01-01T00:00:00Z", "release")],
+    )
+    .await;
     Mock::given(method("GET"))
         .and(path("/v2/version/vold"))
         .respond_with(ResponseTemplate::new(200).set_body_json(ver("vold", "0.5", "2024-01-01T00:00:00Z", "release")))
@@ -540,9 +685,17 @@ async fn check_uses_the_api_date_when_installed_version_is_not_in_the_filtered_l
 #[tokio::test]
 async fn failure_while_applying_puts_everything_back() {
     let e = env().await;
-    let v1 = pack(&e, "v1", "v1", "0.16.5", &[("mods/a.jar", A1), ("mods/d.jar", D1)], &[("overrides/config/x.toml", CFG1)]);
+    let v1 =
+        pack(&e, "v1", "v1", "0.16.5", &[("mods/a.jar", A1), ("mods/d.jar", D1)], &[("overrides/config/x.toml", CFG1)]);
     // v2 : a remplacé, d retiré, x.toml changé, et un nouvel override sous `config/sub/` que le joueur bloque avec un FICHIER `config/sub`.
-    let v2 = pack(&e, "v2", "v2", "0.16.5", &[("mods/a.jar", A2)], &[("overrides/config/x.toml", CFG2), ("overrides/config/sub/n.toml", b"n")]);
+    let v2 = pack(
+        &e,
+        "v2",
+        "v2",
+        "0.16.5",
+        &[("mods/a.jar", A2)],
+        &[("overrides/config/x.toml", CFG2), ("overrides/config/sub/n.toml", b"n")],
+    );
     let (inst, g) = install(&e, &v1).await;
     std::fs::write(g.join("config/sub"), b"un fichier, pas un dossier").unwrap();
     let (before, refs_before) = (snapshot(&g), refs(&e));
@@ -571,7 +724,10 @@ async fn revert_never_deletes_an_original_that_was_not_moved_yet() {
         loader_from: inst.loader.clone(),
         loader_to: inst.loader.clone(),
         // d.jar déjà déplacé, a.jar pas encore : seul d.jar est dans la sauvegarde.
-        moved: vec![Moved { rel: "mods/a.jar".into(), provenance: None }, Moved { rel: "mods/d.jar".into(), provenance: None }],
+        moved: vec![
+            Moved { rel: "mods/a.jar".into(), provenance: None },
+            Moved { rel: "mods/d.jar".into(), provenance: None },
+        ],
         added: vec![Added { rel: "mods/a.jar".into(), digest, sha256: None, prov_key: None }],
     };
     std::fs::create_dir_all(bdir.join("files/mods")).unwrap();
@@ -587,13 +743,32 @@ async fn unreachable_tolerant_file_is_reported_missing_and_the_rest_is_applied()
     let e = env().await;
     let (v1, _) = v1v2(&e);
     // Mod CurseForge non redistribuable : introuvable (404), marqué « tolérant » comme à l'import CurseForge.
-    let v2 = pack(&e, "v2cf", "v2", "0.16.5", &[("mods/a.jar", A2), ("mods/b.jar", B1), ("mods/restreint.jar", b"introuvable")], &[]);
+    let v2 = pack(
+        &e,
+        "v2cf",
+        "v2",
+        "0.16.5",
+        &[("mods/a.jar", A2), ("mods/b.jar", B1), ("mods/restreint.jar", b"introuvable")],
+        &[],
+    );
     let (inst, g) = install(&e, &v1).await;
     let mut p = prepare(&e.instances.get(&inst.id).unwrap(), &v1, &v2, &origin("v2"), &opts()).unwrap();
     let i = p.new_idx.files.iter().position(|f| f.path == "mods/restreint.jar").unwrap();
     p.new_idx.files[i].tolerant = true;
     let inst = e.instances.get(&inst.id).unwrap();
-    let r = apply_prepared(&e.instances, &inst, p, origin("v2"), &e.store, &e.idx, &opts(), &None, &Arc::new(AtomicBool::new(false))).await.unwrap();
+    let r = apply_prepared(
+        &e.instances,
+        &inst,
+        p,
+        origin("v2"),
+        &e.store,
+        &e.idx,
+        &opts(),
+        &None,
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
     assert_eq!(r.missing, vec!["mods/restreint.jar".to_string()]);
     assert_eq!(std::fs::read(g.join("mods/a.jar")).unwrap(), A2);
     assert!(!g.join("mods/restreint.jar").exists());

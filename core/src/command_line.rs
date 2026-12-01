@@ -32,12 +32,22 @@ mod tests {
     #[test]
     fn un_argument_avec_espaces_reste_un_seul_argument() {
         // Argument réel de Fabric : sa valeur commence et finit par un espace.
-        round_trip("/usr/bin/java", &["-Xmx4G", "-DFabricMcEmu= net.minecraft.client.main.Main ", "net.fabricmc.loader.impl.launch.knot.KnotClient"]);
+        round_trip(
+            "/usr/bin/java",
+            &[
+                "-Xmx4G",
+                "-DFabricMcEmu= net.minecraft.client.main.Main ",
+                "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            ],
+        );
     }
 
     #[test]
     fn argument_vide_apostrophes_guillemets_et_chemin_windows() {
-        round_trip("C:\\Program Files\\Java\\bin\\java.exe", &["", "l'eau", "dit \"bonjour\"", "C:\\Users\\moi\\.minecraft"]);
+        round_trip(
+            "C:\\Program Files\\Java\\bin\\java.exe",
+            &["", "l'eau", "dit \"bonjour\"", "C:\\Users\\moi\\.minecraft"],
+        );
     }
 
     #[test]

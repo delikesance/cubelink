@@ -101,8 +101,8 @@ impl XboxClient {
         if status != 200 {
             return Err(http_error("Xbox Live", status, &text));
         }
-        let r: XblResponse = serde_json::from_str(&text)
-            .map_err(|e| Error::Auth(format!("réponse Xbox Live invalide : {e}")))?;
+        let r: XblResponse =
+            serde_json::from_str(&text).map_err(|e| Error::Auth(format!("réponse Xbox Live invalide : {e}")))?;
         Ok(r.token)
     }
 
@@ -120,8 +120,8 @@ impl XboxClient {
         if status != 200 {
             return Err(http_error("XSTS", status, &text));
         }
-        let r: XblResponse = serde_json::from_str(&text)
-            .map_err(|e| Error::Auth(format!("réponse XSTS invalide : {e}")))?;
+        let r: XblResponse =
+            serde_json::from_str(&text).map_err(|e| Error::Auth(format!("réponse XSTS invalide : {e}")))?;
         let uhs = r
             .display_claims
             .and_then(|c| c.xui.into_iter().next())
@@ -246,10 +246,7 @@ mod tests {
     #[tokio::test]
     async fn server_error_500() {
         let s = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&s)
-            .await;
+        Mock::given(method("POST")).respond_with(ResponseTemplate::new(500)).mount(&s).await;
         assert!(matches!(client(&s).authenticate("mstoken").await, Err(Error::Network(_))));
     }
 

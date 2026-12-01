@@ -6,8 +6,26 @@ use cubelink_host::curtain::*;
 
 const NOTE: &str = "Ton monde est enregistré avant la fermeture : rien n'est perdu.";
 
-fn model<'a>(sentence: &'a str, note: Option<&'a str>, fraction: f32, cover: f32, card: f32, t: f32, calm: bool) -> Model<'a> {
-    Model { title: "Fabulously Optimized", caption: cubelink_host::flow::CAPTION_SWITCH, sentence, note, fraction, cover, card, t, calm }
+fn model<'a>(
+    sentence: &'a str,
+    note: Option<&'a str>,
+    fraction: f32,
+    cover: f32,
+    card: f32,
+    t: f32,
+    calm: bool,
+) -> Model<'a> {
+    Model {
+        title: "Fabulously Optimized",
+        caption: cubelink_host::flow::CAPTION_SWITCH,
+        sentence,
+        note,
+        fraction,
+        cover,
+        card,
+        t,
+        calm,
+    }
 }
 
 fn composite(top: &tiny_skia::Pixmap, w: u32, h: u32) -> tiny_skia::Pixmap {
@@ -81,16 +99,23 @@ fn bench(frames: u32) {
             }
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
-        println!("{label:<28} {ms:7.3} ms/image ({})   [{sink}]", if fast { "render_ref + to_bgra_into" } else { "render + to_bgra" });
+        println!(
+            "{label:<28} {ms:7.3} ms/image ({})   [{sink}]",
+            if fast { "render_ref + to_bgra_into" } else { "render + to_bgra" }
+        );
     };
     run(&mut c, false, "ferme, barre qui avance", &|i| (i as f32 / frames as f32, 1.0, 1.0, i as f32 / 60.0));
     run(&mut c, false, "ferme, barre fixe 50 %", &|i| (0.5, 1.0, 1.0, i as f32 / 60.0));
     run(&mut c, false, "panneaux qui se ferment", &|i| (0.0, i as f32 / frames as f32, 0.0, i as f32 / 60.0));
-    run(&mut c, false, "ouverture (carte qui fond)", &|i| (1.0, 1.0 - 0.5 * i as f32 / frames as f32, 1.0 - i as f32 / frames as f32, i as f32 / 60.0));
+    run(&mut c, false, "ouverture (carte qui fond)", &|i| {
+        (1.0, 1.0 - 0.5 * i as f32 / frames as f32, 1.0 - i as f32 / frames as f32, i as f32 / 60.0)
+    });
     run(&mut c, true, "ferme, barre qui avance", &|i| (i as f32 / frames as f32, 1.0, 1.0, i as f32 / 60.0));
     run(&mut c, true, "ferme, barre fixe 50 %", &|i| (0.5, 1.0, 1.0, i as f32 / 60.0));
     run(&mut c, true, "panneaux qui se ferment", &|i| (0.0, i as f32 / frames as f32, 0.0, i as f32 / 60.0));
-    run(&mut c, true, "ouverture (carte qui fond)", &|i| (1.0, 1.0 - 0.5 * i as f32 / frames as f32, 1.0 - i as f32 / frames as f32, i as f32 / 60.0));
+    run(&mut c, true, "ouverture (carte qui fond)", &|i| {
+        (1.0, 1.0 - 0.5 * i as f32 / frames as f32, 1.0 - i as f32 / frames as f32, i as f32 / 60.0)
+    });
 }
 
 fn main() {
@@ -110,15 +135,41 @@ fn main() {
     let mut c = Curtain::new();
 
     let steps = [
-        ("1-ferme", "Changement de modpack", "Enregistrement de ton monde…", Some("Ton monde est enregistré avant la fermeture : rien n'est perdu."), 0.30, 1.0, 1.0),
+        (
+            "1-ferme",
+            "Changement de modpack",
+            "Enregistrement de ton monde…",
+            Some("Ton monde est enregistré avant la fermeture : rien n'est perdu."),
+            0.30,
+            1.0,
+            1.0,
+        ),
         ("2-ouvre", "Changement de modpack", "Chargement des mods…", None, 0.72, 1.0, 1.0),
-        ("3-lent", "Lancement", "Mise en place des textures et des sons…", Some("Ça prend un peu plus de temps que d'habitude, tout va bien."), 0.88, 1.0, 1.0),
+        (
+            "3-lent",
+            "Lancement",
+            "Mise en place des textures et des sons…",
+            Some("Ça prend un peu plus de temps que d'habitude, tout va bien."),
+            0.88,
+            1.0,
+            1.0,
+        ),
         ("4-panneaux-40", "Changement de modpack", "", None, 0.0, 0.40, 0.0),
         ("5-panneaux-85", "Changement de modpack", "", None, 0.0, 0.85, 0.0),
         ("6-ouverture", "Changement de modpack", "C'est prêt !", None, 1.0, 0.55, 0.0),
     ];
     for (name, cap, sentence, note, f, cover, card) in steps {
-        let m = Model { title: "Fabulously Optimized", caption: cap, sentence, note, fraction: f, cover, card, t: 2.0, calm: false };
+        let m = Model {
+            title: "Fabulously Optimized",
+            caption: cap,
+            sentence,
+            note,
+            fraction: f,
+            cover,
+            card,
+            t: 2.0,
+            calm: false,
+        };
         let top = c.render(&m, 1264, 721, 1.0);
         composite(&top, 1264, 721).save_png(out.join(format!("{name}.png"))).unwrap();
     }

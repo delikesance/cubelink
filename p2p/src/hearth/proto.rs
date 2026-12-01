@@ -55,9 +55,7 @@ use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 use super::lease::{Claim, ClaimConflict, ClaimReply, Lease, LeaseId, ReleaseReason};
-use super::model::{
-    hex_bytes, GroupId, GroupState, OpHash, Proposal, Sig, SignedOp, MAX_OPS,
-};
+use super::model::{hex_bytes, GroupId, GroupState, OpHash, Proposal, Sig, SignedOp, MAX_OPS};
 use super::store::GroupKey;
 use super::version::{SignedVersion, VersionId};
 use crate::presence::{observed_addr, PeerKey};
@@ -109,11 +107,21 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         complete_heads: Option<Vec<VersionId>>,
     },
-    GetOps { group_id: GroupId, after: u64 },
-    GetVersions { group_id: GroupId, after_number: u64 },
-    Lease { lease: Lease },
+    GetOps {
+        group_id: GroupId,
+        after: u64,
+    },
+    GetVersions {
+        group_id: GroupId,
+        after_number: u64,
+    },
+    Lease {
+        lease: Lease,
+    },
     /// Première phase de la prise du bail : « je veux héberger ». Réponse `ClaimAck` ou `ClaimConflict`.
-    LeaseClaim { claim: Claim },
+    LeaseClaim {
+        claim: Claim,
+    },
     /// Fin de partie : le `lease_id` et le dernier `seq` annoncés (pierre tombale chez le récepteur), la raison, et la
     /// version publiée s'il y en a une.
     LeaseRelease {
@@ -124,16 +132,28 @@ pub enum Request {
         reason: ReleaseReason,
         version: Option<VersionId>,
     },
-    GroupInvite { ops: Vec<SignedOp>, total_ops: u64, group_key: GroupKey },
-    Propose { group_id: GroupId, proposal: Proposal },
+    GroupInvite {
+        ops: Vec<SignedOp>,
+        total_ops: u64,
+        group_key: GroupKey,
+    },
+    Propose {
+        group_id: GroupId,
+        proposal: Proposal,
+    },
     Vote {
         group_id: GroupId,
         #[serde(with = "hex_bytes")]
         proposal_id: OpHash,
         sig: Sig,
     },
-    OfferVersion { version: SignedVersion },
-    HaveVersion { group_id: GroupId, version: VersionId },
+    OfferVersion {
+        version: SignedVersion,
+    },
+    HaveVersion {
+        group_id: GroupId,
+        version: VersionId,
+    },
 }
 
 /// Réponse.
@@ -147,13 +167,25 @@ pub enum Response {
         complete_heads: Option<Vec<VersionId>>,
         lease: Option<Lease>,
     },
-    Ops { ops: Vec<SignedOp>, more: bool },
-    Versions { versions: Vec<SignedVersion>, more: bool },
+    Ops {
+        ops: Vec<SignedOp>,
+        more: bool,
+    },
+    Versions {
+        versions: Vec<SignedVersion>,
+        more: bool,
+    },
     Ack,
     ClaimAck,
-    ClaimConflict { conflict: ClaimConflict },
-    Have { complete: bool },
-    Rejected { reason: String },
+    ClaimConflict {
+        conflict: ClaimConflict,
+    },
+    Have {
+        complete: bool,
+    },
+    Rejected {
+        reason: String,
+    },
 }
 
 /// État d'un membre, réponse à `Hello`.
@@ -218,7 +250,15 @@ pub trait HearthDelegate: Send + Sync + 'static {
 
     /// Un membre a répondu à notre sonde ou nous a sondés (état annoncé). Sans effet par défaut.
     /// `heads` : têtes du graphe de l'émetteur ; `complete_heads` : ses versions complètes (`None` : nœud ancien).
-    fn on_status(&self, _from: PeerKey, _group: &GroupId, _op_seq: u64, _heads: &[VersionId], _complete_heads: Option<&[VersionId]>) {}
+    fn on_status(
+        &self,
+        _from: PeerKey,
+        _group: &GroupId,
+        _op_seq: u64,
+        _heads: &[VersionId],
+        _complete_heads: Option<&[VersionId]>,
+    ) {
+    }
     /// Bail annoncé par son titulaire (déjà contrôlé : groupe, titulaire = émetteur, membre, durée).
     fn on_lease(&self, from: PeerKey, lease: Lease);
     /// Un membre veut prendre le bail (première phase) : le témoin répond `Ack` ou `Conflict` (voir
@@ -297,7 +337,9 @@ impl HearthHandler {
     async fn handle(&self, from: PeerKey, addr: &EndpointAddr, req: Request) -> Served {
         let d = &self.inner.delegate;
         match req {
-            Request::GroupInvite { ops, total_ops, group_key } => self.handle_invite(from, addr, ops, total_ops, group_key).await,
+            Request::GroupInvite { ops, total_ops, group_key } => {
+                self.handle_invite(from, addr, ops, total_ops, group_key).await
+            }
             Request::Hello { group_id, op_seq, heads, complete_heads } => {
                 let Some(state) = self.member_state(&group_id, &from) else { return Served::Deny };
                 if heads.len() > MAX_HEADS || complete_heads.as_ref().is_some_and(|c| c.len() > MAX_HEADS) {
@@ -308,7 +350,12 @@ impl HearthHandler {
                 mine.truncate(MAX_HEADS);
                 let mut complete = d.complete_heads(&group_id);
                 complete.truncate(MAX_HEADS);
-                Served::Reply(Response::Status { op_seq: state.op_seq, heads: mine, complete_heads: Some(complete), lease: d.lease(&group_id) })
+                Served::Reply(Response::Status {
+                    op_seq: state.op_seq,
+                    heads: mine,
+                    complete_heads: Some(complete),
+                    lease: d.lease(&group_id),
+                })
             }
             Request::GetOps { group_id, after } => {
                 if self.member_state(&group_id, &from).is_none() {
@@ -498,7 +545,8 @@ impl HearthHandler {
             };
             let mut body = serde_json::to_vec(&resp).unwrap_or_default();
             if body.is_empty() || body.len() > MAX_MESSAGE_BYTES {
-                body = serde_json::to_vec(&Response::Rejected { reason: "réponse trop grosse".into() }).unwrap_or_default();
+                body = serde_json::to_vec(&Response::Rejected { reason: "réponse trop grosse".into() })
+                    .unwrap_or_default();
             }
             let wrote = async {
                 send.write_all(&body).await.ok()?;
@@ -641,9 +689,12 @@ impl HearthConn {
             recv.read_to_end(MAX_MESSAGE_BYTES).await.map_err(|_| NetError::NoReply)
         };
         let bytes = timeout(limit, work).await.map_err(|_| NetError::Timeout)??;
-        let resp: Response = serde_json::from_slice(&bytes).map_err(|_| NetError::Protocol("réponse illisible".into()))?;
+        let resp: Response =
+            serde_json::from_slice(&bytes).map_err(|_| NetError::Protocol("réponse illisible".into()))?;
         match resp {
-            Response::Rejected { reason } => Err(NetError::Rejected(reason.chars().filter(|c| !c.is_control()).take(MAX_REASON_CHARS).collect())),
+            Response::Rejected { reason } => {
+                Err(NetError::Rejected(reason.chars().filter(|c| !c.is_control()).take(MAX_REASON_CHARS).collect()))
+            }
             r => Ok(r),
         }
     }
@@ -800,9 +851,13 @@ impl HearthConn {
             return Err(NetError::Protocol("chaîne d'opérations invalide".into()));
         }
         // Plus grand préfixe dont le message tient dans la limite.
-        let envelope = serde_json::to_vec(&Request::GroupInvite { ops: Vec::new(), total_ops: ops.len() as u64, group_key: key.clone() })
-            .map_err(|e| NetError::Protocol(e.to_string()))?
-            .len();
+        let envelope = serde_json::to_vec(&Request::GroupInvite {
+            ops: Vec::new(),
+            total_ops: ops.len() as u64,
+            group_key: key.clone(),
+        })
+        .map_err(|e| NetError::Protocol(e.to_string()))?
+        .len();
         let mut used = envelope;
         let mut take = 0usize;
         for op in ops {
@@ -816,7 +871,8 @@ impl HearthConn {
         if take == 0 {
             return Err(NetError::TooLarge);
         }
-        let req = Request::GroupInvite { ops: ops[..take].to_vec(), total_ops: ops.len() as u64, group_key: key.clone() };
+        let req =
+            Request::GroupInvite { ops: ops[..take].to_vec(), total_ops: ops.len() as u64, group_key: key.clone() };
         match self.call(&req, INVITE_TIMEOUT + IO_TIMEOUT).await? {
             Response::Ack => Ok(()),
             _ => Err(NetError::Protocol("réponse inattendue".into())),
@@ -849,7 +905,11 @@ impl HearthConn {
 
 /// Parmi `wanted`, les têtes qui ne remontent pas à une version connue (`known`) en suivant les parents dans `batch` :
 /// les insérer telles quelles échouerait (parent inconnu) ou ne les trouverait pas du tout.
-pub fn unresolved_heads(known: &dyn Fn(&VersionId) -> bool, batch: &[SignedVersion], wanted: &[VersionId]) -> Vec<VersionId> {
+pub fn unresolved_heads(
+    known: &dyn Fn(&VersionId) -> bool,
+    batch: &[SignedVersion],
+    wanted: &[VersionId],
+) -> Vec<VersionId> {
     let by_id: std::collections::HashMap<VersionId, &SignedVersion> = batch.iter().map(|v| (v.id(), v)).collect();
     let resolves = |head: &VersionId| {
         let mut cur = Some(*head);
@@ -870,174 +930,4 @@ pub fn unresolved_heads(known: &dyn Fn(&VersionId) -> bool, batch: &[SignedVersi
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::model::{testutil, GroupOp, HearthSigner};
-    use super::super::version::{VersionHeader, VersionKind};
-    use super::*;
-
-    fn version(n: u64, tag: u8) -> SignedVersion {
-        let k = testutil::key(1);
-        let header = VersionHeader {
-            group_id: GroupId([1; 16]),
-            number: n,
-            parent: if n == 1 { None } else { Some(VersionId([tag; 32])) },
-            epoch: 0,
-            author: k.peer_key(),
-            pack_hash: "a".repeat(64),
-            created_at: 1,
-            played_secs: 1,
-            kind: VersionKind::Session,
-            collection: [tag; 32],
-            total_size: 1,
-        };
-        SignedVersion::sign(&k, header).unwrap()
-    }
-
-    /// Une chaîne de versions numérotées `from..=to` dont la première a pour parent `parent`.
-    fn chain(from: u64, to: u64, parent: Option<VersionId>, tag: u8) -> Vec<SignedVersion> {
-        let k = testutil::key(1);
-        let mut out: Vec<SignedVersion> = Vec::new();
-        let mut parent = parent;
-        for n in from..=to {
-            let header = VersionHeader {
-                group_id: GroupId([1; 16]),
-                number: n,
-                parent,
-                epoch: 0,
-                author: k.peer_key(),
-                pack_hash: "a".repeat(64),
-                created_at: 1,
-                played_secs: 1,
-                kind: VersionKind::Session,
-                collection: [tag; 32],
-                total_size: 1,
-            };
-            let v = SignedVersion::sign(&k, header).unwrap();
-            parent = Some(v.id());
-            out.push(v);
-        }
-        out
-    }
-
-    #[test]
-    fn unresolved_heads_follow_parents_to_a_known_ancestor() {
-        let main = chain(1, 50, None, 1);
-        let low = chain(31, 33, Some(main[29].id()), 2); // n° 31 à 33, parent n° 30
-        let known: std::collections::HashSet<VersionId> = main.iter().map(SignedVersion::id).collect();
-        let known = |id: &VersionId| known.contains(id);
-        let (head_main, head_low) = (main[49].id(), low[2].id());
-        let wanted = [head_main, head_low];
-
-        // Le lot « après 49 » ne contient pas la branche basse : sa tête reste à résoudre.
-        assert_eq!(unresolved_heads(&known, &[], &wanted), vec![head_low]);
-        // Le lot complet la contient, et son parent (n° 30) est connu : tout est résolu.
-        assert!(unresolved_heads(&known, &low, &wanted).is_empty());
-        // Tête présente mais sa lignée est coupée (n° 32 seule, parent n° 31 absent) : non résolue.
-        assert_eq!(unresolved_heads(&known, &low[1..], &wanted), vec![head_low]);
-        // Rien à chercher.
-        assert!(unresolved_heads(&known, &[], &[head_main]).is_empty());
-        assert!(unresolved_heads(&known, &[], &[]).is_empty());
-    }
-
-    #[test]
-    fn unresolved_heads_accept_a_root_chain_in_the_batch() {
-        let all = chain(1, 3, None, 1);
-        let none = |_: &VersionId| false;
-        assert!(unresolved_heads(&none, &all, &[all[2].id()]).is_empty());
-        assert_eq!(unresolved_heads(&none, &all[1..], &[all[2].id()]).len(), 1);
-    }
-
-    #[test]
-    fn messages_roundtrip_in_json() {
-        let g = GroupId([7; 16]);
-        let reqs = vec![
-            Request::Hello { group_id: g, op_seq: 3, heads: vec![VersionId([1; 32])], complete_heads: Some(vec![VersionId([2; 32])]) },
-            Request::Hello { group_id: g, op_seq: 3, heads: vec![VersionId([1; 32])], complete_heads: None },
-            Request::GetOps { group_id: g, after: 2 },
-            Request::GetVersions { group_id: g, after_number: 0 },
-            Request::LeaseRelease { group_id: g, lease_id: [4; 16], last_seq: 7, reason: ReleaseReason::Crashed { mod_hint: Some("x".into()) }, version: None },
-            Request::LeaseClaim {
-                claim: Claim {
-                    group_id: g,
-                    lease_id: [5; 16],
-                    holder: [1; 32],
-                    device_id: [1; 32],
-                    base_version: Some(VersionId([3; 32])),
-                    base_number: 2,
-                    epoch: 0,
-                },
-            },
-            Request::Vote { group_id: g, proposal_id: [9; 32], sig: Sig([5; 64]) },
-            Request::HaveVersion { group_id: g, version: VersionId([2; 32]) },
-            Request::OfferVersion { version: version(2, 4) },
-        ];
-        for r in reqs {
-            let bytes = serde_json::to_vec(&r).unwrap();
-            assert_eq!(serde_json::from_slice::<Request>(&bytes).unwrap(), r);
-        }
-        let conflict = ClaimConflict {
-            kind: super::super::lease::ConflictKind::Claim,
-            holder: [2; 32],
-            lease_id: [6; 16],
-            base_version: None,
-            base_number: 0,
-        };
-        for r in [Response::ClaimAck, Response::ClaimConflict { conflict }] {
-            assert_eq!(serde_json::from_slice::<Response>(&serde_json::to_vec(&r).unwrap()).unwrap(), r);
-        }
-        let resp = Response::Status { op_seq: 1, heads: vec![], complete_heads: Some(vec![]), lease: None };
-        assert_eq!(serde_json::from_slice::<Response>(&serde_json::to_vec(&resp).unwrap()).unwrap(), resp);
-        // Compatibilité : un nœud plus ancien n'envoie pas `complete_heads` (on se rabat sur `heads`), et ignore le champ
-        // quand on le lui envoie.
-        let old = br#"{"type":"status","op_seq":1,"heads":[],"lease":null}"#;
-        let Response::Status { complete_heads, .. } = serde_json::from_slice::<Response>(old).unwrap() else { panic!("status attendu") };
-        assert_eq!(complete_heads, None);
-        let st = Status { op_seq: 1, heads: vec![VersionId([1; 32])], complete_heads: None, lease: None };
-        assert_eq!(st.announced(), &[VersionId([1; 32])]);
-        let st = Status { complete_heads: Some(vec![VersionId([2; 32])]), ..st };
-        assert_eq!(st.announced(), &[VersionId([2; 32])]);
-        let none = serde_json::to_string(&Request::Hello { group_id: g, op_seq: 1, heads: vec![], complete_heads: None }).unwrap();
-        assert!(!none.contains("complete_heads"), "un Hello sans version complète garde l'ancien format : {none}");
-        // Le type est une étiquette lisible, la clé de groupe ne sort pas en `Debug`.
-        let inv = Request::GroupInvite { ops: vec![], total_ops: 0, group_key: GroupKey::random() };
-        assert!(!format!("{inv:?}").contains("group_key: GroupKey(["));
-        assert_eq!(format!("{:?}", GroupKey::random()), "GroupKey(..)");
-    }
-
-    #[test]
-    fn unknown_or_malformed_messages_do_not_parse() {
-        assert!(serde_json::from_slice::<Request>(b"{\"type\":\"inconnu\"}").is_err());
-        assert!(serde_json::from_slice::<Request>(b"{\"type\":\"get_ops\",\"group_id\":\"zz\",\"after\":1}").is_err());
-        assert!(serde_json::from_slice::<Request>(b"{\"type\":\"get_ops\",\"group_id\":\"00000000000000000000000000000000\",\"after\":-1}").is_err());
-        assert!(serde_json::from_slice::<Request>(b"pas du json").is_err());
-    }
-
-    #[test]
-    fn pages_respect_size_and_keep_forks_together() {
-        // Beaucoup de versions : la page est bornée en nombre et en octets, et ne coupe pas un numéro en deux.
-        let vs: Vec<SignedVersion> = (0..(MAX_PAGE_ITEMS as u64 + 1)).map(|i| version(2 + i / 2, (i % 200) as u8 + 1)).collect();
-        let (page, more) = page_versions(vs.clone());
-        assert!(more);
-        assert!(page.len() <= MAX_PAGE_ITEMS);
-        let last = page.last().unwrap().header.number;
-        assert!(vs.iter().filter(|v| v.header.number == last).count() == page.iter().filter(|v| v.header.number == last).count());
-        let total: usize = page.iter().map(|v| serde_json::to_vec(v).unwrap().len()).sum();
-        assert!(total <= PAGE_BUDGET + 2048);
-        // Une petite liste passe entière, sans `more`.
-        let (page, more) = page_versions(vec![version(2, 1), version(3, 2)]);
-        assert_eq!((page.len(), more), (2, false));
-        // Ops : un seul élément est toujours renvoyé, même énorme.
-        let k = testutil::key(1);
-        let op = SignedOp::create(&k, GroupId([1; 16]), "x", testutil::pack(), &Default::default()).unwrap();
-        let (ops, more) = page_ops(vec![op.clone(); 3]);
-        assert_eq!((ops.len(), more), (3, false));
-        let _ = GroupOp::Leave;
-    }
-
-    #[test]
-    fn rejection_reasons_are_bounded() {
-        let Served::Reply(Response::Rejected { reason }) = rejected("a\nb".repeat(500)) else { panic!() };
-        assert!(reason.chars().count() <= MAX_REASON_CHARS);
-        assert!(!reason.contains('\n'));
-    }
-}
+mod tests;

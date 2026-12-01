@@ -20,18 +20,22 @@ function page(params: Record<string, string>, seed: Parameters<Fake["seedHearth"
 }
 
 describe("Installer le modpack du groupe", () => {
-  it("la bannière ne propose pas une instance du mauvais loader", async () => {
-    page({ id: "g1" }, { ...missing, minecraft: "1.20.1" });
+  it("plus de liste d'instances à deviner : un seul bouton", async () => {
+    page({ id: "g1" }, missing);
     await screen.findByRole("button", { name: "Installer le modpack" });
-    // Prominence II : 1.20.1 mais Fabric, le groupe est NeoForge.
-    expect(screen.queryByRole("button", { name: /Utiliser Prominence II/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Utiliser Create: Aeronautics/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Utiliser/ })).toBeNull();
+    expect(screen.getByText(/cherche d'abord une de tes instances/)).toBeTruthy();
   });
 
-  it("la bannière garde les instances du bon loader et de la bonne version", async () => {
-    page({ id: "g1" }, missing);
-    expect(await screen.findByRole("button", { name: /Utiliser Create: Aeronautics/ })).toBeTruthy();
-    expect(screen.getByText(/Installe-le depuis un membre en ligne/)).toBeTruthy();
+  it("une instance identique ici est liée sans transfert", async () => {
+    const services = createFakeServices({ tickMs: 0, hearthLocalPack: "inst-aeronautics" });
+    services.seedHearth(missing);
+    const value = { services, route: "hearth", params: { id: "g1", install: "1" }, navigate: vi.fn(), goBack: vi.fn(), canGoBack: false, setTitle: () => {} } as ShellContextValue;
+    render(<ShellContext.Provider value={value}><Hearth /></ShellContext.Provider>);
+    await screen.findByText(/Modpack trouvé sur ce PC : l'instance « Create: Aeronautics » est liée/);
+    expect(services.hearthCalls).toEqual([{ kind: "PackLinkLocal", args: ["g1"] }]);
+    const card = (await services.hearthList()).find((c) => c.id === "g1")!;
+    expect(card.instance_id).toBe("inst-aeronautics");
   });
 
   it("parcours : plan, accord obligatoire, transfert, carte liée", async () => {
@@ -47,7 +51,7 @@ describe("Installer le modpack du groupe", () => {
     fireEvent.click(install);
     await screen.findByText("Modpack installé : le serveur est prêt.");
     const alex = (await services.friendList())[0]!.friend.public_key;
-    expect(services.hearthCalls).toEqual([{ kind: "PackInstall", args: ["g1", alex, FAKE_MANIFEST_HASH, true] }]);
+    expect(services.hearthCalls).toEqual([{ kind: "PackLinkLocal", args: ["g1"] }, { kind: "PackInstall", args: ["g1", alex, FAKE_MANIFEST_HASH, true] }]);
     const card = (await services.hearthList()).find((c) => c.id === "g1")!;
     expect(card.state).toBe("idle");
     expect(card.instance_id).toBeTruthy();

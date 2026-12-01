@@ -39,7 +39,12 @@ fn jeu_cache_qui_ne_repond_pas() {
     // pendant le silence : rien de visible, rideau ferme, aucun repli
     let mut checks = 0;
     while t0.elapsed() < STALL - Duration::from_millis(1500) {
-        assert_eq!(visible_windows_of(game.pid()), Vec::<isize>::new(), "fenetre du jeu visible pendant le chargement, a {:?}", t0.elapsed());
+        assert_eq!(
+            visible_windows_of(game.pid()),
+            Vec::<isize>::new(),
+            "fenetre du jeu visible pendant le chargement, a {:?}",
+            t0.elapsed()
+        );
         assert!(visible(curtain) && host.staged());
         assert!(events.fallbacks().is_empty(), "repli a tort a {:?} : {:?}", t0.elapsed(), events.fallbacks());
         pump_for(Duration::from_millis(150));
@@ -57,11 +62,23 @@ fn jeu_cache_qui_ne_repond_pas() {
     pump_for(Duration::from_millis(500));
     let (samples, seen) = sampler.stop();
     assert!(samples > 2000, "echantillonnage trop maigre pour conclure : {samples}");
-    assert!(seen.is_empty(), "fenetre du jeu vue ailleurs que posee sur la zone ({samples} echantillons) :\n{}", seen.join("\n"));
+    assert!(
+        seen.is_empty(),
+        "fenetre du jeu vue ailleurs que posee sur la zone ({samples} echantillons) :\n{}",
+        seen.join("\n")
+    );
     assert_eq!(visible_windows_of(game.pid()), vec![win]);
     assert!(events.fallbacks().is_empty(), "aucun repli : {:?}", events.fallbacks());
-    assert!(!events.logged("rattachement refuse"), "un fil qui ne repond pas n'est pas un refus :\n{}", events.logs().join("\n"));
-    assert!(!events.logged("affichee avant son rattachement"), "rien n'a ete affiche avant le rattachement :\n{}", events.logs().join("\n"));
+    assert!(
+        !events.logged("rattachement refuse"),
+        "un fil qui ne repond pas n'est pas un refus :\n{}",
+        events.logs().join("\n")
+    );
+    assert!(
+        !events.logged("affichee avant son rattachement"),
+        "rien n'a ete affiche avant le rattachement :\n{}",
+        events.logs().join("\n")
+    );
 
     host.request_close();
     wait_until("le faux jeu s'arrete", T, || game.exited());

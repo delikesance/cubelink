@@ -1,3 +1,10 @@
+#[cfg(unix)]
+use std::path::Path;
+use std::sync::atomic::Ordering;
+
+use super::download::fetch_bytes;
+#[cfg(unix)]
+use super::java::resolve_setting;
 use super::*;
 
 /// Une connexion qui accepte puis ne répond plus doit échouer en `Network` (le lancement ne reste pas figé).

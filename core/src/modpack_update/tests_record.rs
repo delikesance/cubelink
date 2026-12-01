@@ -2,54 +2,9 @@
 
 use super::*;
 use std::io::Write;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
 use zip::write::SimpleFileOptions;
 
-const A1: &[u8] = b"mod a version 1";
-const A2: &[u8] = b"mod a version 2";
-const B1: &[u8] = b"mod b";
-const C1: &[u8] = b"mod c ajoute";
-const D1: &[u8] = b"mod d retire";
-const CFG1: &[u8] = b"volume=1\n";
-const CFG2: &[u8] = b"volume=2\n";
-
-fn sha512(b: &[u8]) -> String {
-    hex::encode(Sha512::digest(b))
-}
-
-struct Env {
-    tmp: tempfile::TempDir,
-    instances: InstanceStore,
-    store: PathBuf,
-    idx: StoreIndex,
-    server: MockServer,
-}
-
-async fn env() -> Env {
-    let tmp = tempfile::tempdir().unwrap();
-    let store = tmp.path().join("store");
-    std::fs::create_dir_all(&store).unwrap();
-    let idx = StoreIndex::open(store.join("index.db")).unwrap();
-    let server = MockServer::start().await;
-    for c in [A1, A2, B1, C1, D1] {
-        Mock::given(method("GET"))
-            .and(path(format!("/{}", &sha512(c)[..16])))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec()))
-            .mount(&server)
-            .await;
-    }
-    Env { instances: InstanceStore::new(tmp.path().join("instances")), tmp, store, idx, server }
-}
-
-fn opts() -> ImportOptions {
-    ImportOptions {
-        allowed_hosts: vec!["127.0.0.1".into()],
-        allow_http: true,
-        dl: DlOptions { retry_delay: std::time::Duration::from_millis(5), attempts: 1, ..Default::default() },
-        ..Default::default()
-    }
-}
+use super::tests::{env, opts, sha512, Env, A1, A2, B1, C1, CFG1, CFG2, D1};
 
 /// `.mrpack` : `files` = (chemin, contenu servi par le faux serveur), `overrides` = (chemin dans le zip, contenu).
 fn pack(e: &Env, name: &str, version: &str, files: &[(&str, &[u8])], overrides: &[(&str, &[u8])]) -> PathBuf {

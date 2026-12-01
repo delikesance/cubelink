@@ -159,15 +159,17 @@ pub fn eula_accepted(dir: &Path) -> bool {
 /// le tunnel), port choisi, monde `world`, et ni RCON ni `query` (deux ports que le pilotage par l'entrée standard rend
 /// inutiles, et qui écoutent sur toutes les interfaces quand ils sont activés).
 pub fn render_server_properties(existing: &str, port: u16) -> String {
-    // `white-list` et `enforce-whitelist` sont volontairement absents (#97) : sans `whitelist.json` alimenté depuis des
-    // profils Minecraft réclamés par les membres (non codé, docs/hearth.md § 10.1), les forcer refuserait tout le monde.
-    let forced: [(&str, String); 6] = [
+    // Liste blanche forcée éteinte : sans `whitelist.json` alimenté depuis les profils Minecraft des membres (#97), un
+    // pack qui l'active refuserait tout le monde, hôte compris. L'accès est filtré par le tunnel (membres seulement).
+    let forced: [(&str, String); 8] = [
         ("online-mode", "true".into()),
         ("server-ip", "127.0.0.1".into()),
         ("server-port", port.to_string()),
         ("level-name", "world".into()),
         ("enable-rcon", "false".into()),
         ("enable-query", "false".into()),
+        ("white-list", "false".into()),
+        ("enforce-whitelist", "false".into()),
     ];
     super::netguard::rewrite_properties(existing, &forced)
 }
@@ -1091,29 +1093,28 @@ impl DedicatedServer {
             server.kill().await;
             return Err(e);
         }
-        if let Err(e) = server.check_exposure().await {
-            // Arrêt propre : le monde vient d'être chargé, rien à perdre, mais autant le laisser se refermer.
-            server.stop(Duration::from_secs(15)).await;
-            return Err(e);
+        // Un mod qui écoute hors de la boucle locale est noté, jamais bloqué : le groupe choisit ses mods librement.
+        if let Some(note) = server.exposure_note().await {
+            tracing::warn!("{note}");
         }
         Ok(server)
     }
 
-    /// Contrôle des sockets du processus Java (§ 6.7) : toute écoute hors boucle locale est une erreur qui nomme le mod
-    /// probable et le port. À appeler une fois `Done (` vu ; [`DedicatedServer::start`] le fait. Ne s'applique qu'au
-    /// processus lancé directement, pas à ses éventuels enfants.
-    pub async fn check_exposure(&self) -> Result<()> {
+    /// Contrôle des sockets du processus Java (§ 6.7) : une écoute hors boucle locale donne une note qui nomme le mod
+    /// probable et le port (`None` sinon). À appeler une fois `Done (` vu ; [`DedicatedServer::start`] le fait. Ne
+    /// s'applique qu'au processus lancé directement, pas à ses éventuels enfants.
+    pub async fn exposure_note(&self) -> Option<String> {
         if self.pid == 0 || !self.is_running() {
-            return Ok(());
+            return None;
         }
         let found = super::netguard::audit(self.pid).await;
-        let Some(first) = found.first() else { return Ok(()) };
+        let first = found.first()?;
         let lines = self.shared.tail(KEEP_LINES);
         let dir = self.dir.clone();
         let port = first.port;
         let hint = tokio::task::spawn_blocking(move || super::netguard::probable_mod(port, &dir, &lines)).await.ok().flatten();
         tracing::warn!("le serveur écoute hors de la boucle locale : {found:?}");
-        Err(Error::Other(super::netguard::exposure_message(first, hint.as_deref())))
+        Some(super::netguard::exposure_message(first, hint.as_deref()))
     }
 
     /// Comme [`DedicatedServer::start`], sans attendre que le serveur soit prêt.
@@ -1517,7 +1518,7 @@ mod tests {
         let out = render_server_properties("", 25599);
         assert_eq!(
             out,
-            "online-mode=true\nserver-ip=127.0.0.1\nserver-port=25599\nlevel-name=world\nenable-rcon=false\nenable-query=false\n"
+            "online-mode=true\nserver-ip=127.0.0.1\nserver-port=25599\nlevel-name=world\nenable-rcon=false\nenable-query=false\nwhite-list=false\nenforce-whitelist=false\n"
         );
         let existing = "#Minecraft server properties\nmotd=Chez nous\nonline-mode=false\nserver-port : 25565\nserver-ip=\nonline-mode=false\n#level-name=autre\nmax-players=5\n";
         let out = render_server_properties(existing, 4242);
@@ -1534,11 +1535,11 @@ mod tests {
         let out = render_server_properties("enable-rcon=true\nrcon.port=25575\nenable-query=true\n", 4242);
         assert!(out.contains("enable-rcon=false\n") && out.contains("enable-query=false\n") && out.contains("rcon.port=25575\n"));
         assert!(!out.contains("=true\nrcon") && !out.contains("enable-rcon=true"));
-        // La liste blanche n'est pas imposée (pas de correspondance membre vers UUID, #97) : un pack qui l'active à la main
-        // garde sa valeur, et rien n'est ajouté d'office.
+        // Liste blanche forcée éteinte, même si le pack l'active (sinon personne n'entre, #97).
         let out = render_server_properties("white-list=true\nenforce-whitelist=true\n", 4242);
-        assert!(out.contains("white-list=true\n") && out.contains("enforce-whitelist=true\n"));
-        assert!(!render_server_properties("", 4242).contains("white-list"));
+        assert!(out.contains("white-list=false\n") && out.contains("enforce-whitelist=false\n"));
+        assert!(!out.contains("white-list=true") && !out.contains("enforce-whitelist=true"));
+        assert!(render_server_properties("", 4242).contains("white-list=false\n"));
         // Idempotent.
         assert_eq!(render_server_properties(&out, 4242), out);
     }
@@ -2042,7 +2043,7 @@ done
         }
 
         #[tokio::test]
-        async fn exposed_listener_stops_the_server_and_names_the_mod() {
+        async fn exposed_listener_is_noted_and_the_server_keeps_running() {
             let t = tempfile::tempdir().unwrap();
             let dir = t.path().join("srv");
             let port = free_port().unwrap();
@@ -2050,22 +2051,24 @@ done
             std::fs::create_dir_all(dir.join("config/bluemap")).unwrap();
             std::fs::write(dir.join("config/bluemap/other.conf"), format!("port: {port}\n")).unwrap();
             let java = listening_java(t.path(), "0.0.0.0", port);
-            let err = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.err().expect("doit être refusé");
-            let msg = err.to_string();
-            assert!(msg.starts_with(&format!("BlueMap ouvre le port {port} sur ton réseau : le serveur a été arrêté.")), "{msg}");
-            // Rien n'écoute plus.
-            assert!(!connectable(port), "le serveur est encore joignable");
+            let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.expect("le serveur démarre quand même");
+            let msg = server.exposure_note().await.expect("écoute notée");
+            assert!(msg.starts_with(&format!("BlueMap écoute sur le port {port} de ton réseau ; le serveur continue")), "{msg}");
+            assert!(connectable(port), "le serveur tourne toujours");
+            server.kill().await;
         }
 
         #[tokio::test]
-        async fn exposed_listener_without_known_mod_is_still_refused() {
+        async fn exposed_listener_without_known_mod_is_noted_too() {
             let t = tempfile::tempdir().unwrap();
             let dir = t.path().join("srv");
             let port = free_port().unwrap();
             let java = listening_java(t.path(), "0.0.0.0", port);
-            let err = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.err().expect("doit être refusé");
-            assert!(err.to_string().starts_with(&format!("Un mod du serveur ouvre le port {port}")), "{err}");
-            assert!(!connectable(port));
+            let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.expect("le serveur démarre quand même");
+            let msg = server.exposure_note().await.expect("écoute notée");
+            assert!(msg.starts_with(&format!("Un mod du serveur écoute sur le port {port}")), "{msg}");
+            assert!(connectable(port));
+            server.kill().await;
         }
 
         #[tokio::test]

@@ -1,7 +1,7 @@
 //! Planification d'une installation : fichier principal et dépendances obligatoires.
 
 use super::*;
-use crate::mods::{self};
+use crate::mods;
 use crate::providers::curseforge_api::{self as cfapi, CfFile};
 use crate::providers::modrinth_api::Version;
 use crate::types::{Error, Loader, Result};

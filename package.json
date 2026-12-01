@@ -13,8 +13,12 @@
     "test": "npm run test:rust && npm run lint && npm run test:front",
     "e2e": "playwright test --config e2e/playwright.config.ts",
     "test:e2e-harness": "node --test e2e/harness/build.test.mjs e2e/harness/shards.test.mjs",
-    "test:scripts": "node --test scripts/rust-scope.test.mjs scripts/canary-version.test.mjs scripts/scene-bench/stats.test.mjs scripts/scene-bench/command.test.mjs scripts/scene-bench/compositor.test.mjs",
-    "bench:scene": "node scripts/scene-bench/bench.mjs"
+    "test:scripts": "node --test scripts/check-size.test.mjs scripts/rust-scope.test.mjs scripts/canary-version.test.mjs scripts/scene-bench/stats.test.mjs scripts/scene-bench/command.test.mjs scripts/scene-bench/compositor.test.mjs",
+    "bench:scene": "node scripts/scene-bench/bench.mjs",
+    "size": "node scripts/check-size.mjs",
+    "size:update": "node scripts/check-size.mjs --update",
+    "knip": "knip --no-progress",
+    "dup": "jscpd"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -30,7 +34,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "jscpd": "4.3.0",
     "jsdom": "^31.0.1",
+    "knip": "6.49.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

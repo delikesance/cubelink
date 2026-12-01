@@ -1,8 +1,12 @@
+use super::failure::{classify, friendly, FailureKind};
+use super::package::{package_name, packaged_message, purge_cache, store_package, RELEASE_URL};
+use super::state::{after_failure, after_no_update, disabled_phase};
+
 #[test]
 fn version_found_is_offered_not_downloaded() {
     let mut s = super::UpdateState::new("0.1.0".into(), super::UpdatePhase::Checking);
     s.downloaded = 7;
-    super::offer_found(&mut s, "0.2.0".into(), None, 42);
+    super::state::offer_found(&mut s, "0.2.0".into(), None, 42);
     assert_eq!(s.phase, super::UpdatePhase::Available);
     assert_eq!((s.version.as_deref(), s.downloaded, s.last_checked), (Some("0.2.0"), 0, Some(42)));
 }
@@ -10,11 +14,11 @@ fn version_found_is_offered_not_downloaded() {
 #[test]
 fn download_only_starts_from_an_offered_version() {
     use super::UpdatePhase as P;
-    assert!(super::may_start_download(P::Available));
+    assert!(super::state::may_start_download(P::Available));
     for p in
         [P::Idle, P::Checking, P::UpToDate, P::Downloading, P::Ready, P::AvailableManual, P::Error, P::ManagedByStore]
     {
-        assert!(!super::may_start_download(p), "{p:?}");
+        assert!(!super::state::may_start_download(p), "{p:?}");
     }
 }
 
@@ -42,7 +46,7 @@ fn appimage_running_is_still_writable() {
                 .ok()
         })
         .expect("lancement du faux binaire");
-    let writable = super::appimage_writable(exe.to_str().unwrap());
+    let writable = super::package::appimage_writable(exe.to_str().unwrap());
     child.kill().unwrap();
     let _ = child.wait();
     assert!(writable);
@@ -61,7 +65,7 @@ fn appimage_in_readonly_dir_is_not_writable() {
     let exe = dir.path().join("Cubelink.AppImage");
     std::fs::write(&exe, b"x").unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
-    let writable = super::appimage_writable(exe.to_str().unwrap());
+    let writable = super::package::appimage_writable(exe.to_str().unwrap());
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(!writable);
 }
@@ -147,7 +151,7 @@ fn purge_ne_touche_que_les_paquets() {
 #[test]
 fn failed_download_stays_offered_with_its_reason() {
     let mut s = super::UpdateState::new("0.1.0".into(), super::UpdatePhase::Downloading);
-    super::after_download_failure(&mut s, "Réseau coupé.".into());
+    super::state::after_download_failure(&mut s, "Réseau coupé.".into());
     assert_eq!(s.phase, super::UpdatePhase::Available);
     assert_eq!(s.message.as_deref(), Some("Réseau coupé."));
 }
@@ -248,7 +252,7 @@ fn phase_et_date_serialisees_pour_le_front() {
 
 #[test]
 fn erreurs_classees_par_famille() {
-    use FailureKind::*;
+    use super::failure::FailureKind::*;
     assert_eq!(classify("The signature abc could not be decoded"), Signature);
     assert_eq!(classify("error sending request for url (https://github.com/x/latest.json)"), Network);
     assert_eq!(classify("dns error: failed to lookup address"), Network);

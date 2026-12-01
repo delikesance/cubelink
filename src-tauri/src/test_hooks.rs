@@ -313,8 +313,8 @@ pub fn test_state(state: State<'_, Arc<AppState>>) -> Result<TestStateInfo, Stri
 
 /// Coupe de force la connexion iroh du tunnel invité (test de reconnexion) ; mode test uniquement,
 /// jamais enregistrée ni exposée en production. Renvoie faux s'il n'y a pas de tunnel ouvert.
-#[tauri::command]
-#[specta::specta]
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
 pub async fn test_cut_guest_connection(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
     if !hooks().test_mode {
         return Err("commande indisponible hors mode test".into());

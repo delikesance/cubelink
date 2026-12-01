@@ -117,15 +117,15 @@ impl AppState {
 type S<'a> = State<'a, Arc<AppState>>;
 
 /// Cherche un membre en ligne qui a le modpack du groupe (`pack_missing`) et rend son plan de réception.
-#[tauri::command]
-#[specta::specta]
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
 pub async fn hearth_pack_plan(state: S<'_>, id: String) -> Result<HearthPackPlan, String> {
     state.hearth_pack_plan(&id).await
 }
 
 /// Reçoit le modpack du groupe depuis le membre `from` (plan montré, case de confiance), puis lie l'instance au groupe.
-#[tauri::command]
-#[specta::specta]
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
 pub async fn hearth_pack_install(state: S<'_>, id: String, from: String, manifest_hash: String, accept_unknown: bool) -> Result<(), String> {
     state.inner().hearth_pack_install(&id, &from, &manifest_hash, accept_unknown).await
 }

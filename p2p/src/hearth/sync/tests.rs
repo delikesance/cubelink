@@ -1,3 +1,4 @@
+use super::publish::scan_world;
 use super::*;
 
 const GIB: u64 = 1024 * 1024 * 1024;

@@ -10,6 +10,7 @@ import { Avatar } from "../Friends/Avatar";
 import { Modal } from "../Main/Modal";
 import { crashText, voiceText, errText, exportText, fmtDate, fmtPlayed, fmtSize, mainAction, plural, resumeLabel, stateHint, stateText } from "./format";
 import { useHearthRun } from "./usePlay";
+import { PackInstall } from "./PackInstall";
 
 const TABS = [["membres", "Membres"], ["historique", "Historique"], ["reglages", "Réglages"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -297,8 +298,11 @@ function Settings({ d, services, instances, ask, onError, exportWorld }: { d: He
 
 /** Page d'un serveur de groupe : état et action principale en haut, puis Membres, Historique et Réglages. */
 export default function ServerPage({ id }: { id: string }) {
-  const { services, navigate } = useShell();
+  const { services, navigate, params } = useShell();
   const { detail, error: loadError, reload } = useHearthDetail(services, id);
+  // Panneau « Installer le modpack » : ouvert par le bouton ou par install=1, gardé ouvert une fois le transfert lancé.
+  const [installOpen, setInstallOpen] = useState(params.install === "1");
+  const [packActive, setPackActive] = useState(false);
   const [tab, setTab] = useState<Tab>("membres");
   const [instances, setInstances] = useState<Instance[]>([]);
   const [friends, setFriends] = useState<FriendWithPresence[]>([]);
@@ -487,12 +491,17 @@ export default function ServerPage({ id }: { id: string }) {
           <Icon d={ICONS.alert} size={20} />
           <span className="hearth-row-txt">
             <strong>Le modpack du groupe n'est pas installé sur ce PC.</strong>
-            <span className="hearth-meta">Choisis l'instance qui contient le même modpack que {detail.members.find((m) => m.is_creator)?.name ?? "le créateur"}.</span>
+            <span className="hearth-meta">Installe-le depuis un membre en ligne, ou choisis une de tes instances qui contient exactement le même modpack.</span>
           </span>
-          {instances.filter((i) => i.minecraft === c.minecraft).map((i) => (
+          <Button onClick={() => setInstallOpen(true)}>Installer le modpack</Button>
+          {instances.filter((i) => i.minecraft === c.minecraft && i.loader.loader === c.loader.toLowerCase()).map((i) => (
             <Button key={i.id} variant="secondary" onClick={() => { services.hearthSetInstance(c.id, i.id).then(reload, (e: unknown) => setError(errText(e))); }}>Utiliser {i.name}</Button>
           ))}
         </div>
+      )}
+
+      {installOpen && (c.state === "pack_missing" || packActive) && (
+        <PackInstall groupId={c.id} services={services} onStarted={() => setPackActive(true)} onDone={reload} />
       )}
 
       {(c.state === "fork" || detail.fork.length > 0) && (

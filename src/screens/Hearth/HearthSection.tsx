@@ -68,7 +68,7 @@ function GroupCard({ card, services, navigate }: { card: HearthCard; services: S
             );
           })()}
           {card.state === "fork" && <Button onClick={open}>Choisir une version</Button>}
-          {card.state === "pack_missing" && <Button onClick={open}>Installer le modpack</Button>}
+          {card.state === "pack_missing" && <Button onClick={() => navigate("hearth", { id: card.id, install: "1" })}>Installer le modpack</Button>}
           <button type="button" className="hearth-link" onClick={open} aria-label={`Page du serveur ${card.name}`}>Page du serveur</button>
         </div>
       </div>

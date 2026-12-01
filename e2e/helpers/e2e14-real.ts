@@ -9,8 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-export const REAL_DATA = path.join(process.env.APPDATA ?? '', 'app.cubelink.launcher');
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REAL_DATA = path.join(process.env.APPDATA ?? '', 'app.cubelink.launcher');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const AGENT_JAR = path.join(ROOT, 'core', 'resources', 'cubelink-lan-agent.jar');
 
 export function findJava25(): string {
@@ -43,7 +43,7 @@ export function prepareDataDir(dataDir: string, instanceId: string | null): void
 
 export interface RealApp { proc: ChildProcess; page: Page; log: string[]; dataDir: string; userDataDir: string; browser: Browser; close(): Promise<void> }
 
-export function killTree(pid: number | undefined) {
+function killTree(pid: number | undefined) {
   if (!pid) return;
   try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* deja termine */ }
 }

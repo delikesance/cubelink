@@ -1,163 +1,33 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import "./settings.css";
 import { useScreenTitle, useServices, useShell } from "../../app/context";
 import { useBack } from "../../app/context";
 import { Button, Card, Field, Input } from "../../ui";
-import { UpdateSection } from "./UpdateSection";
-import { Logo } from "../Login/Logo";
+import { AboutPanel } from "./AboutPanel";
+import { messageOf } from "./messageOf";
+import { useCacheClear } from "./useCacheClear";
+
 import { formatBytes } from "../Install/format";
 import { IdentityBackup } from "./IdentityBackup";
 import { Accounts } from "./Accounts";
 import { useStageSupported } from "../../app/stage";
 import { usePendingFriendLink } from "../../app/friendLink";
-import type { NetTest, Settings as BaseSettings } from "../../services/types";
+
 import { Icon } from "../../ui";
 import "../Friends/friends.css";
 import MyCode from "../Friends/MyCode";
 import Requests from "../Friends/Requests";
 import FriendsList from "../Friends/FriendsList";
 import Add from "../Friends/Add";
-
-/** Icônes Iconoir du menu des réglages. */
-const SECTION_ICONS: Record<string, ReactNode> = {
-  compte: <><path d="M5 20v-1a7 7 0 0 1 14 0v1" /><path d="M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" /></>,
-  amis: <><path d="M1 20v-1a7 7 0 0 1 14 0v1M13 14a5 5 0 0 1 10 0v.5" /><path d="M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /></>,
-  reseau: <path d="M12 19.51l.01-.011M2 8c6-4.5 14-4.5 20 0M5 12c4-3 10-3 14 0M8.5 15.5c2.25-1.5 4.75-1.5 7 0" />,
-  java: <path d="M17 11.6V15a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6v-3.4a.6.6 0 0 1 .6-.6h12.8a.6.6 0 0 1 .6.6zM12 9c0-1 .714-3 3.571-3C18.43 6 18.43 3 18.43 3M8 9v-.5a2 2 0 0 1 2-2 2 2 0 0 0 2-2V4M16 14h2.5a2.5 2.5 0 0 0 0-5H17" />,
-  stockage: <path d="M5 12v6s0 3 7 3 7-3 7-3v-6M5 6v6s0 3 7 3 7-3 7-3V6M12 3c7 0 7 3 7 3s0 3-7 3-7-3-7-3 0-3 7-3z" />,
-  apropos: <path d="M12 11.5v5M12 7.51l.01-.011M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />,
-};
-
-export type SettingsData = BaseSettings;
-
-export const RAM_MIN_MB = 512;
-export const RAM_MAX_MB = 65536;
-/** Valeur « Automatique » de la mémoire par défaut : calculée au lancement selon le PC et le nombre de mods. */
-export const RAM_AUTO_MB = 0;
-/** Valeur proposée quand on quitte « Automatique » sans valeur manuelle connue. */
-const RAM_MANUAL_START_MB = 4096;
-/** Au-delà de cette part de la RAM du PC, une valeur manuelle fait ralentir Windows : on prévient (sans bloquer). */
-const RAM_WARN_SHARE = 0.75;
-
-/** « 16 Go », « 7,5 Go » : arrondi au dixième. */
-export function gbLabel(mb: number): string {
-  return `${Math.round((mb / 1024) * 10) / 10} Go`.replace(".", ",");
-}
-
-/** Message d'erreur en français ou null. */
-export function validateRam(mb: number): string | null {
-  if (!Number.isInteger(mb) || mb < RAM_MIN_MB || mb > RAM_MAX_MB) {
-    return `La mémoire doit être comprise entre ${RAM_MIN_MB} et ${RAM_MAX_MB} Mo.`;
-  }
-  return null;
-}
-
-export const DEFAULT_HOTKEY = "Ctrl+Shift+C";
-const HOTKEY_MODS = ["ctrl", "control", "alt", "shift", "super", "cmd", "command", "meta", "win", "cmdorctrl", "commandorcontrol"];
-
-/** Raccourci global du type « Ctrl+Shift+C » : au moins un modificateur et une seule touche. Message en français ou null. */
-export function validateHotkey(value: string): string | null {
-  const parts = value.split("+").map((p) => p.trim());
-  if (value.trim() === "") return "Indique un raccourci, par exemple Ctrl+Shift+C.";
-  if (parts.some((p) => p === "")) return "Raccourci invalide : écris les touches séparées par « + », par exemple Ctrl+Shift+C.";
-  const mods = parts.filter((p) => HOTKEY_MODS.includes(p.toLowerCase()));
-  const keys = parts.filter((p) => !HOTKEY_MODS.includes(p.toLowerCase()));
-  if (keys.length !== 1) return "Le raccourci doit contenir exactement une touche (lettre, chiffre, F1 à F24…).";
-  if (mods.length === 0) return "Ajoute au moins un modificateur (Ctrl, Alt ou Maj) pour ne pas gêner la frappe.";
-  if (!/^([a-z0-9]|f([1-9]|1\d|2[0-4])|space|tab|enter|escape|esc|backspace|delete|insert|home|end|pageup|pagedown|up|down|left|right|arrow(up|down|left|right))$/i.test(keys[0])) {
-    return `Touche « ${keys[0]} » non reconnue.`;
-  }
-  return null;
-}
-
-/** Chemin Java facultatif : vide accepté, sinon sans saut de ligne ni caractères interdits. */
-export function validateJavaPath(path: string): string | null {
-  const p = path.trim();
-  if (!p) return null;
-  if (/[\r\n"<>|]/.test(p)) return "Le chemin de Java contient des caractères invalides.";
-  return null;
-}
-
-export const SECTIONS = [
-  { id: "compte", label: "Compte" },
-  { id: "amis", label: "Amis" },
-  { id: "reseau", label: "Réseau" },
-  { id: "java", label: "Java" },
-  { id: "stockage", label: "Stockage" },
-  { id: "apropos", label: "À propos" },
-] as const;
-export type SectionId = (typeof SECTIONS)[number]["id"];
-
-export type NetTone = "ok" | "warn" | "danger" | "neutral";
-/** Un point vérifié : `ok` null = non mesuré ou sans objet. */
-export interface NetCheck { label: string; ok: boolean | null; detail: string }
-/** Verdict lisible d'un coup d'œil : niveau (couleur + icône + mot), ce que ça change, puis le détail. */
-export interface NetVerdict { tone: NetTone; label: string; summary: string; checks: NetCheck[] }
-
-/**
- * Aucun relais ni serveur tiers : tes amis ne te joignent que par une adresse directe (IPv6 globale, IPv4 publique ou
- * port ouvert sur ta box). On ne peut pas vérifier depuis l'appareil qu'un pare-feu ne la filtre pas : d'où
- * « probablement ». Sans aucune de ces adresses, un ami joignable peut quand même te rejoindre : les sondes de présence
- * sortantes (`p2p/src/presence.rs`) gardent un passage ouvert dans tes NAT vers son adresse. Seuls deux amis tous deux
- * dans ce cas ne peuvent pas se connecter.
- */
-export function netVerdict(t: NetTest): NetVerdict {
-  const checks: NetCheck[] = [
-    { label: "Adresse IPv6", ok: t.ipv6, detail: t.ipv6 ? "publique, disponible" : "indisponible chez ton fournisseur ou sur ta box" },
-    { label: "Adresse IPv4 publique", ok: t.ipv4_public, detail: t.ipv4_public ? "portée directement par ton appareil" : "non (derrière une box ou un CGNAT)" },
-    { label: "Port ouvert sur la box", ok: t.port_mapped, detail: t.port_mapped ? "ouvert automatiquement (UPnP)" : "non ouvert (UPnP, NAT-PMP et PCP absents ou désactivés)" },
-  ];
-  const v = (tone: NetTone, label: string, summary: string): NetVerdict => ({ tone, label, summary, checks });
-  if (t.port_mapped) {
-    return v("ok", "Joignable", "Ta box a ouvert le port : tes amis peuvent se connecter directement à toi, sans serveur intermédiaire.");
-  }
-  if (t.ipv6 || t.ipv4_public) {
-    return v("ok", "Probablement joignable", "Tu as une adresse publique : tes amis devraient pouvoir se connecter directement à toi, sauf si un pare-feu la bloque.");
-  }
-  return v("warn", "Joignable sous condition", "Pas d'adresse publique ni de port ouvert : un ami peut quand même te rejoindre s'il est lui-même joignable, car Cubelink garde un passage ouvert avec lui. Entre deux amis dans ton cas, la connexion échoue. Active l'UPnP sur ta box ou l'IPv6 pour être joignable par tous.");
-}
-
-/** Icônes Iconoir (trait) : réussite, avertissement, échec, non mesuré. */
-const NET_ICONS: Record<NetTone, ReactNode> = {
-  ok: <path d="M7 12.5l3 3 7-7M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />,
-  warn: <path d="M12 8v4M12 16.01l.01-.011M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />,
-  danger: <path d="M9.172 14.828L12.001 12m2.828-2.828L12.001 12m0 0L9.172 9.172M12.001 12l2.828 2.828M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />,
-  neutral: <path d="M8 12h8M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />,
-};
-
-function NetIcon({ tone, size = 18 }: { tone: NetTone; size?: number }) {
-  return (
-    <svg className={`set-net-ic set-net-${tone}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {NET_ICONS[tone]}
-    </svg>
-  );
-}
-
-function NetResult({ v }: { v: NetVerdict }) {
-  return (
-    <div className="set-net">
-      <div className="set-net-head">
-        <span className={`set-net-pill set-net-${v.tone}`}><NetIcon tone={v.tone} size={16} />{v.label}</span>
-        <span className="set-net-sum">{v.summary}</span>
-      </div>
-      <ul className="set-net-checks">
-        {v.checks.map((c) => (
-          <li key={c.label}>
-            <NetIcon tone={c.ok === null ? "neutral" : c.ok ? "ok" : "warn"} size={16} />
-            <span className="set-net-lbl">{c.label}</span>
-            <span className="set-net-det">{c.detail}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function messageOf(e: unknown): string {
-  if (e instanceof Error && e.message) return e.message;
-  if (typeof e === "string" && e) return e;
-  return "L'opération a échoué. Réessaie dans un instant.";
-}
+import { NetResult } from "./netVerdict";
+import { RAM_MANUAL_START_MB, RAM_WARN_SHARE } from "./settingsRules";
+import { SECTION_ICONS } from "./sections";
+import { netVerdict } from "./netVerdict";
+import type { NetVerdict } from "./netVerdict";
+import { RAM_MIN_MB, RAM_MAX_MB, RAM_AUTO_MB, gbLabel, validateRam, DEFAULT_HOTKEY, validateHotkey, validateJavaPath } from "./settingsRules";
+import type { SettingsData } from "./settingsRules";
+import { SECTIONS } from "./sections";
+import type { SectionId } from "./sections";
 
 export interface SettingsProps {
   /** Test de connexion réel (à brancher) ; renvoie une phrase de résultat. */
@@ -188,11 +58,6 @@ export default function Settings({ testConnection }: SettingsProps = {}) {
   useEffect(() => { if (incomingLink) setSection("amis"); }, [incomingLink]);
   const [error, setError] = useState<string | null>(null);
   const [netMsg, setNetMsg] = useState("");
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [cacheMsg, setCacheMsg] = useState("");
-  // Octets que « Vider » libérerait ; `null` tant qu'ils ne sont pas connus (ou si le calcul échoue : le bouton reste utilisable).
-  const [cacheBytes, setCacheBytes] = useState<number | null>(null);
-  const [clearing, setClearing] = useState(false);
   const [javaPath, setJavaPath] = useState("");
   const [ram, setRam] = useState("");
   // RAM physique du PC en Mo (`null` : illisible ou pas encore lue).
@@ -285,31 +150,7 @@ export default function Settings({ testConnection }: SettingsProps = {}) {
     }
   };
 
-  // La taille du cache se calcule en ouvrant « Stockage » (parcours des instances : pas à chaque affichage de l'écran).
-  const refreshCache = useCallback(() => {
-    services.cacheSize().then(
-      (n) => { if (alive.current) setCacheBytes(n); },
-      () => { if (alive.current) setCacheBytes(null); },
-    );
-  }, [services]);
-  useEffect(() => { if (section === "stockage") refreshCache(); }, [section, refreshCache]);
-
-  const doClear = async () => {
-    if (clearing) return;
-    setClearing(true);
-    setCacheMsg("Vidage en cours…");
-    try {
-      const freed = await services.cacheClear();
-      if (!alive.current) return;
-      setCacheMsg(freed > 0 ? `Cache vidé : ${formatBytes(freed)} libérés.` : "Le cache était déjà vide.");
-      setCacheBytes(0);
-    } catch (e) {
-      if (alive.current) setCacheMsg(messageOf(e));
-    } finally {
-      if (alive.current) { setClearing(false); setConfirmClear(false); }
-    }
-    if (alive.current) refreshCache();
-  };
+  const { confirmClear, setConfirmClear, cacheMsg, cacheBytes, clearing, doClear } = useCacheClear(services, section, alive);
 
   // Réglages Java : enregistrés à la sortie du champ, seulement s'ils sont valides et modifiés.
   const javaError = validateJavaPath(javaPath) ?? undefined;
@@ -541,24 +382,7 @@ export default function Settings({ testConnection }: SettingsProps = {}) {
       </div>
 
       <div {...panel("apropos")}>
-        <Card className="set-about">
-          <Logo width={40} />
-          <div><b>Cubelink</b><span>Launcher Minecraft pour jouer avec tes amis</span></div>
-          <a className="cl-btn cl-btn-secondary set-linkbtn" href="#/legal">Mentions légales</a>
-        </Card>
-        <UpdateSection />
-        <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>Cubelink est un projet indépendant. Il n'est pas un produit Minecraft officiel, n'est pas approuvé par Mojang ou Microsoft et n'est pas associé à eux.</p>
-        <div>
-          <details className="set-more">
-            <summary>Images (licence OGA-BY&nbsp;3.0 et CC0)</summary>
-            <p style={{ marginBottom: 12 }}>«&nbsp;Moon and Sea Pixel Art Background&nbsp;» par CraftPix.net 2D Game Assets, <a className="set-lnk" href="https://opengameart.org/content/moon-and-sea-pixel-art-background" target="_blank" rel="noopener noreferrer" style={{ wordBreak: "break-all" }}>https://opengameart.org/content/moon-and-sea-pixel-art-background</a>, licence <a className="set-lnk" href="https://opengameart.org/content/oga-by-30-faq" target="_blank" rel="noopener noreferrer">OGA-BY&nbsp;3.0</a>. Modifié&nbsp;: converti en JPEG ; recadré pour la vignette «&nbsp;Créer un monde&nbsp;».</p>
-            <p>Autres illustrations (CC0), via OpenGameArt.org&nbsp;: «&nbsp;City Parallax pixel art&nbsp;» par Gustavo Saraiva, «&nbsp;City Scrollable Background Pixel Art&nbsp;» par Quantiset, «&nbsp;Desert Forest&nbsp;» par LLGD, «&nbsp;RPG portraits&nbsp;» par Buch. Aucune ressource Minecraft ou Mojang n'est utilisée.</p>
-          </details>
-          <details className="set-more">
-            <summary>Polices (SIL Open Font License&nbsp;1.1)</summary>
-            <p>Polices Inter (The Inter Project Authors) et Montserrat (The Montserrat Project Authors), sous licence <a className="set-lnk" href="https://openfontlicense.org/" target="_blank" rel="noopener noreferrer">SIL Open Font License&nbsp;1.1</a>.</p>
-          </details>
-        </div>
+        <AboutPanel />
       </div>
       </div>
     </div>

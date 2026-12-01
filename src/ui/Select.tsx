@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import "./ui.css";
 
-export interface SelectOption { value: string; label: string; }
+interface SelectOption { value: string; label: string; }
 
 export interface SelectProps {
   id?: string;

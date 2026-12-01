@@ -63,7 +63,7 @@ async function wd(method, url, body) {
 
 // Scénario exécuté dans la page de l'application : vrais appels IPC par les services Tauri (liaisons générées).
 const SCENARIO = async () => {
-  const { createTauriServices } = await import("/src/services/tauri.ts");
+  const { createTauriServices } = await import(/* @vite-ignore */ ["/src/services", "tauri.ts"].join("/"));
   const svc = createTauriServices();
   const out = [];
   // expectError : false (succès attendu), true (erreur Rust attendue), "any" (selon le réseau : succès ou erreur Rust).

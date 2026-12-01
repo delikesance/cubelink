@@ -1,18 +1,15 @@
 // Helpers E2E-3 (T5 mod inconnu, T6 echecs) : amitie par commandes, partage hote, evenements, redemarrage de l'hote.
-import { ROOT, expect, inviteAllFriends, invoke, loginOffline, makeHostInstance, startFakeWorld, testState, type App, type World } from '../harness/fixtures';
-import { spawn } from 'node:child_process';
-import { chromium } from '@playwright/test';
+import { expect, inviteAllFriends, invoke, loginOffline, makeHostInstance, startFakeWorld, type App, type World } from '../harness/fixtures';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const NAME_A = 'Alice';
-export const NAME_B = 'Bob';
+const NAME_A = 'Alice';
+const NAME_B = 'Bob';
 export const HOME_MOD = 'mods/homebrew-mod-0.0.1.jar';
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const sha256File = (p: string) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
-export const sha1File = (p: string) => crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex');
 
 export async function gotoHash(app: App, hash: string, route: string): Promise<void> {
   await app.page.evaluate((h) => { window.location.hash = h; }, hash);
@@ -81,52 +78,4 @@ export function killApp(app: App): void {
   try { execFileSync('taskkill', ['/PID', String(app.proc.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* deja arrete */ }
 }
 
-/**
- * Relance l'application avec le MEME dossier de donnees (meme identite), profil WebView2 et port CDP.
- * Met a jour app.proc / app.page ; le nettoyage de la fixture tue le nouveau processus.
- */
-export async function restartApp(world: Pick<World, 'servers' | 'binary'>, app: App): Promise<void> {
-  const { servers, binary } = world;
-  killApp(app);
-  await sleep(1500);
-  try {
-    execFileSync('powershell', ['-NoProfile', '-Command',
-      `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*${app.userDataDir.replace(/'/g, "''")}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
-      { stdio: 'ignore', timeout: 20_000 });
-  } catch { /* meilleur effort */ }
-  await sleep(500);
-  const env: Record<string, string> = {
-    ...(process.env as Record<string, string>),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${app.cdpPort} --remote-allow-origins=*`,
-    WEBVIEW2_USER_DATA_FOLDER: app.userDataDir,
-    CUBELINK_TEST_MODE: '1', CUBELINK_DATA_DIR: app.dataDir,
-    CUBELINK_AUTH_MS_URL: servers.auth.base, CUBELINK_AUTH_XBOX_URL: servers.auth.base, CUBELINK_AUTH_XSTS_URL: servers.auth.base, CUBELINK_AUTH_MC_URL: servers.auth.base,
-    CUBELINK_MOJANG_META_URL: servers.mojang.base, CUBELINK_FABRIC_META_URL: servers.mojang.base, CUBELINK_ADOPTIUM_URL: servers.mojang.base,
-    CUBELINK_MODRINTH_API_URL: servers.modrinth.base,
-    CUBELINK_JAVA_PATH: path.join(ROOT, 'tests-fixtures', 'mojang', 'fake-java.cmd'),
-    CUBELINK_SKIP_JAVA_PROBE: '1',
-  };
-  const proc = spawn(binary, [], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false, cwd: ROOT });
-  proc.stdout!.on('data', (d) => app.log.push(String(d)));
-  proc.stderr!.on('data', (d) => app.log.push(String(d)));
-  app.proc = proc;
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${app.cdpPort}/json/version`)).ok) break; } catch { /* pas encore */ }
-    await sleep(250);
-  }
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${app.cdpPort}`);
-  openBrowsers.push(browser);
-  let page;
-  while (!page && Date.now() < deadline + 30_000) {
-    page = browser.contexts().flatMap((c) => c.pages()).find((p) => !p.url().startsWith('devtools:'));
-    if (!page) await sleep(250);
-  }
-  if (!page) throw new Error('aucune page apres relance');
-  await page.waitForLoadState('domcontentloaded');
-  app.page = page;
-  await page.waitForSelector('main[data-route="login"]', { timeout: 30_000 });
-}
-export const openBrowsers: { close(): Promise<void> }[] = [];
 
-export { loginOffline, testState };

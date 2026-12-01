@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FixResult, ModEntry, ModIssue, Services } from "../../services";
 import { Button, IconButton } from "../../ui";
-import { avatarColors } from "./accent";
+
 import { FixDialog } from "./FixDialog";
 import { ICONS, Icon } from "../../ui";
 import { Panel } from "./Panel";
 import { useContextMenu } from "../../app/useContextMenu";
+import { issueWord, IssueBadge } from "./IssueBadge";
+import { UndoRow } from "./UndoRow";
+import { ModAvatar } from "./ModAvatar";
+import { enabledName, errMsg, isJar, baseName, UNDO_MS, FIX_RESULT_MS, formatSize } from "./modsFormat";
 
 export interface ModsPanelProps {
   services: Services;
@@ -21,82 +25,6 @@ export interface ModsPanelProps {
   autoFix?: boolean;
   /** Appelé quand `autoFix` a été pris en compte (le parent le remet à false). */
   onAutoFixed?: () => void;
-}
-
-// Retire le préfixe technique du backend (« introuvable : », « entrée invalide : »…).
-const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^[a-zéèêàçùîô' -]{3,24}\s:\s+/, "");
-const isJar = (p: string) => /\.jar$/i.test(p);
-const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-/** Délai pendant lequel une suppression reste annulable. */
-export const UNDO_MS = 5000;
-/** Durée d'affichage du résultat d'une correction (avec « Annuler la correction »). */
-export const FIX_RESULT_MS = 30000;
-
-export function formatSize(n: number): string {
-  if (n >= 1_048_576) return `${(n / 1_048_576).toFixed(1).replace(".", ",")} Mo`;
-  if (n >= 1024) return `${Math.round(n / 1024)} Ko`;
-  return `${n} o`;
-}
-
-const initial = (f: string) => (f.replace(/^[^A-Za-z0-9]+/, "")[0] ?? "?").toUpperCase();
-
-/** Icônes déjà lues (instance|fichier activé → data URL ou null), partagées entre les ouvertures du panneau. */
-const iconCache = new Map<string, string | null>();
-const enabledName = (f: string) => f.replace(/\.disabled$/i, "");
-
-/** Pastille d'un mod : son icône (lue dans le .jar quand la ligne devient visible), sinon son initiale. */
-function ModAvatar({ services, instanceId, file }: { services: Services; instanceId: string; file: string }) {
-  const key = `${instanceId}|${enabledName(file)}`;
-  const [src, setSrc] = useState<string | null | undefined>(() => iconCache.get(key));
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (iconCache.has(key)) { setSrc(iconCache.get(key)); return; }
-    const el = ref.current;
-    let alive = true;
-    const load = () => services.modsIcon(instanceId, file).then(
-      (u) => { iconCache.set(key, u); if (alive) setSrc(u); },
-      () => { iconCache.set(key, null); if (alive) setSrc(null); },
-    );
-    if (!el || typeof IntersectionObserver === "undefined") { void load(); return () => { alive = false; }; }
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); void load(); } }, { rootMargin: "200px" });
-    io.observe(el);
-    return () => { alive = false; io.disconnect(); };
-  }, [services, instanceId, file, key]);
-  const c = avatarColors(null, file);
-  return src ? (
-    <span ref={ref} className="dr-av has-img" aria-hidden="true"><img src={src} alt="" onError={() => { iconCache.set(key, null); setSrc(null); }} /></span>
-  ) : (
-    <span ref={ref} className="dr-av" aria-hidden="true" style={{ background: c.bg, color: c.ink }}>{initial(file)}</span>
-  );
-}
-
-/** Ligne « retiré, annuler (5 s) » affichée pendant le délai d'annulation. */
-function UndoRow({ file, onUndo }: { file: string; onUndo: () => void }) {
-  const [left, setLeft] = useState(Math.round(UNDO_MS / 1000));
-  useEffect(() => {
-    const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <li className="dr-undo enter" role="status">
-      <span className="dr-undo-txt">« {file} » retiré.</span>
-      <Button variant="secondary" onClick={onUndo}>Annuler ({left} s)</Button>
-    </li>
-  );
-}
-
-const issueWord = (n: number) => `${n} problème${n > 1 ? "s" : ""} de compatibilité`;
-
-/** Pastille d'alerte d'une ligne : message en title et en texte masqué. */
-function IssueBadge({ issues }: { issues: ModIssue[] }) {
-  const danger = issues.some((i) => i.severity === "error");
-  const text = issues.map((i) => i.message).join(" ");
-  return (
-    <span className={`dr-flag ${danger ? "is-error" : "is-warn"}`} title={text}>
-      <Icon d={ICONS.alert} size={14} />
-      <span className="home-sr">{text}</span>
-    </span>
-  );
 }
 
 /** Panneau « Mods » (A4) : recherche, liste, activation, suppression annulable 5 s, ajout (bouton ou glisser-déposer). */

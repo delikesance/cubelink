@@ -12,7 +12,7 @@ const ORIGIN_LABEL: Record<HostGuest["origin"], string> = {
 
 /** État d'un invité : « Invité · 4 min », « Demande acceptée · 4 min », « Via « tous mes amis » · 4 min », ou « A rejoint »
  * (il a utilisé son accès : manifeste, fichiers ou tunnel ; l'accès vaut alors jusqu'à la fin de la partie). */
-export function guestStatus(g: HostGuest, nowSec: number): string {
+function guestStatus(g: HostGuest, nowSec: number): string {
   if (g.entered) return "A rejoint";
   const label = ORIGIN_LABEL[g.origin];
   return g.expires_at == null ? label : `${label} · ${remainingText(g.expires_at, nowSec)}`;

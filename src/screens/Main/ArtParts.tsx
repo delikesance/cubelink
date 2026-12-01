@@ -7,13 +7,13 @@ import { useArtImage } from "./artImage";
 type ImgServices = Pick<Services, "instancesArtImage">;
 
 /** Couleurs de la pastille d'une instance (rail, cartes). */
-export function avatarStyle(i: Instance): CSSProperties {
+function avatarStyle(i: Instance): CSSProperties {
   const c = avatarColors(i.art?.color, i.name);
   return { background: c.bg, color: c.ink };
 }
 
 /** Initiales (1 ou 2 lettres) pour la pastille sans icône. */
-export function initials(name: string): string {
+function initials(name: string): string {
   const words = name.trim().split(/[\s:_-]+/).filter(Boolean);
   if (words.length >= 2 && /^[\p{L}\p{N}]/u.test(words[1])) return (words[0][0] + words[1][0]).toUpperCase();
   return (words[0] ?? "?").slice(0, 1).toUpperCase();

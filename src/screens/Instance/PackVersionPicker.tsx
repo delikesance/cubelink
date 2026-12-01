@@ -7,7 +7,7 @@ import { Button, Select } from "../../ui";
 const CHANNELS: Record<string, string> = { beta: "bêta", alpha: "alpha" };
 
 /** « 1.5.0-beta · bêta », « 1.4.2 · installée ». */
-export function versionLabel(v: ModpackVersion): string {
+function versionLabel(v: ModpackVersion): string {
   const tags = [CHANNELS[v.channel], v.installed && "installée"].filter(Boolean);
   return [v.version_number || v.name, ...tags].join(" · ");
 }

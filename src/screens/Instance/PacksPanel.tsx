@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { PackEntry, PackKind, Services } from "../../services";
 import { Button } from "../../ui";
 import { Panel } from "../Main/Panel";
-import { formatSize } from "../Main/ModsPanel";
+import { formatSize } from "../Main/modsFormat";
 
 export interface PacksPanelProps {
   services: Services;

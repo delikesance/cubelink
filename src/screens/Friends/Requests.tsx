@@ -20,7 +20,7 @@ export function badgeLabel(total: number): string {
 }
 
 /** Pastille de l'onglet « Demandes » (à placer dans le libellé de l'onglet). */
-export function RequestsBadge({ total }: { total: number }) {
+function RequestsBadge({ total }: { total: number }) {
   const label = badgeLabel(total);
   if (!label) return null;
   return (

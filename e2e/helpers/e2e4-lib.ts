@@ -1,6 +1,6 @@
 // Helpers E2E-4 (T7/T8/T9) : navigation, mesures DOM, arbre d'accessibilite CDP, contraste.
 import type { Page } from '@playwright/test';
-import { invoke, waitForRoute, loginOffline, makeHostInstance, type App } from '../harness/fixtures';
+import { waitForRoute, loginOffline, makeHostInstance, type App } from '../harness/fixtures';
 import { ROUTE_ALIASES } from '../harness/routes';
 
 export type Screen = { id: string; hash: string; route: string; ready?: string };
@@ -186,4 +186,3 @@ export async function contrastIssues(page: Page, limit = 80): Promise<{ checked:
   }, limit);
 }
 
-export { invoke };

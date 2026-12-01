@@ -4,7 +4,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { LaunchState, Services } from "../services/types";
 
 /** Échec de l'appel de lancement, avec l'instance concernée pour ne l'afficher que sur sa page. */
-export interface LaunchError { id: string; message: string }
+interface LaunchError { id: string; message: string }
 
 export interface LaunchSnapshot {
   /** Dernier état connu (préparation, en jeu, échec, fermé), null avant tout lancement. */
@@ -45,7 +45,7 @@ function set(store: Store, snap: LaunchSnapshot) {
 }
 
 /** Vrai si `id` est en préparation ou en jeu. */
-export function isBusy(launch: LaunchState | null, id: string): boolean {
+function isBusy(launch: LaunchState | null, id: string): boolean {
   return launch?.id === id && (launch.state === "preparing" || launch.state === "running");
 }
 

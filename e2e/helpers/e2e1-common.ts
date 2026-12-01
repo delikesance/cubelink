@@ -39,7 +39,7 @@ export async function readMyCode(app: App): Promise<string> {
   return text;
 }
 
-export async function openAddTab(app: App) {
+async function openAddTab(app: App) {
   await gotoRoute(app, 'friends');
   return app.page.getByLabel('Code ami de ton ami');
 }

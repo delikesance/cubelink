@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell } from "../../app/shell";
 import { createFakeServices } from "../../services/fake";
-import { netVerdict, validateJavaPath, validateRam } from "./index";
+import { netVerdict } from "./netVerdict";
+import { validateJavaPath, validateRam } from "./settingsRules";
 import type { NetTest } from "../../services/types";
 
 beforeEach(() => { window.location.hash = "#/settings"; });

@@ -40,7 +40,7 @@ export async function openWorld(app: App, instanceId: string, port = 25599) {
   await invoke(app.page, 'host_start_sharing', { instance_id: instanceId, world_port: port });
 }
 
-export const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
+const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
 
 /** Appelle une commande et renvoie le message d'erreur (null si elle reussit). */
 export async function invokeErr(page: Page, cmd: string, args: Record<string, unknown> = {}): Promise<string | null> {

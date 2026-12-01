@@ -5,6 +5,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
 use core_lib::types::{Loader, LoaderSpec, TransferProgress};
 use cubelink_app::iroh_backend::{start_app, IrohBackend, IrohOptions};
 use cubelink_app::state::{AppState, EventSink};
@@ -127,4 +129,39 @@ pub fn allow(host: &Node, guest: &Node) {
 /// Dossier de découverte partagé par les nœuds d'un même binaire de test (le code ami ne porte que la clé).
 pub fn test_lookup_dir() -> std::path::PathBuf {
     std::env::temp_dir().join("cubelink-test-lookup-tests")
+}
+
+/// Faux monde LAN : écho TCP sur un port local libre.
+pub async fn echo_server() -> u16 {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut b = [0u8; 64];
+                while let Ok(n) = s.read(&mut b).await {
+                    if n == 0 || s.write_all(&b[..n]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+/// Vrai si `guest` atteint le monde de l'hôte par le tunnel (le faux monde répond à son écho).
+pub async fn tunnel_works(guest: &Node, host_key: &str) -> bool {
+    let Ok(t) = guest.be.join_tunnel(host_key).await else { return false };
+    let ok = async {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", t.local_port)).await.ok()?;
+        s.write_all(b"salut").await.ok()?;
+        let mut buf = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(3), s.read_exact(&mut buf)).await.ok()?.ok()?;
+        (&buf == b"salut").then_some(())
+    }
+    .await
+    .is_some();
+    t.stop().await;
+    ok
 }

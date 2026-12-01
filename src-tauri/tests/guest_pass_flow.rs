@@ -4,47 +4,9 @@
 //! d'office, et demande en cours visible chez l'invité.
 
 mod common;
-use std::time::Duration;
 
-use common::{befriend, wait_for, world, Node};
+use common::{befriend, echo_server, tunnel_works, wait_for, world, Node};
 use p2p_lib::join_request::JoinAnswer;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-/// Faux monde LAN : écho TCP sur un port local libre.
-async fn echo_server() -> u16 {
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = l.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        while let Ok((mut s, _)) = l.accept().await {
-            tokio::spawn(async move {
-                let mut b = [0u8; 64];
-                while let Ok(n) = s.read(&mut b).await {
-                    if n == 0 || s.write_all(&b[..n]).await.is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    port
-}
-
-async fn tunnel_works(guest: &Node, host_key: &str) -> bool {
-    let Ok(t) = guest.be.join_tunnel(host_key).await else {
-        return false;
-    };
-    let ok = async {
-        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", t.local_port)).await.ok()?;
-        s.write_all(b"salut").await.ok()?;
-        let mut buf = [0u8; 5];
-        tokio::time::timeout(Duration::from_secs(3), s.read_exact(&mut buf)).await.ok()?.ok()?;
-        (&buf == b"salut").then_some(())
-    }
-    .await
-    .is_some();
-    t.stop().await;
-    ok
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn invitation_visible_retrait_puis_demande_qui_arrive_chez_l_hote() {

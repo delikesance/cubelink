@@ -42,9 +42,13 @@ fn region_files(world: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(world.join("region")) else { return Vec::new() };
     rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "mca")).collect()
 }
-
-async fn run_loader(loader: Loader, root: &Path, cache: &Path) {
-    let name = format!("{loader:?}");
+/// Installe le serveur dans `dir` (jar mis en cache) et vérifie ses fichiers requis.
+async fn installer_le_serveur(
+    loader: Loader,
+    root: &Path,
+    cache: &Path,
+    name: &str,
+) -> (PathBuf, PathBuf, InstalledServer) {
     let dir = root.join(name.to_lowercase()).join("server");
     let java_root = root.join("java");
     let t0 = Instant::now();
@@ -61,17 +65,24 @@ async fn run_loader(loader: Loader, root: &Path, cache: &Path) {
     let installed: InstalledServer = installer.install(&req).await.expect("installation du serveur");
     println!("[{name}] installé en {:?} : {:?} (java {})", t0.elapsed(), installed.args, installed.java_major);
     assert!(installed.required_files.iter().all(|f| dir.join(f).is_file()));
+    (dir, java_root, installed)
+}
 
-    let java = resolve_java(&java_root, installed.java_major, None).await.expect("Java");
-    let mut cfg = ServerConfig::new(&dir, &java, 1536);
+/// Démarre le serveur installé (EULA acceptée par le test) et attend qu'il soit prêt.
+async fn demarrer_le_serveur(name: &str, java_root: &Path, dir: &Path, installed: &InstalledServer) -> DedicatedServer {
+    let java = resolve_java(java_root, installed.java_major, None).await.expect("Java");
+    let mut cfg = ServerConfig::new(dir, &java, 1536);
     cfg.accept_eula = true; // essai : l'EULA est acceptée par le test
     cfg.ready_timeout = Duration::from_secs(420);
     let t1 = Instant::now();
-    let server = DedicatedServer::start(&cfg, &installed).await.unwrap_or_else(|e| panic!("démarrage : {e}"));
+    let server = DedicatedServer::start(&cfg, installed).await.unwrap_or_else(|e| panic!("démarrage : {e}"));
     println!("[{name}] prêt en {:?} (pid {}, port {})", t1.elapsed(), server.pid(), server.port());
-    let pid = server.pid();
     assert!(server.is_running());
+    server
+}
 
+/// Point de reprise : save-off, save-all flush, copie du monde (callback), save-on ; instantané ; second point de reprise.
+async fn point_de_reprise(name: &str, root: &Path, server: &DedicatedServer) {
     // Point de reprise : save-off, save-all flush, copie du monde (callback), save-on.
     let world = server.world_dir();
     let snap0 = Snapshot::capture(&world).ok();
@@ -114,7 +125,11 @@ async fn run_loader(loader: Loader, root: &Path, cache: &Path) {
 
     // Un second point de reprise consécutif fonctionne aussi (la sauvegarde automatique a bien été rétablie).
     server.checkpoint(|| async { Ok(()) }).await.expect("second point de reprise");
+}
 
+/// Arrêt propre, puis vérification qu'aucun java du test ne reste.
+async fn arret_et_nettoyage(name: &str, dir: &Path, server: &DedicatedServer) {
+    let pid = server.pid();
     let t2 = Instant::now();
     let out = server.stop(Duration::from_secs(90)).await;
     println!("[{name}] arrêt en {:?} : {out:?}", t2.elapsed());
@@ -137,6 +152,14 @@ async fn run_loader(loader: Loader, root: &Path, cache: &Path) {
     }
     assert!(left.is_empty(), "processus restants : {left:?} (tués)");
     assert!(!Path::new(&format!("/proc/{pid}")).exists() || cfg!(not(target_os = "linux")));
+}
+
+async fn run_loader(loader: Loader, root: &Path, cache: &Path) {
+    let name = format!("{loader:?}");
+    let (dir, java_root, installed) = installer_le_serveur(loader, root, cache, &name).await;
+    let server = demarrer_le_serveur(&name, &java_root, &dir, &installed).await;
+    point_de_reprise(&name, root, &server).await;
+    arret_et_nettoyage(&name, &dir, &server).await;
 }
 
 #[tokio::test]

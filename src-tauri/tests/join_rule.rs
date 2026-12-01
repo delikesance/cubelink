@@ -3,47 +3,11 @@
 //! sa demande à rejoindre a été acceptée ; l'accès tombe à `host_stop_sharing`.
 
 mod common;
-use std::time::Duration;
 
-use common::{befriend, wait_for, world, Node};
+use common::{befriend, echo_server, tunnel_works, wait_for, world, Node};
 use p2p_lib::join_request::JoinAnswer;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-/// Faux monde LAN : écho TCP sur un port local libre.
-async fn echo_server() -> u16 {
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = l.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut s, _)) = l.accept().await else { break };
-            tokio::spawn(async move {
-                let mut b = [0u8; 64];
-                while let Ok(n) = s.read(&mut b).await {
-                    if n == 0 || s.write_all(&b[..n]).await.is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    port
-}
-
-/// Vrai si `guest` atteint le monde de l'hôte par le tunnel (le faux monde répond à son écho).
-async fn tunnel_works(guest: &Node, host_key: &str) -> bool {
-    let Ok(t) = guest.be.join_tunnel(host_key).await else { return false };
-    let ok = async {
-        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", t.local_port)).await.ok()?;
-        s.write_all(b"salut").await.ok()?;
-        let mut buf = [0u8; 5];
-        tokio::time::timeout(Duration::from_secs(3), s.read_exact(&mut buf)).await.ok()?.ok()?;
-        (&buf == b"salut").then_some(())
-    }
-    .await
-    .is_some();
-    t.stop().await;
-    ok
-}
 
 async fn manifest_ok(guest: &Node, host_key: &str) -> bool {
     guest.st.join_plan(host_key).await.is_ok()

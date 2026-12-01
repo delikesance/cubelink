@@ -65,7 +65,11 @@ pub fn list(game_dir: &Path, kind: PackKind) -> Result<Vec<PackEntry>> {
         .flatten()
         .filter_map(|e| {
             // Seuls les noms que `remove` accepte sont listés : un « Retirer » ne doit jamais aboutir à un refus.
-            let file = e.file_name().into_string().ok().filter(|n| !n.starts_with('.') && mods::validate_file_name(n).is_ok())?;
+            let file = e
+                .file_name()
+                .into_string()
+                .ok()
+                .filter(|n| !n.starts_with('.') && mods::validate_file_name(n).is_ok())?;
             let meta = std::fs::metadata(e.path()).ok()?;
             if !(meta.is_dir() || (meta.is_file() && is_zip(&file))) {
                 return None;
@@ -88,7 +92,8 @@ fn unique_name(dir: &Path, name: &str) -> String {
 
 /// Copie un `.zip` local dans le dossier de packs (jamais d'écrasement : suffixe `-1`, `-2`…) et le marque `custom`.
 pub fn add(game_dir: &Path, kind: PackKind, src: &Path) -> Result<PackEntry> {
-    let name = src.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::Invalid("nom de fichier illisible".into()))?;
+    let name =
+        src.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::Invalid("nom de fichier illisible".into()))?;
     mods::validate_file_name(name)?;
     if !is_zip(name) {
         return Err(Error::Invalid("seuls les fichiers .zip peuvent être ajoutés".into()));

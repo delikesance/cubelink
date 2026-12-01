@@ -13,35 +13,35 @@ pub mod commands_game;
 pub mod commands_hearth;
 pub mod commands_hearth_pack;
 pub mod commands_hearth_play;
-pub mod commands_identity;
 pub mod commands_host;
+pub mod commands_identity;
 pub mod commands_instances;
+pub mod commands_join;
 pub mod commands_pack_versions;
 pub mod commands_packs;
-pub mod commands_join;
-pub mod join_progress;
 pub mod commands_settings;
 pub mod commands_update;
 pub mod deeplink;
 pub mod error;
 pub mod fs_patient;
-pub mod hearth_pack_serve;
-pub mod iroh_backend;
-pub mod last_seen;
-pub mod trusted_mods;
-pub mod install;
-pub mod invites;
-pub mod hearth;
 pub mod guest_pass;
+pub mod hearth;
+pub mod hearth_pack_serve;
 pub mod host_guests;
 pub mod hotkey;
-pub mod session_access;
+pub mod install;
+pub mod invites;
+pub mod iroh_backend;
+pub mod join_progress;
+pub mod last_seen;
 pub mod p2p_backend;
+pub mod session_access;
 pub mod shutdown;
 pub mod stage;
 pub mod stage_log;
 pub mod state;
 pub mod test_hooks;
+pub mod trusted_mods;
 
 use std::sync::Arc;
 
@@ -203,7 +203,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
 
 /// Commandes du mode test (`CUBELINK_TEST_MODE=1`) : sans la mise à jour, avec les crochets de test. Jamais exportées.
 fn test_builder() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::<tauri::Wry>::new().commands(commands![test_hooks::test_state, test_hooks::test_cut_guest_connection])
+    tauri_specta::Builder::<tauri::Wry>::new()
+        .commands(commands![test_hooks::test_state, test_hooks::test_cut_guest_connection])
 }
 
 /// `test_state` n'existe dans le gestionnaire d'invocation qu'en mode test.
@@ -219,7 +220,10 @@ fn select_handler<R: tauri::Runtime>(
 /// l'utilisateur (`XDG_RUNTIME_DIR` sous Linux, privé ; répertoire temporaire de l'utilisateur sous Windows), commun à
 /// toutes ses applications de test.
 fn test_lookup_dir() -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(std::env::temp_dir);
     std::env::var_os("CUBELINK_TEST_LOOKUP_DIR")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -245,7 +249,12 @@ pub(crate) fn iroh_options(h: &test_hooks::Hooks) -> iroh_backend::IrohOptions {
 /// X11 joignable (`DISPLAY`), pas de coupe-circuit, Scene permise (hors mode test) et reglage « Jeu integre » actif (lu en
 /// dernier, sur le disque). Sinon GTK choisit lui-meme, Wayland natif compris.
 #[cfg(any(target_os = "linux", test))]
-fn linux_launcher_x11(display: bool, no_stage: bool, stage_allowed: bool, embedded_game: impl FnOnce() -> bool) -> bool {
+fn linux_launcher_x11(
+    display: bool,
+    no_stage: bool,
+    stage_allowed: bool,
+    embedded_game: impl FnOnce() -> bool,
+) -> bool {
     display && !no_stage && stage_allowed && embedded_game()
 }
 
@@ -282,7 +291,10 @@ pub fn run() {
         std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()),
         std::env::var_os("CUBELINK_NO_STAGE").is_some(),
         !test_mode || std::env::var_os("CUBELINK_STAGE_TEST").is_some(),
-        || linux_data_dir(hooks).is_none_or(|root| commands_settings::load_settings(&root.join("settings.json")).embedded_game),
+        || {
+            linux_data_dir(hooks)
+                .is_none_or(|root| commands_settings::load_settings(&root.join("settings.json")).embedded_game)
+        },
     ) {
         std::env::set_var("GDK_BACKEND", "x11");
     }
@@ -290,7 +302,9 @@ pub fn run() {
     // logiciel des tampons suffit pour l'interface, mais coute sur les autres pilotes : on ne le pose qu'avec NVIDIA.
     // L'utilisateur garde la main en definissant lui-meme la variable.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && std::path::Path::new("/proc/driver/nvidia/version").exists() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && std::path::Path::new("/proc/driver/nvidia/version").exists()
+    {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     // AppImage : le WebKitGTK embarque plante sur les polices couleur COLRv1 (emojis des descriptions de mods) : on les lui masque.
@@ -302,7 +316,8 @@ pub fn run() {
     ) {
         if let Some(root) = linux_data_dir(hooks) {
             let conf = root.join(core_lib::launch_run::FONTCONFIG_NO_COLRV1);
-            let written = std::fs::create_dir_all(&root).and_then(|_| std::fs::write(&conf, core_lib::launch_run::FONTCONFIG_NO_COLRV1_XML));
+            let written = std::fs::create_dir_all(&root)
+                .and_then(|_| std::fs::write(&conf, core_lib::launch_run::FONTCONFIG_NO_COLRV1_XML));
             match written {
                 Ok(()) => std::env::set_var("FONTCONFIG_FILE", &conf),
                 // Avant `app_log::init` (le dossier de donnees Tauri n'est connu qu'en `setup`) : stderr, la seule sortie disponible ici.
@@ -409,7 +424,13 @@ pub fn run() {
                     }
                     // Focus retrouve (retour par Alt+Tab) : l'hote rouvre un jeu en plein ecran que GLFW a reduit en perdant le focus.
                     if staged
-                        && matches!(e, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) | tauri::WindowEvent::ScaleFactorChanged { .. } | tauri::WindowEvent::Focused(true))
+                        && matches!(
+                            e,
+                            tauri::WindowEvent::Resized(_)
+                                | tauri::WindowEvent::Moved(_)
+                                | tauri::WindowEvent::ScaleFactorChanged { .. }
+                                | tauri::WindowEvent::Focused(true)
+                        )
                     {
                         if let Some(w) = h2.get_webview_window("main") {
                             st2.stage.relayout(&w);
@@ -485,7 +506,8 @@ fn context(test_mode: bool) -> tauri::Context<tauri::Wry> {
 
 /// Arguments de la fenetre suivis de ceux de l'environnement (les deux facultatifs, les blancs ignores).
 fn merge_browser_args(window: Option<String>, env: Option<&str>) -> Option<String> {
-    let parts: Vec<&str> = [window.as_deref(), env].into_iter().flatten().map(str::trim).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> =
+        [window.as_deref(), env].into_iter().flatten().map(str::trim).filter(|s| !s.is_empty()).collect();
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 

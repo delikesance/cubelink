@@ -45,17 +45,14 @@ pub fn classify(
     files_with_hashes: &[(String, String)],
     response_map: &HashMap<String, Version>,
 ) -> (Vec<KnownMod>, Vec<String>) {
-    let lookup: HashMap<String, &Version> =
-        response_map.iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect();
+    let lookup: HashMap<String, &Version> = response_map.iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect();
     let mut known = Vec::new();
     let mut unknown = Vec::new();
     for (path, sha1) in files_with_hashes {
         match lookup.get(&sha1.to_ascii_lowercase()) {
-            Some(v) => known.push(KnownMod {
-                path: path.clone(),
-                project_id: v.project_id.clone(),
-                version_id: v.id.clone(),
-            }),
+            Some(v) => {
+                known.push(KnownMod { path: path.clone(), project_id: v.project_id.clone(), version_id: v.id.clone() })
+            }
             None => unknown.push(path.clone()),
         }
     }
@@ -141,11 +138,7 @@ async fn query_curseforge(fps: &[CfCandidate], cf: &CfApi, report: &mut UnknownR
     }
     let mut found: HashSet<String> = HashSet::new();
     for (path, fp, sha1) in cand {
-        let hit = matched
-            .get(fp)
-            .into_iter()
-            .flatten()
-            .find(|(_, _, s)| s.len() == 40 && s.eq_ignore_ascii_case(sha1));
+        let hit = matched.get(fp).into_iter().flatten().find(|(_, _, s)| s.len() == 40 && s.eq_ignore_ascii_case(sha1));
         if let Some((project, file, _)) = hit {
             found.insert(path.clone());
             report.known.push(KnownMod {
@@ -278,7 +271,11 @@ pub(crate) struct Sha1 {
 
 impl Sha1 {
     pub(crate) fn new() -> Self {
-        Self { h: [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0], buf: Vec::with_capacity(128), len: 0 }
+        Self {
+            h: [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0],
+            buf: Vec::with_capacity(128),
+            len: 0,
+        }
     }
 
     fn block(h: &mut [u32; 5], chunk: &[u8; 64]) {
@@ -426,11 +423,19 @@ mod tests {
 
         // Avant téléchargement : l'empreinte vient du manifeste ; Modrinth en panne -> CurseForge rattrape m1.
         let mr2 = MockServer::start().await;
-        Mock::given(method("POST")).and(path("/version_files")).respond_with(ResponseTemplate::new(500)).mount(&mr2).await;
+        Mock::given(method("POST"))
+            .and(path("/version_files"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&mr2)
+            .await;
         let mfiles: Vec<ManifestFile> = (0..3)
             .map(|i| {
                 let b = std::fs::read(d.path().join(format!("mods/m{i}.jar"))).unwrap();
-                ManifestFile { sha1: Some(sha1_hex(&b)), cf_fingerprint: Some(murmur2_fingerprint(&b)), ..mf(&format!("mods/m{i}.jar")) }
+                ManifestFile {
+                    sha1: Some(sha1_hex(&b)),
+                    cf_fingerprint: Some(murmur2_fingerprint(&b)),
+                    ..mf(&format!("mods/m{i}.jar"))
+                }
             })
             .collect();
         let r = find_unknown_from_manifest(&mfiles, &client(&mr2), &cf).await;
@@ -449,7 +454,11 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
             .mount(&mr)
             .await;
-        Mock::given(method("POST")).and(path("/v1/fingerprints/432")).respond_with(ResponseTemplate::new(503)).mount(&cfs).await;
+        Mock::given(method("POST"))
+            .and(path("/v1/fingerprints/432"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&cfs)
+            .await;
         let r = find_unknown(&files, d.path(), &client(&mr), &CfApi::with_base(cfs.uri(), "k")).await.unwrap();
         assert_eq!(r.unknown, vec!["mods/m0.jar".to_string()]);
         assert!(r.unchecked.is_empty());
@@ -480,7 +489,11 @@ mod tests {
     #[tokio::test]
     async fn from_manifest_network_failure_is_unchecked() {
         let s = MockServer::start().await;
-        Mock::given(method("POST")).and(path("/version_files")).respond_with(ResponseTemplate::new(500)).mount(&s).await;
+        Mock::given(method("POST"))
+            .and(path("/version_files"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&s)
+            .await;
         let f = ManifestFile { sha1: Some("a".repeat(40)), ..mf("mods/a.jar") };
         let r = find_unknown_from_manifest(&[f], &client(&s), &nocf()).await;
         assert_eq!(r.unchecked, vec!["mods/a.jar".to_string()]);
@@ -569,7 +582,11 @@ mod tests {
             .up_to_n_times(1)
             .mount(&s)
             .await;
-        Mock::given(method("POST")).and(path("/version_files")).respond_with(ResponseTemplate::new(500)).mount(&s).await;
+        Mock::given(method("POST"))
+            .and(path("/version_files"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&s)
+            .await;
         let r = find_unknown(&files, d.path(), &client(&s), &nocf()).await.unwrap();
         assert_eq!(r.known.len(), 100);
         assert_eq!(r.unchecked.len(), 50);

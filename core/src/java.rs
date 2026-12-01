@@ -102,10 +102,7 @@ fn read_release(home: &Path) -> Option<(u32, Option<String>, Option<String>)> {
 }
 
 fn java_binary(home: &Path) -> Option<PathBuf> {
-    ["bin/java.exe", "bin/java"]
-        .iter()
-        .map(|p| home.join(p))
-        .find(|p| p.is_file())
+    ["bin/java.exe", "bin/java"].iter().map(|p| home.join(p)).find(|p| p.is_file())
 }
 
 /// Examine un dossier candidat (racine du JRE) ; gère aussi le layout macOS `Contents/Home`.
@@ -254,9 +251,7 @@ pub fn select_for(required_major: u32, installs: &[JavaInstall]) -> Option<&Java
     if required_major < 16 {
         return None;
     }
-    usable()
-        .filter(|i| i.major > required_major && i.major >= 17)
-        .min_by_key(|i| i.major)
+    usable().filter(|i| i.major > required_major && i.major >= 17).min_by_key(|i| i.major)
 }
 
 #[cfg(test)]
@@ -378,12 +373,7 @@ mod tests {
     }
 
     fn inst_arch(major: u32, name: &str, arch: Option<&str>) -> JavaInstall {
-        JavaInstall {
-            path: PathBuf::from(name),
-            major,
-            vendor: None,
-            arch: arch.map(str::to_string),
-        }
+        JavaInstall { path: PathBuf::from(name), major, vendor: None, arch: arch.map(str::to_string) }
     }
 
     #[test]

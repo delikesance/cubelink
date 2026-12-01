@@ -588,7 +588,13 @@ mod tests {
             minecraft: "1.21.1".into(),
             loader: LoaderSpec { loader: Loader::NeoForge, version: "21.1.77".into() },
             java_major: 21,
-            files: vec![ManifestFile { path: "mods/a.jar".into(), size: 1, sha256: "0".repeat(64), sha1: None, cf_fingerprint: None }],
+            files: vec![ManifestFile {
+                path: "mods/a.jar".into(),
+                size: 1,
+                sha256: "0".repeat(64),
+                sha1: None,
+                cf_fingerprint: None,
+            }],
         };
         let s = serde_json::to_string(&m).unwrap();
         assert_eq!(serde_json::from_str::<Manifest>(&s).unwrap(), m);

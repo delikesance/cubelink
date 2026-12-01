@@ -7,8 +7,8 @@ mod harness;
 
 use std::time::Duration;
 
-use harness::*;
 use cubelink_host::{FallbackReason, GameHost, Guards};
+use harness::*;
 
 const T: Duration = Duration::from_secs(20);
 
@@ -35,7 +35,9 @@ fn rattachement_refuse_la_fenetre_est_rendue() {
     #[cfg(windows)]
     {
         use harness::sys::{game_grabs_screen, on_screen};
-        wait_until("fenetre affichee par le jeu, garee", T, || game.window("GLFW30").is_some_and(|w| visible(w) && !on_screen(w)));
+        wait_until("fenetre affichee par le jeu, garee", T, || {
+            game.window("GLFW30").is_some_and(|w| visible(w) && !on_screen(w))
+        });
         let parked = game.window("GLFW30").unwrap();
         game_grabs_screen(parked);
         wait_until("fenetre regaree hors ecran", T, || !on_screen(parked));

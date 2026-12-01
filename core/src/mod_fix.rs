@@ -101,7 +101,11 @@ enum Op {
     /// Nom activé du jar.
     Enable(String),
     Disable(String),
-    Install { pl: Box<Planned>, obj: StoredObject, replace: Vec<String> },
+    Install {
+        pl: Box<Planned>,
+        obj: StoredObject,
+        replace: Vec<String>,
+    },
 }
 
 #[derive(Clone)]
@@ -130,7 +134,11 @@ pub fn mods_fingerprint(game_dir: &Path) -> String {
             if !m.is_file() || name.starts_with('.') {
                 continue;
             }
-            let ns = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            let ns = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
             items.push((name, m.len(), ns));
         }
     }
@@ -213,7 +221,11 @@ impl Need {
         Need { reqs, ..Default::default() }
     }
     fn tries(&self) -> usize {
-        if self.accept.is_empty() { MAX_TRIES } else { MAX_REALIGN_TRIES }
+        if self.accept.is_empty() {
+            MAX_TRIES
+        } else {
+            MAX_REALIGN_TRIES
+        }
     }
 }
 
@@ -247,8 +259,9 @@ fn provided_versions(meta: &JarMeta, loader: &str, id: &str) -> Vec<Option<Strin
 }
 
 fn meta_satisfies(meta: &JarMeta, loader: &str, need: &Need) -> bool {
-    need.reqs.iter().all(|(id, ranges, flavor)| provided_versions(meta, loader, id).iter().any(|v| version_ok(ranges, *flavor, v.as_deref())))
-        && meta_accepts(meta, loader, &need.accept)
+    need.reqs.iter().all(|(id, ranges, flavor)| {
+        provided_versions(meta, loader, id).iter().any(|v| version_ok(ranges, *flavor, v.as_deref()))
+    }) && meta_accepts(meta, loader, &need.accept)
 }
 
 /// Les dépendances obligatoires déclarées par le jar acceptent les versions données (`None` : ne pas l'exiger).
@@ -295,7 +308,12 @@ impl Ident {
 fn mr_hints(v: &Version) -> Hints {
     Hints {
         pref: Some(BrowseSource::Modrinth),
-        mr_deps: v.dependencies.iter().filter(|d| d.dependency_type == "required").map(|d| (d.project_id.clone(), d.version_id.clone())).collect(),
+        mr_deps: v
+            .dependencies
+            .iter()
+            .filter(|d| d.dependency_type == "required")
+            .map(|d| (d.project_id.clone(), d.version_id.clone()))
+            .collect(),
         cf_deps: Vec::new(),
     }
 }
@@ -331,7 +349,8 @@ impl Ctx<'_> {
 
     /// Erreurs nouvelles si `meta` (fichier `name`) entre dans le pack à la place de `replace`.
     fn new_issues(&self, name: &str, meta: &Arc<JarMeta>, replace: &[&str]) -> Vec<ModIssue> {
-        let mut jars: Vec<(String, Arc<JarMeta>)> = self.jars.iter().filter(|(f, _)| !replace.contains(&f.as_str())).cloned().collect();
+        let mut jars: Vec<(String, Arc<JarMeta>)> =
+            self.jars.iter().filter(|(f, _)| !replace.contains(&f.as_str())).cloned().collect();
         jars.push((name.to_string(), meta.clone()));
         let (issues, details) = mod_check::analyze(&jars, self.mc, self.loader_s);
         issues
@@ -341,7 +360,8 @@ impl Ctx<'_> {
                 if self.baseline.contains(&(i.file.clone(), i.message.clone())) {
                     return false;
                 }
-                let absent = i.kind == "missing_dep" && details.get(&(i.file.clone(), i.message.clone())).is_some_and(|d| d.provider.is_none());
+                let absent = i.kind == "missing_dep"
+                    && details.get(&(i.file.clone(), i.message.clone())).is_some_and(|d| d.provider.is_none());
                 !(absent && i.file == name)
             })
             .collect()
@@ -460,7 +480,13 @@ async fn mr_cands(ctx: &Ctx<'_>, project: &str, limit: usize) -> Vec<Cand> {
     match browse::modrinth_versions(ctx.p, project, BrowseKind::Mod, Some(ctx.mc), ctx.loader_opt()).await {
         Ok(vs) => vs
             .iter()
-            .filter_map(|v| browse::plan_modrinth(ctx.p, v, ".jar").ok().map(|pl| Cand { pl, version: v.version_number.clone(), hints: mr_hints(v) }))
+            .filter_map(|v| {
+                browse::plan_modrinth(ctx.p, v, ".jar").ok().map(|pl| Cand {
+                    pl,
+                    version: v.version_number.clone(),
+                    hints: mr_hints(v),
+                })
+            })
             .take(limit)
             .collect(),
         Err(e) => {
@@ -480,7 +506,11 @@ async fn cf_cands(ctx: &Ctx<'_>, mod_id: u64, limit: usize) -> (Vec<Cand>, bool)
                 .filter_map(|f| {
                     browse::plan_cf(ctx.p, f, mod_id, ".jar").ok().map(|pl| Cand {
                         pl,
-                        version: if f.display_name.trim().is_empty() { f.file_name.clone() } else { f.display_name.clone() },
+                        version: if f.display_name.trim().is_empty() {
+                            f.file_name.clone()
+                        } else {
+                            f.display_name.clone()
+                        },
                         hints: cf_hints(f),
                     })
                 })
@@ -498,7 +528,9 @@ async fn cf_cands(ctx: &Ctx<'_>, mod_id: u64, limit: usize) -> (Vec<Cand>, bool)
 /// Télécharge les candidats dans le magasin (le plus récent d'abord) et garde le premier qui convient.
 async fn try_cands(ctx: &Ctx<'_>, cands: Vec<Cand>, need: &Need) -> Option<Box<Found>> {
     for cand in cands {
-        if browse::check_url(&cand.pl.url, cand.pl.source, ctx.p.allow_loopback).is_err() || need.replace.as_deref().is_some_and(|r| base_name(r) == cand.pl.name) {
+        if browse::check_url(&cand.pl.url, cand.pl.source, ctx.p.allow_loopback).is_err()
+            || need.replace.as_deref().is_some_and(|r| base_name(r) == cand.pl.name)
+        {
             continue;
         }
         let obj = match browse::fetch(&cand.pl, ctx.store_root, ctx.index, ctx.dl).await {
@@ -540,7 +572,14 @@ async fn in_project(ctx: &Ctx<'_>, src: BrowseSource, project: &str, need: &Need
                 return Outcome::Found(f);
             }
             if closed {
-                let url = ctx.p.cf.mod_info(id).await.ok().and_then(|m| m.links.and_then(|l| l.website_url)).filter(|u| u.starts_with("https://"));
+                let url = ctx
+                    .p
+                    .cf
+                    .mod_info(id)
+                    .await
+                    .ok()
+                    .and_then(|m| m.links.and_then(|l| l.website_url))
+                    .filter(|u| u.starts_with("https://"));
                 return Outcome::Closed(url);
             }
             Outcome::Nothing
@@ -557,10 +596,12 @@ async fn by_hints(ctx: &Ctx<'_>, src: BrowseSource, hints: &Hints, slug: &str, n
             for (pid, vid) in hints.mr_deps.iter().take(MAX_HINTS) {
                 let pid = match (pid, vid) {
                     (Some(p), _) => p.clone(),
-                    (None, Some(v)) if browse::safe_token(v, "version").is_ok() => match ctx.p.modrinth.version(v).await {
-                        Ok(v) => v.project_id,
-                        Err(_) => continue,
-                    },
+                    (None, Some(v)) if browse::safe_token(v, "version").is_ok() => {
+                        match ctx.p.modrinth.version(v).await {
+                            Ok(v) => v.project_id,
+                            Err(_) => continue,
+                        }
+                    }
                     _ => continue,
                 };
                 if browse::safe_token(&pid, "projet").is_err() {
@@ -578,7 +619,11 @@ async fn by_hints(ctx: &Ctx<'_>, src: BrowseSource, hints: &Hints, slug: &str, n
         }
     }
     let (exact, others): (Vec<_>, Vec<_>) = known.into_iter().partition(|(_, s)| norm_slug(s) == want);
-    let order: Vec<String> = if exact.is_empty() { others.into_iter().take(4).map(|(p, _)| p).collect() } else { exact.into_iter().map(|(p, _)| p).collect() };
+    let order: Vec<String> = if exact.is_empty() {
+        others.into_iter().take(4).map(|(p, _)| p).collect()
+    } else {
+        exact.into_iter().map(|(p, _)| p).collect()
+    };
     let mut closed = None;
     for pid in order {
         match in_project(ctx, src, &pid, need).await {
@@ -614,7 +659,11 @@ async fn by_slug(ctx: &Ctx<'_>, src: BrowseSource, slug: &str, need: &Need) -> O
             if !ctx.p.cf.has_key() {
                 return Outcome::Nothing;
             }
-            let Ok(r) = ctx.p.cf.search(cfapi::CLASS_MOD, slug, Some(ctx.mc), None, cfapi::sort_field(None), 0, 5).await else { return Outcome::Nothing };
+            let Ok(r) =
+                ctx.p.cf.search(cfapi::CLASS_MOD, slug, Some(ctx.mc), None, cfapi::sort_field(None), 0, 5).await
+            else {
+                return Outcome::Nothing;
+            };
             let mut closed = None;
             for hit in r.data.into_iter().filter(|m| norm_slug(&m.slug) == want) {
                 match in_project(ctx, src, &hit.id.to_string(), need).await {
@@ -700,7 +749,8 @@ impl State {
     fn covering(&self, need: &Need) -> Option<Vec<usize>> {
         let mut out = Vec::new();
         for (id, ranges, flavor) in &need.reqs {
-            let hit = self.provided.iter().find(|(pid, v, _)| pid == id && version_ok(ranges, *flavor, v.as_deref()))?;
+            let hit =
+                self.provided.iter().find(|(pid, v, _)| pid == id && version_ok(ranges, *flavor, v.as_deref()))?;
             if !out.contains(&hit.2) {
                 out.push(hit.2);
             }
@@ -715,7 +765,13 @@ impl State {
     }
 
     fn unresolve(&mut self, file: &str, mod_name: &str, message: &str, reason: String, page_url: Option<String>) {
-        let u = FixUnresolved { file: file.to_string(), mod_name: mod_name.to_string(), message: message.to_string(), reason, page_url };
+        let u = FixUnresolved {
+            file: file.to_string(),
+            mod_name: mod_name.to_string(),
+            message: message.to_string(),
+            reason,
+            page_url,
+        };
         if !self.unresolved.contains(&u) {
             self.unresolved.push(u);
         }
@@ -724,25 +780,42 @@ impl State {
 
 fn no_version_reason(ctx: &Ctx<'_>) -> String {
     let l = browse::accepted(ctx.loader_opt()).join("/");
-    format!("Aucune version compatible avec Minecraft {} ({}) sur Modrinth ni CurseForge.", ctx.mc, if l.is_empty() { "tout loader" } else { &l })
+    format!(
+        "Aucune version compatible avec Minecraft {} ({}) sur Modrinth ni CurseForge.",
+        ctx.mc,
+        if l.is_empty() { "tout loader" } else { &l }
+    )
 }
 
 fn failure_reason(ctx: &Ctx<'_>, o: &Outcome) -> (String, Option<String>) {
     match o {
-        Outcome::Closed(u) => ("L'auteur interdit le téléchargement par les applications (CurseForge).".into(), u.clone()),
+        Outcome::Closed(u) => {
+            ("L'auteur interdit le téléchargement par les applications (CurseForge).".into(), u.clone())
+        }
         _ => (no_version_reason(ctx), None),
     }
 }
 
 /// Enregistre une installation ou une mise à jour trouvée.
 #[allow(clippy::too_many_arguments)]
-fn stage_found(ctx: &Ctx<'_>, st: &mut State, f: &Found, kind: &str, file: Option<&str>, issue_files: &[String], detail: Option<String>, old_name: Option<&str>) -> usize {
+fn stage_found(
+    ctx: &Ctx<'_>,
+    st: &mut State,
+    f: &Found,
+    kind: &str,
+    file: Option<&str>,
+    issue_files: &[String],
+    detail: Option<String>,
+    old_name: Option<&str>,
+) -> usize {
     // Même fichier déjà prévu : on réutilise.
-    if let Some(i) = st.steps.iter().position(|s| matches!(&s.op, Op::Install { pl, .. } if pl.name == f.cand.pl.name)) {
+    if let Some(i) = st.steps.iter().position(|s| matches!(&s.op, Op::Install { pl, .. } if pl.name == f.cand.pl.name))
+    {
         st.add_issue_files(i, issue_files);
         return i;
     }
-    let (id, name, ver) = main_mod(&f.meta, ctx.loader_s).unwrap_or_else(|| (f.cand.pl.name.clone(), f.cand.pl.name.clone(), None));
+    let (id, name, ver) =
+        main_mod(&f.meta, ctx.loader_s).unwrap_or_else(|| (f.cand.pl.name.clone(), f.cand.pl.name.clone(), None));
     let _ = id;
     let version = clean_version(ver.as_deref()).unwrap_or_else(|| f.cand.version.clone());
     let src = source_label(f.cand.pl.source);
@@ -777,18 +850,27 @@ fn stage_found(ctx: &Ctx<'_>, st: &mut State, f: &Found, kind: &str, file: Optio
 
 /// Dépendances obligatoires du jar qu'aucun jar actif, aucune autre action ni lui-même ne fournit.
 fn unmet_deps(ctx: &Ctx<'_>, st: &State, active: &Index, meta: &JarMeta) -> Vec<(String, Vec<String>, Flavor)> {
-    let mixinextras_builtin = ctx.loader_s != "forge" && (ctx.loader_s != "neoforge" || vr::compare(ctx.mc, "1.20.4").is_some_and(|o| o != std::cmp::Ordering::Less));
+    let mixinextras_builtin = ctx.loader_s != "forge"
+        && (ctx.loader_s != "neoforge" || vr::compare(ctx.mc, "1.20.4").is_some_and(|o| o != std::cmp::Ordering::Less));
     let mut out: Vec<(String, Vec<String>, Flavor)> = Vec::new();
     for m in mod_check::selected(meta, ctx.loader_s) {
         for d in &m.deps {
-            if d.kind != DepKind::Required || d.side == "SERVER" || d.id == "minecraft" || mod_check::BUILTIN_IDS.contains(&d.id.as_str()) || (d.id == "mixinextras" && mixinextras_builtin) {
+            if d.kind != DepKind::Required
+                || d.side == "SERVER"
+                || d.id == "minecraft"
+                || mod_check::BUILTIN_IDS.contains(&d.id.as_str())
+                || (d.id == "mixinextras" && mixinextras_builtin)
+            {
                 continue;
             }
             let ranges = vec![d.range.clone()];
             let flavor = m.flavor();
-            let by_active = active.get(&d.id).is_some_and(|ps| ps.iter().any(|p| version_ok(&ranges, flavor, p.version.as_deref())));
+            let by_active = active
+                .get(&d.id)
+                .is_some_and(|ps| ps.iter().any(|p| version_ok(&ranges, flavor, p.version.as_deref())));
             let by_plan = st.provided.iter().any(|(id, v, _)| *id == d.id && version_ok(&ranges, flavor, v.as_deref()));
-            let by_self = provided_versions(meta, ctx.loader_s, &d.id).iter().any(|v| version_ok(&ranges, flavor, v.as_deref()));
+            let by_self =
+                provided_versions(meta, ctx.loader_s, &d.id).iter().any(|v| version_ok(&ranges, flavor, v.as_deref()));
             if !(by_active || by_plan || by_self) && !out.iter().any(|(i, _, _)| *i == d.id) {
                 out.push((d.id.clone(), ranges, flavor));
             }
@@ -798,7 +880,15 @@ fn unmet_deps(ctx: &Ctx<'_>, st: &State, active: &Index, meta: &JarMeta) -> Vec<
 }
 
 /// Installe les dépendances obligatoires du candidat retenu (profondeur bornée).
-fn install_deps<'a>(ctx: &'a Ctx<'a>, st: &'a mut State, active: &'a Index, parent: &'a Found, parent_title: String, issue_files: Vec<String>, depth: u32) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+fn install_deps<'a>(
+    ctx: &'a Ctx<'a>,
+    st: &'a mut State,
+    active: &'a Index,
+    parent: &'a Found,
+    parent_title: String,
+    issue_files: Vec<String>,
+    depth: u32,
+) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
         if depth >= MAX_DEPTH {
             return;
@@ -880,7 +970,11 @@ async fn realign<'i>(
             continue;
         };
         let have_v = have(d);
-        let need = Need { reqs: vec![(mid.clone(), Vec::new(), d.flavor)], accept: vec![(d.id.clone(), have_v.clone())], replace: Some(i.file.clone()) };
+        let need = Need {
+            reqs: vec![(mid.clone(), Vec::new(), d.flavor)],
+            accept: vec![(d.id.clone(), have_v.clone())],
+            replace: Some(i.file.clone()),
+        };
         match resolve_update(ctx, &ident_of(&i.file), &mid, &need).await {
             Outcome::Found(f) => {
                 let issue_files = vec![i.file.clone()];
@@ -889,10 +983,13 @@ async fn realign<'i>(
                     None => format!("N'a plus besoin de {dep_label}, introuvable pour Minecraft {}.", ctx.mc),
                 };
                 let idx = stage_found(ctx, st, &f, "update", Some(&i.file), &issue_files, Some(detail), Some(&name));
-                let new_ver = main_mod(&f.meta, ctx.loader_s).and_then(|m| clean_version(m.2.as_deref())).unwrap_or_else(|| f.cand.version.clone());
+                let new_ver = main_mod(&f.meta, ctx.loader_s)
+                    .and_then(|m| clean_version(m.2.as_deref()))
+                    .unwrap_or_else(|| f.cand.version.clone());
                 let older = old_ver.as_deref().and_then(|o| vr::compare(&new_ver, o)) == Some(std::cmp::Ordering::Less);
                 if older {
-                    st.steps[idx].action.title = format!("Revenir à {name} {new_ver} ({})", source_label(f.cand.pl.source));
+                    st.steps[idx].action.title =
+                        format!("Revenir à {name} {new_ver} ({})", source_label(f.cand.pl.source));
                 }
                 replaced.insert(i.file.clone());
                 install_deps(ctx, st, active, &f, name.clone(), issue_files, 0).await;
@@ -905,11 +1002,27 @@ async fn realign<'i>(
 
 /// Calcule le plan de correction. N'écrit rien dans `game_dir` (les candidats vont dans le magasin).
 #[allow(clippy::too_many_arguments)]
-pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, store_root: &Path, index: &StoreIndex, dl: &DlOptions, progress: ProgressCb<'_>) -> Result<PreparedFix> {
+pub async fn plan(
+    p: &Providers,
+    mc: &str,
+    loader: Loader,
+    game_dir: &Path,
+    store_root: &Path,
+    index: &StoreIndex,
+    dl: &DlOptions,
+    progress: ProgressCb<'_>,
+) -> Result<PreparedFix> {
     let fingerprint = mods_fingerprint(game_dir);
     let det = mod_check::check_detailed(game_dir, mc, loader_str(loader))?;
-    let baseline = det.check.issues.iter().filter(|i| i.severity == "error").map(|i| (i.file.clone(), i.message.clone())).collect();
-    let ctx = Ctx { p, mc, loader, loader_s: loader_str(loader), game_dir, store_root, index, dl, jars: &det.jars, baseline };
+    let baseline = det
+        .check
+        .issues
+        .iter()
+        .filter(|i| i.severity == "error")
+        .map(|i| (i.file.clone(), i.message.clone()))
+        .collect();
+    let ctx =
+        Ctx { p, mc, loader, loader_s: loader_str(loader), game_dir, store_root, index, dl, jars: &det.jars, baseline };
     let metas: HashMap<String, Arc<JarMeta>> = det.jars.iter().cloned().collect();
     let active: Index = mod_check::build_index(&det.jars);
     let entries = mods::list(game_dir)?;
@@ -922,7 +1035,13 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
     let mut outdated: BTreeMap<String, Vec<(&ModIssue, &DepDetail)>> = BTreeMap::new();
     for i in &errors {
         match i.kind.as_str() {
-            "incompatible" => st.unresolve(&i.file, &i.mod_name, &i.message, "Incompatibilité : choisis toi-même le mod à désactiver.".into(), None),
+            "incompatible" => st.unresolve(
+                &i.file,
+                &i.mod_name,
+                &i.message,
+                "Incompatibilité : choisis toi-même le mod à désactiver.".into(),
+                None,
+            ),
             "duplicate" => dups.entry(i.related.clone().unwrap_or_default()).or_default().push(i),
             "wrong_minecraft" | "wrong_loader" => wrongs.entry(i.file.clone()).or_default().push(i),
             "missing_dep" => match det.details.get(&(i.file.clone(), i.message.clone())) {
@@ -930,9 +1049,17 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
                     None => absent.entry(d.id.clone()).or_default().push((i, d)),
                     Some(pf) => outdated.entry(pf.clone()).or_default().push((i, d)),
                 },
-                None => st.unresolve(&i.file, &i.mod_name, &i.message, "Problème non corrigeable automatiquement.".into(), None),
+                None => st.unresolve(
+                    &i.file,
+                    &i.mod_name,
+                    &i.message,
+                    "Problème non corrigeable automatiquement.".into(),
+                    None,
+                ),
             },
-            _ => st.unresolve(&i.file, &i.mod_name, &i.message, "Problème non corrigeable automatiquement.".into(), None),
+            _ => {
+                st.unresolve(&i.file, &i.mod_name, &i.message, "Problème non corrigeable automatiquement.".into(), None)
+            }
         }
     }
     let total = (dups.len() + wrongs.len() + absent.len() + outdated.len()) as u32 + 1;
@@ -966,9 +1093,26 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
         }
         let issue_files: Vec<String> = issues.iter().map(|i| i.file.clone()).collect();
         for f in members.iter().filter(|f| **f != best) {
-            let name = issues.iter().find(|i| i.file == *f).map(|i| i.mod_name.clone()).or_else(|| metas.get(f).and_then(|m| main_mod(m, ctx.loader_s)).map(|m| m.1)).unwrap_or_else(|| f.clone());
-            let title = if decided { format!("Désactiver l'ancien exemplaire de {name}") } else { format!("Désactiver le doublon de {name}") };
-            let action = FixAction { id: String::new(), kind: "disable".into(), title, detail: Some(format!("Garde {best}.")), source: None, file: Some(f.clone()), issue_files: issue_files.clone() };
+            let name = issues
+                .iter()
+                .find(|i| i.file == *f)
+                .map(|i| i.mod_name.clone())
+                .or_else(|| metas.get(f).and_then(|m| main_mod(m, ctx.loader_s)).map(|m| m.1))
+                .unwrap_or_else(|| f.clone());
+            let title = if decided {
+                format!("Désactiver l'ancien exemplaire de {name}")
+            } else {
+                format!("Désactiver le doublon de {name}")
+            };
+            let action = FixAction {
+                id: String::new(),
+                kind: "disable".into(),
+                title,
+                detail: Some(format!("Garde {best}.")),
+                source: None,
+                file: Some(f.clone()),
+                issue_files: issue_files.clone(),
+            };
             st.push(action, Op::Disable(f.clone()));
             disabled.insert(f.clone());
         }
@@ -978,11 +1122,13 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
     // 2) Dépendances absentes : réactiver d'abord un jar désactivé qui les fournit (hors ligne).
     let mut net_absent: Vec<(String, Vec<(&ModIssue, &DepDetail)>)> = Vec::new();
     for (id, items) in absent {
-        let items: Vec<(&ModIssue, &DepDetail)> = items.into_iter().filter(|(i, _)| !disabled.contains(&i.file)).collect();
+        let items: Vec<(&ModIssue, &DepDetail)> =
+            items.into_iter().filter(|(i, _)| !disabled.contains(&i.file)).collect();
         if items.is_empty() {
             continue;
         }
-        let need = Need::reqs(vec![(id.clone(), items.iter().map(|(_, d)| d.range.clone()).collect(), items[0].1.flavor)]);
+        let need =
+            Need::reqs(vec![(id.clone(), items.iter().map(|(_, d)| d.range.clone()).collect(), items[0].1.flavor)]);
         let issue_files: Vec<String> = items.iter().map(|(i, _)| i.file.clone()).collect();
         if let Some((base, name)) = find_disabled(&ctx, &entries, &need) {
             if let Some(i) = st.steps.iter().position(|s| matches!(&s.op, Op::Enable(f) if *f == base)) {
@@ -1034,11 +1180,22 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
         let Some(meta) = metas.get(file) else { continue };
         let (mid, name, _) = main_mod(meta, ctx.loader_s).unwrap_or_else(|| (file.clone(), file.clone(), None));
         progress(done.load(std::sync::atomic::Ordering::Relaxed), total, &format!("Recherche d'une version de {name}"));
-        let o = resolve_update(&ctx, &ident_of(file), &mid, &Need { replace: Some(file.clone()), ..Default::default() }).await;
+        let o =
+            resolve_update(&ctx, &ident_of(file), &mid, &Need { replace: Some(file.clone()), ..Default::default() })
+                .await;
         match o {
             Outcome::Found(f) => {
                 let issue_files = vec![file.clone()];
-                stage_found(&ctx, &mut st, &f, "update", Some(file), &issue_files, Some(issues[0].message.clone()), Some(&name));
+                stage_found(
+                    &ctx,
+                    &mut st,
+                    &f,
+                    "update",
+                    Some(file),
+                    &issue_files,
+                    Some(issues[0].message.clone()),
+                    Some(&name),
+                );
                 replaced.insert(file.clone());
                 install_deps(&ctx, &mut st, &active, &f, name.clone(), issue_files, 0).await;
             }
@@ -1054,7 +1211,8 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
 
     // 5) Fournisseur trop ancien : mise à jour du fournisseur.
     for (provider, items) in &outdated {
-        let items: Vec<(&ModIssue, &DepDetail)> = items.iter().copied().filter(|(i, _)| !disabled.contains(&i.file) && !replaced.contains(&i.file)).collect();
+        let items: Vec<(&ModIssue, &DepDetail)> =
+            items.iter().copied().filter(|(i, _)| !disabled.contains(&i.file) && !replaced.contains(&i.file)).collect();
         if items.is_empty() {
             continue;
         }
@@ -1090,7 +1248,8 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
                 // Pas de version du fournisseur qui convienne : on prend l'autre côté, une version de chaque mod
                 // qui l'exige qui accepte le fournisseur installé.
                 let have = |d: &DepDetail| provided_versions(meta, ctx.loader_s, &d.id).into_iter().flatten().next();
-                let rest = realign(&ctx, &mut st, &active, &metas, &ident_of, &items, &have, &name, &mut replaced).await;
+                let rest =
+                    realign(&ctx, &mut st, &active, &metas, &ident_of, &items, &have, &name, &mut replaced).await;
                 let (reason, url) = failure_reason(&ctx, &o);
                 for (i, _) in rest {
                     st.unresolve(&i.file, &i.mod_name, &i.message, reason.clone(), url.clone());
@@ -1102,11 +1261,13 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
 
     // 6) Dépendances absentes : installation.
     for (id, items) in net_absent {
-        let items: Vec<(&ModIssue, &DepDetail)> = items.into_iter().filter(|(i, _)| !disabled.contains(&i.file) && !replaced.contains(&i.file)).collect();
+        let items: Vec<(&ModIssue, &DepDetail)> =
+            items.into_iter().filter(|(i, _)| !disabled.contains(&i.file) && !replaced.contains(&i.file)).collect();
         if items.is_empty() {
             continue;
         }
-        let need = Need::reqs(vec![(id.clone(), items.iter().map(|(_, d)| d.range.clone()).collect(), items[0].1.flavor)]);
+        let need =
+            Need::reqs(vec![(id.clone(), items.iter().map(|(_, d)| d.range.clone()).collect(), items[0].1.flavor)]);
         let issue_files: Vec<String> = items.iter().map(|(i, _)| i.file.clone()).collect();
         if let Some(idx) = st.covering(&need) {
             for i in idx {
@@ -1116,7 +1277,13 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
         }
         if st.installs >= MAX_INSTALLS {
             for (i, _) in &items {
-                st.unresolve(&i.file, &i.mod_name, &i.message, "Trop de fichiers à installer en une fois : relance la correction ensuite.".into(), None);
+                st.unresolve(
+                    &i.file,
+                    &i.mod_name,
+                    &i.message,
+                    "Trop de fichiers à installer en une fois : relance la correction ensuite.".into(),
+                    None,
+                );
             }
             continue;
         }
@@ -1136,7 +1303,18 @@ pub async fn plan(p: &Providers, mc: &str, loader: Loader, game_dir: &Path, stor
                 install_deps(&ctx, &mut st, &active, &f, id.clone(), issue_files, 0).await;
             }
             o => {
-                let rest = realign(&ctx, &mut st, &active, &metas, &ident_of, &items, &|_: &DepDetail| None, &id, &mut replaced).await;
+                let rest = realign(
+                    &ctx,
+                    &mut st,
+                    &active,
+                    &metas,
+                    &ident_of,
+                    &items,
+                    &|_: &DepDetail| None,
+                    &id,
+                    &mut replaced,
+                )
+                .await;
                 let (reason, url) = failure_reason(&ctx, &o);
                 for (i, _) in rest {
                     st.unresolve(&i.file, &i.mod_name, &i.message, reason.clone(), url.clone());
@@ -1195,14 +1373,25 @@ pub async fn check_content(
     only: Option<&str>,
 ) -> Result<ContentCheck> {
     let det = mod_check::check_detailed(game_dir, mc, loader_str(loader))?;
-    let baseline = det.check.issues.iter().filter(|i| i.severity == "error").map(|i| (i.file.clone(), i.message.clone())).collect();
-    let ctx = Ctx { p, mc, loader, loader_s: loader_str(loader), game_dir, store_root, index, dl, jars: &det.jars, baseline };
+    let baseline = det
+        .check
+        .issues
+        .iter()
+        .filter(|i| i.severity == "error")
+        .map(|i| (i.file.clone(), i.message.clone()))
+        .collect();
+    let ctx =
+        Ctx { p, mc, loader, loader_s: loader_str(loader), game_dir, store_root, index, dl, jars: &det.jars, baseline };
     let entries = mods::list(game_dir)?;
     let mut out = ContentCheck::default();
 
     // Déjà installé d'après la provenance.
     for (file, pr) in mods::read_provenance(game_dir) {
-        if pr.source == source.as_str() && pr.id == project && entries.iter().any(|e| base_name(&e.file) == file) && !out.installed.contains(&file) {
+        if pr.source == source.as_str()
+            && pr.id == project
+            && entries.iter().any(|e| base_name(&e.file) == file)
+            && !out.installed.contains(&file)
+        {
             out.installed.push(file);
         }
     }
@@ -1212,7 +1401,9 @@ pub async fn check_content(
     match source {
         BrowseSource::Modrinth => {
             for v in browse::modrinth_versions(p, project, BrowseKind::Mod, Some(mc), ctx.loader_opt()).await? {
-                let c = browse::plan_modrinth(p, &v, ".jar").map(|pl| Cand { pl, version: v.version_number.clone(), hints: mr_hints(&v) }).map_err(|e| e.to_string());
+                let c = browse::plan_modrinth(p, &v, ".jar")
+                    .map(|pl| Cand { pl, version: v.version_number.clone(), hints: mr_hints(&v) })
+                    .map_err(|e| e.to_string());
                 cands.push((v.id.clone(), c));
             }
         }
@@ -1246,7 +1437,11 @@ pub async fn check_content(
         let obj = match browse::fetch(&cand.pl, store_root, index, dl).await {
             Ok(o) => o,
             Err(e) => {
-                out.verdicts.push(VersionVerdict { version_id: vid, ok: false, problems: vec![format!("Téléchargement impossible : {e}")] });
+                out.verdicts.push(VersionVerdict {
+                    version_id: vid,
+                    ok: false,
+                    problems: vec![format!("Téléchargement impossible : {e}")],
+                });
                 continue;
             }
         };
@@ -1267,7 +1462,11 @@ pub async fn check_content(
         let replace: Vec<&str> = same.iter().map(String::as_str).collect();
         let issues = ctx.new_issues(&cand.pl.name, &meta, &replace);
         let ok = issues.is_empty();
-        out.verdicts.push(VersionVerdict { version_id: vid.clone(), ok, problems: issues.iter().map(|i| format!("{} : {}", i.mod_name, i.message)).collect() });
+        out.verdicts.push(VersionVerdict {
+            version_id: vid.clone(),
+            ok,
+            problems: issues.iter().map(|i| format!("{} : {}", i.mod_name, i.message)).collect(),
+        });
         if ok {
             out.recommended = Some(vid);
             break;
@@ -1338,7 +1537,13 @@ fn valid_backup_id(id: &str) -> bool {
 /// le mod principal du fichier existant a un id fourni par le nouveau jar. Source unique du critère : la simulation
 /// ([`check_content`]) et l'installation ([`same_mod_in_instance`]) ne peuvent pas diverger. `cached` : métadonnées déjà
 /// lues des jars activés (sinon relues sur le disque). Un jar illisible n'est jamais compté : dans le doute, on garde.
-fn same_mod_files(entries: &[mods::ModEntry], mods_dir: &Path, cached: &[(String, Arc<JarMeta>)], new_meta: &JarMeta, loader: &str) -> Vec<String> {
+fn same_mod_files(
+    entries: &[mods::ModEntry],
+    mods_dir: &Path,
+    cached: &[(String, Arc<JarMeta>)],
+    new_meta: &JarMeta,
+    loader: &str,
+) -> Vec<String> {
     let ids: HashSet<String> = mod_check::selected(new_meta, loader).iter().map(|m| m.id.clone()).collect();
     if ids.is_empty() {
         return Vec::new();
@@ -1356,7 +1561,12 @@ fn same_mod_files(entries: &[mods::ModEntry], mods_dir: &Path, cached: &[(String
 
 /// Jars déjà dans `mods/` qui sont le même mod que `new_jar` (quel que soit leur nom ou leur provenance), hors `exclude`
 /// (noms réels). Vide si `new_jar` est illisible.
-pub(crate) fn same_mod_in_instance(game_dir: &Path, loader: Loader, new_jar: &Path, exclude: &[&str]) -> Result<Vec<String>> {
+pub(crate) fn same_mod_in_instance(
+    game_dir: &Path,
+    loader: Loader,
+    new_jar: &Path,
+    exclude: &[&str],
+) -> Result<Vec<String>> {
     let Some(meta) = jar_meta(new_jar) else { return Ok(Vec::new()) };
     let entries = mods::list(game_dir)?;
     let mut v = same_mod_files(&entries, &game_dir.join("mods"), &[], &meta, loader_str(loader));
@@ -1440,7 +1650,8 @@ fn write_manifest(dir: &Path, m: &Manifest) -> Result<()> {
 
 fn prune_backups(game_dir: &Path) {
     let Ok(rd) = std::fs::read_dir(backup_root(game_dir)) else { return };
-    let mut dirs: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).collect();
+    let mut dirs: Vec<String> =
+        rd.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).collect();
     dirs.sort();
     while dirs.len() > KEEP_BACKUPS {
         let old = dirs.remove(0);
@@ -1479,7 +1690,16 @@ fn restore_moved(game_dir: &Path, bdir: &Path, m: &Moved) -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn do_install(game_dir: &Path, store_root: &Path, index: &StoreIndex, bdir: &Path, mf: &mut Manifest, pl: &Planned, obj: &StoredObject, replace: &[String]) -> Result<()> {
+fn do_install(
+    game_dir: &Path,
+    store_root: &Path,
+    index: &StoreIndex,
+    bdir: &Path,
+    mf: &mut Manifest,
+    pl: &Planned,
+    obj: &StoredObject,
+    replace: &[String],
+) -> Result<()> {
     mods::validate_file_name(&pl.name)?;
     std::fs::create_dir_all(game_dir.join("mods"))?;
     let mut targets: Vec<String> = replace.to_vec();
@@ -1509,7 +1729,10 @@ fn do_install(game_dir: &Path, store_root: &Path, index: &StoreIndex, bdir: &Pat
         return Err(e);
     }
     index.add_ref(&obj.sha256)?;
-    mods::record_provenance(game_dir, &[(pl.name.clone(), Provenance { source: pl.source.as_str().into(), id: pl.project_id.clone() })])?;
+    mods::record_provenance(
+        game_dir,
+        &[(pl.name.clone(), Provenance { source: pl.source.as_str().into(), id: pl.project_id.clone() })],
+    )?;
     mf.moved.extend(moved_now);
     mf.added.push(Added { file: pl.name.clone(), sha256: obj.sha256.clone() });
     Ok(())
@@ -1518,13 +1741,23 @@ fn do_install(game_dir: &Path, store_root: &Path, index: &StoreIndex, bdir: &Pat
 /// Applique les actions choisies (ordre : activer / désactiver, puis installer / mettre à jour).
 /// Une action en échec n'arrête pas les autres. Renvoie `backup_id = None` si rien n'a été modifié.
 #[allow(clippy::too_many_arguments)]
-pub fn apply(prep: &PreparedFix, action_ids: &[String], game_dir: &Path, store_root: &Path, index: &StoreIndex, minecraft: &str, loader: Loader, progress: ProgressCb<'_>) -> Result<FixResult> {
-    let chosen: Vec<&Step> = prep
-        .steps
+pub fn apply(
+    prep: &PreparedFix,
+    action_ids: &[String],
+    game_dir: &Path,
+    store_root: &Path,
+    index: &StoreIndex,
+    minecraft: &str,
+    loader: Loader,
+    progress: ProgressCb<'_>,
+) -> Result<FixResult> {
+    let chosen: Vec<&Step> = prep.steps.iter().filter(|s| action_ids.contains(&s.action.id)).collect();
+    let ordered: Vec<&Step> = chosen
         .iter()
-        .filter(|s| action_ids.contains(&s.action.id))
+        .copied()
+        .filter(|s| !matches!(s.op, Op::Install { .. }))
+        .chain(chosen.iter().copied().filter(|s| matches!(s.op, Op::Install { .. })))
         .collect();
-    let ordered: Vec<&Step> = chosen.iter().copied().filter(|s| !matches!(s.op, Op::Install { .. })).chain(chosen.iter().copied().filter(|s| matches!(s.op, Op::Install { .. }))).collect();
     let id = new_backup_id();
     let bdir = backup_root(game_dir).join(&id);
     let mut mf = Manifest { id: id.clone(), ..Default::default() };
@@ -1539,7 +1772,9 @@ pub fn apply(prep: &PreparedFix, action_ids: &[String], game_dir: &Path, store_r
                     mf.toggled.push(Toggled { file: f.clone(), was_enabled: !enable });
                 })
             }
-            Op::Install { pl, obj, replace } => do_install(game_dir, store_root, index, &bdir, &mut mf, pl, obj, replace),
+            Op::Install { pl, obj, replace } => {
+                do_install(game_dir, store_root, index, &bdir, &mut mf, pl, obj, replace)
+            }
         };
         match r {
             Ok(()) => applied.push(s.action.title.clone()),
@@ -1568,7 +1803,8 @@ pub fn undo(game_dir: &Path, backup_id: &str, index: &StoreIndex, minecraft: &st
         return Err(invalid("identifiant de sauvegarde invalide"));
     }
     let bdir = backup_root(game_dir).join(backup_id);
-    let raw = std::fs::read(bdir.join("manifest.json")).map_err(|_| Error::NotFound("sauvegarde introuvable (déjà annulée ou supprimée)".into()))?;
+    let raw = std::fs::read(bdir.join("manifest.json"))
+        .map_err(|_| Error::NotFound("sauvegarde introuvable (déjà annulée ou supprimée)".into()))?;
     let mf: Manifest = serde_json::from_slice(&raw).map_err(|e| invalid(format!("sauvegarde illisible : {e}")))?;
     let mut errors: Vec<String> = Vec::new();
     for a in mf.added.iter().rev() {
@@ -1593,7 +1829,10 @@ pub fn undo(game_dir: &Path, backup_id: &str, index: &StoreIndex, minecraft: &st
     if errors.is_empty() {
         let _ = std::fs::remove_dir_all(&bdir);
     } else {
-        return Err(Error::Other(format!("annulation incomplète ({}) ; la sauvegarde est conservée dans mods/{BACKUP_DIR}/{backup_id}", errors.join(" ; "))));
+        return Err(Error::Other(format!(
+            "annulation incomplète ({}) ; la sauvegarde est conservée dans mods/{BACKUP_DIR}/{backup_id}",
+            errors.join(" ; ")
+        )));
     }
     mod_check::check(game_dir, minecraft, loader_str(loader))
 }
@@ -1610,7 +1849,11 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn providers(mr: &MockServer, cf: &MockServer) -> Providers {
-        Providers { modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"), cf: CfApi::with_base(cf.uri(), "k"), allow_loopback: true }
+        Providers {
+            modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"),
+            cf: CfApi::with_base(cf.uri(), "k"),
+            allow_loopback: true,
+        }
     }
 
     struct Env {
@@ -1650,7 +1893,15 @@ mod tests {
         hex::encode(Sha512::digest(b))
     }
 
-    fn mr_version(s: &MockServer, id: &str, project: &str, number: &str, file: &str, body: &[u8], deps: serde_json::Value) -> serde_json::Value {
+    fn mr_version(
+        s: &MockServer,
+        id: &str,
+        project: &str,
+        number: &str,
+        file: &str,
+        body: &[u8],
+        deps: serde_json::Value,
+    ) -> serde_json::Value {
         json!({"id": id, "project_id": project, "name": id, "version_number": number, "date_published": "2024-01-01T00:00:00Z",
                "game_versions": ["1.21.1"], "loaders": ["fabric"],
                "files": [{"url": format!("{}/cdn/{file}", s.uri()), "filename": file, "primary": true, "size": body.len(),
@@ -1659,19 +1910,35 @@ mod tests {
     }
 
     async fn serve(s: &MockServer, p: &str, body: &[u8]) {
-        Mock::given(method("GET")).and(path(p.to_string())).respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec())).mount(s).await;
+        Mock::given(method("GET"))
+            .and(path(p.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()))
+            .mount(s)
+            .await;
     }
 
     async fn project_versions(s: &MockServer, project: &str, versions: serde_json::Value) {
-        Mock::given(method("GET")).and(path(format!("/v2/project/{project}/version"))).respond_with(ResponseTemplate::new(200).set_body_json(versions)).mount(s).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v2/project/{project}/version")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(versions))
+            .mount(s)
+            .await;
     }
 
     async fn known_hashes(s: &MockServer, entries: serde_json::Value) {
-        Mock::given(method("POST")).and(path("/v2/version_files")).respond_with(ResponseTemplate::new(200).set_body_json(entries)).mount(s).await;
+        Mock::given(method("POST"))
+            .and(path("/v2/version_files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(entries))
+            .mount(s)
+            .await;
     }
 
     async fn no_cf_fingerprints(s: &MockServer) {
-        Mock::given(method("POST")).and(path("/v1/fingerprints/432")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"exactMatches": []}}))).mount(s).await;
+        Mock::given(method("POST"))
+            .and(path("/v1/fingerprints/432"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"exactMatches": []}})))
+            .mount(s)
+            .await;
     }
 
     fn sha1_of(e: &Env, name: &str) -> String {
@@ -1679,7 +1946,9 @@ mod tests {
     }
 
     async fn run_plan(e: &Env, mr: &MockServer, cf: &MockServer) -> PreparedFix {
-        plan(&providers(mr, cf), "1.21.1", Loader::Fabric, &e.game, &e.store, &e.index, &dlo(), &|_, _, _| {}).await.unwrap()
+        plan(&providers(mr, cf), "1.21.1", Loader::Fabric, &e.game, &e.store, &e.index, &dlo(), &|_, _, _| {})
+            .await
+            .unwrap()
     }
 
     fn listing(e: &Env) -> Vec<(String, u64)> {
@@ -1709,11 +1978,24 @@ mod tests {
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
         let a = &p.plan.actions[0];
-        assert_eq!((a.kind.as_str(), a.title.as_str(), a.file.as_deref()), ("enable", "Réactiver FABRIC-API", Some("fabric-api-0.110.jar")));
+        assert_eq!(
+            (a.kind.as_str(), a.title.as_str(), a.file.as_deref()),
+            ("enable", "Réactiver FABRIC-API", Some("fabric-api-0.110.jar"))
+        );
         assert_eq!(a.issue_files, vec!["a.jar"]);
         assert!(p.plan.unresolved.is_empty());
         assert!(mr.received_requests().await.unwrap().is_empty());
-        let r = apply(&p, std::slice::from_ref(&a.id), &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        let r = apply(
+            &p,
+            std::slice::from_ref(&a.id),
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert_eq!(r.applied.len(), 1);
         assert!(r.check.issues.is_empty(), "{:?}", r.check);
         assert!(e.game.join("mods/fabric-api-0.110.jar").is_file());
@@ -1725,26 +2007,59 @@ mod tests {
         let e = env();
         put(&e, "a.jar", &fabjar("a", "1.0", r#","depends":{"fabric-api":"*"}"#));
         let api = fabjar("fabric-api", "0.110.0", "");
-        let a_version = mr_version(&mr, "va", "AAA", "1.0", "a.jar", b"x", json!([{"project_id": "FAPI", "version_id": null, "dependency_type": "required"}]));
+        let a_version = mr_version(
+            &mr,
+            "va",
+            "AAA",
+            "1.0",
+            "a.jar",
+            b"x",
+            json!([{"project_id": "FAPI", "version_id": null, "dependency_type": "required"}]),
+        );
         known_hashes(&mr, json!({ sha1_of(&e, "a.jar"): a_version })).await;
-        Mock::given(method("GET")).and(path("/v2/project/FAPI")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "FAPI", "slug": "fabric-api"}))).mount(&mr).await;
-        project_versions(&mr, "FAPI", json!([mr_version(&mr, "vf", "FAPI", "0.110.0", "fabric-api-0.110.0.jar", &api, json!([]))])).await;
+        Mock::given(method("GET"))
+            .and(path("/v2/project/FAPI"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "FAPI", "slug": "fabric-api"})))
+            .mount(&mr)
+            .await;
+        project_versions(
+            &mr,
+            "FAPI",
+            json!([mr_version(&mr, "vf", "FAPI", "0.110.0", "fabric-api-0.110.0.jar", &api, json!([]))]),
+        )
+        .await;
         serve(&mr, "/cdn/fabric-api-0.110.0.jar", &api).await;
         no_cf_fingerprints(&cf).await;
         let before = listing(&e);
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
         let a = &p.plan.actions[0];
-        assert_eq!((a.kind.as_str(), a.title.as_str(), a.source.as_deref()), ("install", "Installer FABRIC-API 0.110.0 (Modrinth)", Some("modrinth")));
+        assert_eq!(
+            (a.kind.as_str(), a.title.as_str(), a.source.as_deref()),
+            ("install", "Installer FABRIC-API 0.110.0 (Modrinth)", Some("modrinth"))
+        );
         assert_eq!(a.detail.as_deref(), Some("Requis par A."));
         assert_eq!(a.issue_files, vec!["a.jar"]);
         // Le plan n'a rien écrit dans l'instance.
         assert_eq!(listing(&e), before);
 
-        let r = apply(&p, std::slice::from_ref(&a.id), &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        let r = apply(
+            &p,
+            std::slice::from_ref(&a.id),
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert_eq!(r.applied.len(), 1, "{:?}", r.failed);
         assert!(r.check.issues.is_empty());
-        assert_eq!(mods::read_provenance(&e.game)["fabric-api-0.110.0.jar"], Provenance { source: "modrinth".into(), id: "FAPI".into() });
+        assert_eq!(
+            mods::read_provenance(&e.game)["fabric-api-0.110.0.jar"],
+            Provenance { source: "modrinth".into(), id: "FAPI".into() }
+        );
         let bid = r.backup_id.clone().unwrap();
         // `mods::list` ne voit pas le dossier de sauvegarde.
         assert!(mods::list(&e.game).unwrap().iter().all(|m| m.file.ends_with(".jar")));
@@ -1760,7 +2075,8 @@ mod tests {
         let lib = fabjar("lib-x", "2.0", "");
         known_hashes(&mr, json!({})).await;
         no_cf_fingerprints(&cf).await;
-        project_versions(&mr, "lib-x", json!([mr_version(&mr, "vl", "LIBX", "2.0", "lib-x.jar", &lib, json!([]))])).await;
+        project_versions(&mr, "lib-x", json!([mr_version(&mr, "vl", "LIBX", "2.0", "lib-x.jar", &lib, json!([]))]))
+            .await;
         serve(&mr, "/cdn/lib-x.jar", &lib).await;
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
@@ -1780,7 +2096,10 @@ mod tests {
         let p = run_plan(&e, &mr, &cf).await;
         assert!(p.plan.actions.is_empty(), "{:?}", p.plan);
         assert_eq!(p.plan.unresolved.len(), 1);
-        assert_eq!(p.plan.unresolved[0].reason, "Aucune version compatible avec Minecraft 1.21.1 (fabric) sur Modrinth ni CurseForge.");
+        assert_eq!(
+            p.plan.unresolved[0].reason,
+            "Aucune version compatible avec Minecraft 1.21.1 (fabric) sur Modrinth ni CurseForge."
+        );
         assert_eq!(p.plan.unresolved[0].file, "a.jar");
     }
 
@@ -1790,18 +2109,36 @@ mod tests {
         let e = env();
         put(&e, "a.jar", &fabjar("a", "1.0", r#","depends":{"flywheel":">=1.0"}"#));
         put(&e, "fly-0.9.jar", &fabjar("flywheel", "0.9", ""));
-        mods::record_provenance(&e.game, &[("fly-0.9.jar".into(), Provenance { source: "modrinth".into(), id: "FLY".into() })]).unwrap();
+        mods::record_provenance(
+            &e.game,
+            &[("fly-0.9.jar".into(), Provenance { source: "modrinth".into(), id: "FLY".into() })],
+        )
+        .unwrap();
         let new = fabjar("flywheel", "1.2", "");
         known_hashes(&mr, json!({})).await;
         no_cf_fingerprints(&cf).await;
-        project_versions(&mr, "FLY", json!([mr_version(&mr, "v2", "FLY", "1.2", "fly-1.2.jar", &new, json!([]))])).await;
+        project_versions(&mr, "FLY", json!([mr_version(&mr, "v2", "FLY", "1.2", "fly-1.2.jar", &new, json!([]))]))
+            .await;
         serve(&mr, "/cdn/fly-1.2.jar", &new).await;
         let before = listing(&e);
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
         let a = &p.plan.actions[0];
-        assert_eq!((a.kind.as_str(), a.title.as_str(), a.file.as_deref()), ("update", "Mettre à jour FLYWHEEL vers 1.2 (Modrinth)", Some("fly-0.9.jar")));
-        let r = apply(&p, std::slice::from_ref(&a.id), &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        assert_eq!(
+            (a.kind.as_str(), a.title.as_str(), a.file.as_deref()),
+            ("update", "Mettre à jour FLYWHEEL vers 1.2 (Modrinth)", Some("fly-0.9.jar"))
+        );
+        let r = apply(
+            &p,
+            std::slice::from_ref(&a.id),
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert!(r.check.issues.is_empty(), "{:?}", r.check);
         assert!(!e.game.join("mods/fly-0.9.jar").exists() && e.game.join("mods/fly-1.2.jar").is_file());
         assert!(!mods::read_provenance(&e.game).contains_key("fly-0.9.jar"));
@@ -1821,32 +2158,72 @@ mod tests {
         let iris_new = fabjar("iris", "1.11.4", r#","depends":{"sodium":"0.9.x"}"#);
         put(&e, "iris-1.11.4.jar", &iris_new);
         put(&e, "sodium-0.8.9.jar", &fabjar("sodium", "0.8.9", ""));
-        mods::record_provenance(&e.game, &[
-            ("iris-1.11.4.jar".into(), Provenance { source: "modrinth".into(), id: "IRIS".into() }),
-            ("sodium-0.8.9.jar".into(), Provenance { source: "modrinth".into(), id: "SOD".into() }),
-        ]).unwrap();
+        mods::record_provenance(
+            &e.game,
+            &[
+                ("iris-1.11.4.jar".into(), Provenance { source: "modrinth".into(), id: "IRIS".into() }),
+                ("sodium-0.8.9.jar".into(), Provenance { source: "modrinth".into(), id: "SOD".into() }),
+            ],
+        )
+        .unwrap();
         known_hashes(&mr, json!({})).await;
         no_cf_fingerprints(&cf).await;
         // Sodium : rien de plus récent pour ce Minecraft (la seule version est celle installée).
-        project_versions(&mr, "SOD", json!([mr_version(&mr, "s1", "SOD", "0.8.9", "sodium-0.8.9.jar", b"x", json!([]))])).await;
+        project_versions(
+            &mr,
+            "SOD",
+            json!([mr_version(&mr, "s1", "SOD", "0.8.9", "sodium-0.8.9.jar", b"x", json!([]))]),
+        )
+        .await;
         let iris_old = fabjar("iris", "1.10.9", r#","depends":{"sodium":"0.8.x"}"#);
-        project_versions(&mr, "IRIS", json!([
-            mr_version(&mr, "i2", "IRIS", "1.11.4", "iris-1.11.4.jar", &iris_new, json!([])),
-            mr_version(&mr, "i1", "IRIS", "1.10.9", "iris-1.10.9.jar", &iris_old, json!([])),
-        ])).await;
+        project_versions(
+            &mr,
+            "IRIS",
+            json!([
+                mr_version(&mr, "i2", "IRIS", "1.11.4", "iris-1.11.4.jar", &iris_new, json!([])),
+                mr_version(&mr, "i1", "IRIS", "1.10.9", "iris-1.10.9.jar", &iris_old, json!([])),
+            ]),
+        )
+        .await;
         serve(&mr, "/cdn/iris-1.10.9.jar", &iris_old).await;
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
         assert!(p.plan.unresolved.is_empty(), "{:?}", p.plan.unresolved);
         let a = &p.plan.actions[0];
-        assert_eq!((a.kind.as_str(), a.title.as_str(), a.file.as_deref()), ("update", "Revenir à IRIS 1.10.9 (Modrinth)", Some("iris-1.11.4.jar")));
-        let r = apply(&p, std::slice::from_ref(&a.id), &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        assert_eq!(
+            (a.kind.as_str(), a.title.as_str(), a.file.as_deref()),
+            ("update", "Revenir à IRIS 1.10.9 (Modrinth)", Some("iris-1.11.4.jar"))
+        );
+        let r = apply(
+            &p,
+            std::slice::from_ref(&a.id),
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert!(r.check.issues.is_empty(), "{:?}", r.check);
         assert!(e.game.join("mods/iris-1.10.9.jar").is_file() && e.game.join("mods/sodium-0.8.9.jar").is_file());
     }
 
     async fn check_iris(e: &Env, mr: &MockServer, cf: &MockServer, only: Option<&str>) -> ContentCheck {
-        check_content(&providers(mr, cf), "1.21.1", Loader::Fabric, &e.game, &e.store, &e.index, &dlo(), BrowseSource::Modrinth, "IRIS", only).await.unwrap()
+        check_content(
+            &providers(mr, cf),
+            "1.21.1",
+            Loader::Fabric,
+            &e.game,
+            &e.store,
+            &e.index,
+            &dlo(),
+            BrowseSource::Modrinth,
+            "IRIS",
+            only,
+        )
+        .await
+        .unwrap()
     }
 
     /// Fiche Parcourir : la version proposée par défaut est la plus récente qui va avec le pack, et le mod déjà
@@ -1859,10 +2236,15 @@ mod tests {
         put(&e, "iris-old.jar.disabled", &fabjar("iris", "1.9.0", r#","depends":{"sodium":"0.8.x"}"#));
         let new = fabjar("iris", "1.11.4", r#","depends":{"sodium":"0.9.x"}"#);
         let old = fabjar("iris", "1.10.9", r#","depends":{"sodium":"0.8.x"}"#);
-        project_versions(&mr, "IRIS", json!([
-            mr_version(&mr, "i2", "IRIS", "1.11.4", "iris-1.11.4.jar", &new, json!([])),
-            mr_version(&mr, "i1", "IRIS", "1.10.9", "iris-1.10.9.jar", &old, json!([])),
-        ])).await;
+        project_versions(
+            &mr,
+            "IRIS",
+            json!([
+                mr_version(&mr, "i2", "IRIS", "1.11.4", "iris-1.11.4.jar", &new, json!([])),
+                mr_version(&mr, "i1", "IRIS", "1.10.9", "iris-1.10.9.jar", &old, json!([])),
+            ]),
+        )
+        .await;
         serve(&mr, "/cdn/iris-1.11.4.jar", &new).await;
         serve(&mr, "/cdn/iris-1.10.9.jar", &old).await;
         let c = check_iris(&e, &mr, &cf, None).await;
@@ -1882,7 +2264,12 @@ mod tests {
         let e = env();
         put(&e, "embeddium.jar", &fabjar("embeddium", "1.0", ""));
         let iris = fabjar("iris", "1.11.4", r#","breaks":{"embeddium":"*"}"#);
-        project_versions(&mr, "IRIS", json!([mr_version(&mr, "i2", "IRIS", "1.11.4", "iris-1.11.4.jar", &iris, json!([]))])).await;
+        project_versions(
+            &mr,
+            "IRIS",
+            json!([mr_version(&mr, "i2", "IRIS", "1.11.4", "iris-1.11.4.jar", &iris, json!([]))]),
+        )
+        .await;
         serve(&mr, "/cdn/iris-1.11.4.jar", &iris).await;
         let c = check_iris(&e, &mr, &cf, None).await;
         assert!(c.recommended.is_none() && c.installed.is_empty(), "{c:?}");
@@ -1899,25 +2286,45 @@ mod tests {
         put(&e, "a-2.0.jar", &a_new);
         put(&e, "b.jar", &fabjar("b", "1.0", r#","depends":{"flywheel":"<1.0"}"#));
         put(&e, "fly-0.9.jar", &fabjar("flywheel", "0.9", ""));
-        mods::record_provenance(&e.game, &[
-            ("a-2.0.jar".into(), Provenance { source: "modrinth".into(), id: "AAA".into() }),
-            ("fly-0.9.jar".into(), Provenance { source: "modrinth".into(), id: "FLY".into() }),
-        ]).unwrap();
+        mods::record_provenance(
+            &e.game,
+            &[
+                ("a-2.0.jar".into(), Provenance { source: "modrinth".into(), id: "AAA".into() }),
+                ("fly-0.9.jar".into(), Provenance { source: "modrinth".into(), id: "FLY".into() }),
+            ],
+        )
+        .unwrap();
         known_hashes(&mr, json!({})).await;
         no_cf_fingerprints(&cf).await;
         let fly_new = fabjar("flywheel", "1.2", "");
-        project_versions(&mr, "FLY", json!([mr_version(&mr, "f2", "FLY", "1.2", "fly-1.2.jar", &fly_new, json!([]))])).await;
+        project_versions(&mr, "FLY", json!([mr_version(&mr, "f2", "FLY", "1.2", "fly-1.2.jar", &fly_new, json!([]))]))
+            .await;
         serve(&mr, "/cdn/fly-1.2.jar", &fly_new).await;
         let a_old = fabjar("a", "1.5", r#","depends":{"flywheel":">=0.9"}"#);
-        project_versions(&mr, "AAA", json!([
-            mr_version(&mr, "a2", "AAA", "2.0", "a-2.0.jar", &a_new, json!([])),
-            mr_version(&mr, "a1", "AAA", "1.5", "a-1.5.jar", &a_old, json!([])),
-        ])).await;
+        project_versions(
+            &mr,
+            "AAA",
+            json!([
+                mr_version(&mr, "a2", "AAA", "2.0", "a-2.0.jar", &a_new, json!([])),
+                mr_version(&mr, "a1", "AAA", "1.5", "a-1.5.jar", &a_old, json!([])),
+            ]),
+        )
+        .await;
         serve(&mr, "/cdn/a-1.5.jar", &a_old).await;
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
         assert_eq!(p.plan.actions[0].title, "Revenir à A 1.5 (Modrinth)");
-        let r = apply(&p, &[p.plan.actions[0].id.clone()], &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        let r = apply(
+            &p,
+            &[p.plan.actions[0].id.clone()],
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert!(r.check.issues.is_empty(), "{:?}", r.check);
     }
 
@@ -1932,9 +2339,22 @@ mod tests {
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
         let a = &p.plan.actions[0];
         // `a-new.jar` vient avant `a-old.jar` par ordre de nom : la référence de `check` est la plus récente ici.
-        assert_eq!((a.kind.as_str(), a.file.as_deref(), a.title.as_str()), ("disable", Some("a-old.jar"), "Désactiver l'ancien exemplaire de SAME"));
+        assert_eq!(
+            (a.kind.as_str(), a.file.as_deref(), a.title.as_str()),
+            ("disable", Some("a-old.jar"), "Désactiver l'ancien exemplaire de SAME")
+        );
         assert!(mr.received_requests().await.unwrap().is_empty() && cf.received_requests().await.unwrap().is_empty());
-        let r = apply(&p, std::slice::from_ref(&a.id), &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        let r = apply(
+            &p,
+            std::slice::from_ref(&a.id),
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert!(r.check.issues.is_empty());
         assert!(e.game.join("mods/a-old.jar.disabled").is_file());
         undo(&e.game, &r.backup_id.unwrap(), &e.index, "1.21.1", Loader::Fabric).unwrap();
@@ -1960,12 +2380,23 @@ mod tests {
         put(&e, "a.jar", &fabjar("a", "1.0", r#","depends":{"closed-lib":"*"}"#));
         known_hashes(&mr, json!({})).await;
         no_cf_fingerprints(&cf).await;
-        Mock::given(method("GET")).and(path("/v1/mods/search")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
-            {"id": 5, "name": "Closed", "slug": "closed-lib"}], "pagination": {"totalCount": 1}}))).mount(&cf).await;
+        Mock::given(method("GET"))
+            .and(path("/v1/mods/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
+            {"id": 5, "name": "Closed", "slug": "closed-lib"}], "pagination": {"totalCount": 1}})))
+            .mount(&cf)
+            .await;
         Mock::given(method("GET")).and(path("/v1/mods/5/files")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
             {"id": 50, "modId": 5, "fileName": "closed.jar", "fileDate": "2024-01-01T00:00:00Z", "downloadUrl": null, "gameVersions": ["1.21.1", "Fabric"]}]}))).mount(&cf).await;
-        Mock::given(method("GET")).and(path("/v1/mods/5")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"id": 5, "name": "Closed", "slug": "closed-lib",
-            "links": {"websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/closed-lib"}}}))).mount(&cf).await;
+        Mock::given(method("GET"))
+            .and(path("/v1/mods/5"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"data": {"id": 5, "name": "Closed", "slug": "closed-lib",
+            "links": {"websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/closed-lib"}}})),
+            )
+            .mount(&cf)
+            .await;
         let p = run_plan(&e, &mr, &cf).await;
         assert!(p.plan.actions.is_empty(), "{:?}", p.plan);
         let u = &p.plan.unresolved[0];
@@ -1981,17 +2412,39 @@ mod tests {
         known_hashes(&mr, json!({})).await;
         no_cf_fingerprints(&cf).await;
         let lib = fabjar("lib-y", "3.0", "");
-        Mock::given(method("GET")).and(path("/v1/mods/search")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [{"id": 7, "name": "Y", "slug": "lib-y"}]}))).mount(&cf).await;
+        Mock::given(method("GET"))
+            .and(path("/v1/mods/search"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"data": [{"id": 7, "name": "Y", "slug": "lib-y"}]})),
+            )
+            .mount(&cf)
+            .await;
         Mock::given(method("GET")).and(path("/v1/mods/7/files")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
             {"id": 70, "modId": 7, "displayName": "Lib Y 3.0", "fileName": "lib-y.jar", "fileDate": "2024-01-01T00:00:00Z", "fileLength": lib.len(),
              "downloadUrl": format!("{}/dl/lib-y.jar", cf.uri()), "gameVersions": ["1.21.1", "Fabric"], "hashes": []}]}))).mount(&cf).await;
         serve(&cf, "/dl/lib-y.jar", &lib).await;
         let p = run_plan(&e, &mr, &cf).await;
         assert_eq!(p.plan.actions.len(), 1, "{:?}", p.plan);
-        assert_eq!((p.plan.actions[0].title.as_str(), p.plan.actions[0].source.as_deref()), ("Installer LIB-Y 3.0 (CurseForge)", Some("curseforge")));
-        let r = apply(&p, &[p.plan.actions[0].id.clone()], &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        assert_eq!(
+            (p.plan.actions[0].title.as_str(), p.plan.actions[0].source.as_deref()),
+            ("Installer LIB-Y 3.0 (CurseForge)", Some("curseforge"))
+        );
+        let r = apply(
+            &p,
+            &[p.plan.actions[0].id.clone()],
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert!(r.check.issues.is_empty(), "{:?}", r.check);
-        assert_eq!(mods::read_provenance(&e.game)["lib-y.jar"], Provenance { source: "curseforge".into(), id: "7".into() });
+        assert_eq!(
+            mods::read_provenance(&e.game)["lib-y.jar"],
+            Provenance { source: "curseforge".into(), id: "7".into() }
+        );
     }
 
     #[tokio::test]
@@ -2003,10 +2456,23 @@ mod tests {
         let p = run_plan(&e, &mr, &cf).await;
         // Le fichier disparaît entre le plan et l'application : l'action échoue, rien n'est sauvegardé.
         std::fs::remove_file(e.game.join("mods/a-old.jar")).unwrap();
-        let r = apply(&p, &[p.plan.actions[0].id.clone()], &e.game, &e.store, &e.index, "1.21.1", Loader::Fabric, &|_, _, _| {}).unwrap();
+        let r = apply(
+            &p,
+            &[p.plan.actions[0].id.clone()],
+            &e.game,
+            &e.store,
+            &e.index,
+            "1.21.1",
+            Loader::Fabric,
+            &|_, _, _| {},
+        )
+        .unwrap();
         assert_eq!((r.applied.len(), r.failed.len()), (0, 1));
         assert!(r.backup_id.is_none());
-        assert!(!e.game.join("mods").join(BACKUP_DIR).exists() || std::fs::read_dir(e.game.join("mods").join(BACKUP_DIR)).unwrap().count() == 0);
+        assert!(
+            !e.game.join("mods").join(BACKUP_DIR).exists()
+                || std::fs::read_dir(e.game.join("mods").join(BACKUP_DIR)).unwrap().count() == 0
+        );
     }
 
     #[test]
@@ -2029,7 +2495,11 @@ mod tests {
             write_manifest(&d, &Manifest { id: format!("{i:03}"), ..Default::default() }).unwrap();
         }
         prune_backups(&e.game);
-        let left: Vec<String> = std::fs::read_dir(backup_root(&e.game)).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        let left: Vec<String> = std::fs::read_dir(backup_root(&e.game))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
         assert_eq!(left.len(), 5);
         assert!(!left.contains(&"000".to_string()) && left.contains(&"007".to_string()));
         assert!(undo(&e.game, "../x", &e.index, "1.21.1", Loader::Fabric).is_err());
@@ -2043,12 +2513,14 @@ mod tests {
     async fn plan_reel_fabric_api_retiree() {
         let Some(appdata) = std::env::var_os("APPDATA") else { return };
         let src = PathBuf::from(appdata).join("app.cubelink.launcher").join("instances").join("fabulously-optimized");
-        let inst: crate::types::Instance = serde_json::from_str(&std::fs::read_to_string(src.join("instance.json")).unwrap()).unwrap();
+        let inst: crate::types::Instance =
+            serde_json::from_str(&std::fs::read_to_string(src.join("instance.json")).unwrap()).unwrap();
         let e = env();
         let mut removed = Vec::new();
         for m in mods::list(&src.join("minecraft")).unwrap() {
             let from = src.join("minecraft/mods").join(&m.file);
-            let is_api = m.enabled && jar_meta(&from).is_some_and(|meta| meta.mods.iter().any(|x| x.id == "fabric-api"));
+            let is_api =
+                m.enabled && jar_meta(&from).is_some_and(|meta| meta.mods.iter().any(|x| x.id == "fabric-api"));
             if is_api {
                 removed.push(m.file);
                 continue;
@@ -2059,7 +2531,11 @@ mod tests {
         assert!(!removed.is_empty(), "Fabric API absente de l'instance d'origine");
         let p = Providers { modrinth: ModrinthClient::new("cubelink-test"), cf: CfApi::new(), allow_loopback: false };
         let t = std::time::Instant::now();
-        let prep = plan(&p, &inst.minecraft, inst.loader.loader, &e.game, &e.store, &e.index, &dlo(), &|d, t, l| println!("   [{d}/{t}] {l}")).await.unwrap();
+        let prep = plan(&p, &inst.minecraft, inst.loader.loader, &e.game, &e.store, &e.index, &dlo(), &|d, t, l| {
+            println!("   [{d}/{t}] {l}")
+        })
+        .await
+        .unwrap();
         println!("plan en {:?}", t.elapsed());
         for a in &prep.plan.actions {
             println!("ACTION {} [{}] {} | {:?} | {:?}", a.id, a.kind, a.title, a.detail, a.issue_files);
@@ -2067,10 +2543,20 @@ mod tests {
         for u in &prep.plan.unresolved {
             println!("NON RESOLU {} ({}) : {} -> {} {:?}", u.mod_name, u.file, u.message, u.reason, u.page_url);
         }
-        assert!(prep.plan.actions.iter().any(|a| a.kind == "install" && a.title.starts_with("Installer Fabric API")), "{:?}", prep.plan);
+        assert!(
+            prep.plan.actions.iter().any(|a| a.kind == "install" && a.title.starts_with("Installer Fabric API")),
+            "{:?}",
+            prep.plan
+        );
         let ids: Vec<String> = prep.plan.actions.iter().map(|a| a.id.clone()).collect();
-        let r = apply(&prep, &ids, &e.game, &e.store, &e.index, &inst.minecraft, inst.loader.loader, &|_, _, _| {}).unwrap();
-        println!("appliqué : {:?} ; échecs : {:?} ; problèmes restants : {}", r.applied, r.failed, r.check.issues.len());
+        let r = apply(&prep, &ids, &e.game, &e.store, &e.index, &inst.minecraft, inst.loader.loader, &|_, _, _| {})
+            .unwrap();
+        println!(
+            "appliqué : {:?} ; échecs : {:?} ; problèmes restants : {}",
+            r.applied,
+            r.failed,
+            r.check.issues.len()
+        );
         for i in &r.check.issues {
             println!("   [{}] {} : {}", i.kind, i.mod_name, i.message);
         }
@@ -2082,21 +2568,34 @@ mod tests {
     #[tokio::test]
     #[ignore = "réseau réel"]
     async fn plan_reel_instance() {
-        let (Some(appdata), Ok(name)) = (std::env::var_os("APPDATA"), std::env::var("CUBELINK_FIX_INSTANCE")) else { return };
+        let (Some(appdata), Ok(name)) = (std::env::var_os("APPDATA"), std::env::var("CUBELINK_FIX_INSTANCE")) else {
+            return;
+        };
         let src = PathBuf::from(appdata).join("app.cubelink.launcher").join("instances").join(name);
-        let inst: crate::types::Instance = serde_json::from_str(&std::fs::read_to_string(src.join("instance.json")).unwrap()).unwrap();
+        let inst: crate::types::Instance =
+            serde_json::from_str(&std::fs::read_to_string(src.join("instance.json")).unwrap()).unwrap();
         let e = env();
         for m in mods::list(&src.join("minecraft")).unwrap() {
             std::fs::copy(src.join("minecraft/mods").join(&m.file), e.game.join("mods").join(&m.file)).unwrap();
         }
         let before = mod_check::check(&e.game, &inst.minecraft, loader_str(inst.loader.loader)).unwrap();
-        println!("== {} ({} {:?}) : {} problème(s) au départ", inst.name, inst.minecraft, inst.loader.loader, before.issues.len());
+        println!(
+            "== {} ({} {:?}) : {} problème(s) au départ",
+            inst.name,
+            inst.minecraft,
+            inst.loader.loader,
+            before.issues.len()
+        );
         for i in &before.issues {
             println!("   [{}] {} : {}", i.kind, i.mod_name, i.message);
         }
         let p = Providers { modrinth: ModrinthClient::new("cubelink-test"), cf: CfApi::new(), allow_loopback: false };
         let t = std::time::Instant::now();
-        let prep = plan(&p, &inst.minecraft, inst.loader.loader, &e.game, &e.store, &e.index, &dlo(), &|d, t, l| println!("   [{d}/{t}] {l}")).await.unwrap();
+        let prep = plan(&p, &inst.minecraft, inst.loader.loader, &e.game, &e.store, &e.index, &dlo(), &|d, t, l| {
+            println!("   [{d}/{t}] {l}")
+        })
+        .await
+        .unwrap();
         println!("plan en {:?}", t.elapsed());
         for a in &prep.plan.actions {
             println!("ACTION {} [{}] {} | {:?}", a.id, a.kind, a.title, a.detail);
@@ -2105,8 +2604,14 @@ mod tests {
             println!("NON RESOLU {} ({}) : {} -> {}", u.mod_name, u.file, u.message, u.reason);
         }
         let ids: Vec<String> = prep.plan.actions.iter().map(|a| a.id.clone()).collect();
-        let r = apply(&prep, &ids, &e.game, &e.store, &e.index, &inst.minecraft, inst.loader.loader, &|_, _, _| {}).unwrap();
-        println!("appliqué : {:?} ; échecs : {:?} ; problèmes restants : {}", r.applied, r.failed, r.check.issues.len());
+        let r = apply(&prep, &ids, &e.game, &e.store, &e.index, &inst.minecraft, inst.loader.loader, &|_, _, _| {})
+            .unwrap();
+        println!(
+            "appliqué : {:?} ; échecs : {:?} ; problèmes restants : {}",
+            r.applied,
+            r.failed,
+            r.check.issues.len()
+        );
         for i in &r.check.issues {
             println!("   [{}] {} : {}", i.kind, i.mod_name, i.message);
         }
@@ -2131,17 +2636,54 @@ mod tests {
     }
 
     fn browse_input(id: &str) -> browse::BrowseInstallInput {
-        browse::BrowseInstallInput { source: BrowseSource::Modrinth, id: id.into(), kind: BrowseKind::Mod, version_id: None, instance_id: Some("i1".into()), ram_mb: None }
+        browse::BrowseInstallInput {
+            source: BrowseSource::Modrinth,
+            id: id.into(),
+            kind: BrowseKind::Mod,
+            version_id: None,
+            instance_id: Some("i1".into()),
+            ram_mb: None,
+        }
     }
 
-    async fn mount_project(mr: &MockServer, project: &str, number: &str, file: &str, body: &[u8], deps: serde_json::Value) {
+    async fn mount_project(
+        mr: &MockServer,
+        project: &str,
+        number: &str,
+        file: &str,
+        body: &[u8],
+        deps: serde_json::Value,
+    ) {
         let v = mr_version(mr, &format!("v-{number}"), project, number, file, body, deps);
-        Mock::given(method("GET")).and(path(format!("/v2/project/{project}/version"))).respond_with(ResponseTemplate::new(200).set_body_json(json!([v]))).mount(mr).await;
-        Mock::given(method("GET")).and(path(format!("/cdn/{file}"))).respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec())).mount(mr).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v2/project/{project}/version")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([v])))
+            .mount(mr)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/cdn/{file}")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()))
+            .mount(mr)
+            .await;
     }
 
-    async fn install(mr: &MockServer, cf: &MockServer, e: &Env, project: &str) -> crate::types::Result<browse::InstallReport> {
-        browse::install_content(&providers(mr, cf), &browse_input(project), &inst_fabric(), &e.game, &e.store, &e.index, &dlo(), &|_, _, _| {}).await
+    async fn install(
+        mr: &MockServer,
+        cf: &MockServer,
+        e: &Env,
+        project: &str,
+    ) -> crate::types::Result<browse::InstallReport> {
+        browse::install_content(
+            &providers(mr, cf),
+            &browse_input(project),
+            &inst_fabric(),
+            &e.game,
+            &e.store,
+            &e.index,
+            &dlo(),
+            &|_, _, _| {},
+        )
+        .await
     }
 
     fn mod_files(e: &Env) -> Vec<String> {
@@ -2149,7 +2691,9 @@ mod tests {
     }
 
     fn backups(e: &Env) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(backup_root(&e.game)).map(|rd| rd.flatten().map(|x| x.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        let mut v: Vec<String> = std::fs::read_dir(backup_root(&e.game))
+            .map(|rd| rd.flatten().map(|x| x.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
         v.sort();
         v
     }
@@ -2166,7 +2710,20 @@ mod tests {
         put(&e, "sodium-fabric-0.5.8.jar", &old);
         put(&e, "lithium.jar", &other);
         // Sans le correctif, la vérification annonçait déjà ce remplacement.
-        let c = check_content(&providers(&mr, &cf), "1.21.1", Loader::Fabric, &e.game, &e.store, &e.index, &dlo(), BrowseSource::Modrinth, "SOD", None).await.unwrap();
+        let c = check_content(
+            &providers(&mr, &cf),
+            "1.21.1",
+            Loader::Fabric,
+            &e.game,
+            &e.store,
+            &e.index,
+            &dlo(),
+            BrowseSource::Modrinth,
+            "SOD",
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(c.installed, vec!["sodium-fabric-0.5.8.jar".to_string()]);
 
         let r = install(&mr, &cf, &e, "SOD").await.unwrap();
@@ -2190,11 +2747,16 @@ mod tests {
     #[tokio::test]
     async fn install_backs_up_disabled_and_foreign_provenance_duplicates() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([])).await;
+        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([]))
+            .await;
         let e = env();
         put(&e, "sodium-old.jar.disabled", &fabjar("sodium", "0.5.0", ""));
         put(&e, "sodium-cf.jar", &fabjar("sodium", "0.5.8", ""));
-        mods::record_provenance(&e.game, &[("sodium-cf.jar".into(), Provenance { source: "curseforge".into(), id: "394468".into() })]).unwrap();
+        mods::record_provenance(
+            &e.game,
+            &[("sodium-cf.jar".into(), Provenance { source: "curseforge".into(), id: "394468".into() })],
+        )
+        .unwrap();
         let r = install(&mr, &cf, &e, "SOD").await.unwrap();
         assert_eq!(r.replaced.len(), 2);
         assert_eq!(mod_files(&e), vec!["sodium-fabric-0.5.11.jar".to_string()]);
@@ -2209,10 +2771,15 @@ mod tests {
     #[tokio::test]
     async fn install_update_same_project_keeps_old_behaviour() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([])).await;
+        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([]))
+            .await;
         let e = env();
         put(&e, "sodium-fabric-0.5.8.jar", &fabjar("sodium", "0.5.8", ""));
-        mods::record_provenance(&e.game, &[("sodium-fabric-0.5.8.jar".into(), Provenance { source: "modrinth".into(), id: "SOD".into() })]).unwrap();
+        mods::record_provenance(
+            &e.game,
+            &[("sodium-fabric-0.5.8.jar".into(), Provenance { source: "modrinth".into(), id: "SOD".into() })],
+        )
+        .unwrap();
         let r = install(&mr, &cf, &e, "SOD").await.unwrap();
         assert!(r.replaced.is_empty());
         assert_eq!(mod_files(&e), vec!["sodium-fabric-0.5.11.jar".to_string()]);
@@ -2223,7 +2790,8 @@ mod tests {
     #[tokio::test]
     async fn install_never_touches_other_or_unreadable_jars() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([])).await;
+        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([]))
+            .await;
         let e = env();
         put(&e, "lithium.jar", &fabjar("lithium", "1", ""));
         put(&e, "cassé.jar", b"pas un zip");
@@ -2233,7 +2801,11 @@ mod tests {
 
         let e2 = env();
         put(&e2, "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.8", ""));
-        mods::record_provenance(&e2.game, &[("sodium-fabric-0.5.11.jar".into(), Provenance { source: "custom".into(), id: String::new() })]).unwrap();
+        mods::record_provenance(
+            &e2.game,
+            &[("sodium-fabric-0.5.11.jar".into(), Provenance { source: "custom".into(), id: String::new() })],
+        )
+        .unwrap();
         assert!(install(&mr, &cf, &e2, "SOD").await.is_err());
         assert_eq!(mod_files(&e2), vec!["sodium-fabric-0.5.11.jar".to_string()]);
     }
@@ -2275,10 +2847,15 @@ mod tests {
     #[tokio::test]
     async fn install_failure_restores_replaced_jars() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([])).await;
+        mount_project(&mr, "SOD", "0.5.11", "sodium-fabric-0.5.11.jar", &fabjar("sodium", "0.5.11", ""), json!([]))
+            .await;
         let e = env();
         put(&e, "sodium-fabric-0.5.8.jar", &fabjar("sodium", "0.5.8", ""));
-        mods::record_provenance(&e.game, &[("sodium-fabric-0.5.8.jar".into(), Provenance { source: "curseforge".into(), id: "9".into() })]).unwrap();
+        mods::record_provenance(
+            &e.game,
+            &[("sodium-fabric-0.5.8.jar".into(), Provenance { source: "curseforge".into(), id: "9".into() })],
+        )
+        .unwrap();
         // La destination est un dossier non vide : la pose échoue.
         std::fs::create_dir_all(e.game.join("mods/sodium-fabric-0.5.11.jar")).unwrap();
         std::fs::write(e.game.join("mods/sodium-fabric-0.5.11.jar/x"), b"x").unwrap();
@@ -2293,13 +2870,33 @@ mod tests {
     #[tokio::test]
     #[ignore = "réseau réel"]
     async fn content_check_reel() {
-        let (Some(appdata), Ok(name), Ok(project)) = (std::env::var_os("APPDATA"), std::env::var("CUBELINK_FIX_INSTANCE"), std::env::var("CUBELINK_CHECK_PROJECT")) else { return };
+        let (Some(appdata), Ok(name), Ok(project)) = (
+            std::env::var_os("APPDATA"),
+            std::env::var("CUBELINK_FIX_INSTANCE"),
+            std::env::var("CUBELINK_CHECK_PROJECT"),
+        ) else {
+            return;
+        };
         let src = PathBuf::from(appdata).join("app.cubelink.launcher").join("instances").join(name);
-        let inst: crate::types::Instance = serde_json::from_str(&std::fs::read_to_string(src.join("instance.json")).unwrap()).unwrap();
+        let inst: crate::types::Instance =
+            serde_json::from_str(&std::fs::read_to_string(src.join("instance.json")).unwrap()).unwrap();
         let e = env();
         let p = Providers { modrinth: ModrinthClient::new("cubelink-test"), cf: CfApi::new(), allow_loopback: false };
         let t = std::time::Instant::now();
-        let c = check_content(&p, &inst.minecraft, inst.loader.loader, &src.join("minecraft"), &e.store, &e.index, &dlo(), BrowseSource::Modrinth, &project, None).await.unwrap();
+        let c = check_content(
+            &p,
+            &inst.minecraft,
+            inst.loader.loader,
+            &src.join("minecraft"),
+            &e.store,
+            &e.index,
+            &dlo(),
+            BrowseSource::Modrinth,
+            &project,
+            None,
+        )
+        .await
+        .unwrap();
         println!("en {:?} : {c:#?}", t.elapsed());
     }
 }

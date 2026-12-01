@@ -25,7 +25,8 @@ pub struct PeerAddr {
 impl PeerAddr {
     /// Retire les valeurs invalides (adresse illisible, relais trop long), dédoublonne et borne.
     fn sanitized(&self) -> PeerAddr {
-        let relay = self.relay.as_deref().map(str::trim).filter(|r| !r.is_empty() && r.chars().count() <= MAX_RELAY_CHARS);
+        let relay =
+            self.relay.as_deref().map(str::trim).filter(|r| !r.is_empty() && r.chars().count() <= MAX_RELAY_CHARS);
         let mut addrs: Vec<String> = Vec::new();
         for a in &self.addrs {
             if a.parse::<std::net::SocketAddr>().is_ok() && !addrs.contains(a) && addrs.len() < MAX_PEER_ADDRS {
@@ -72,9 +73,7 @@ fn check_key(key: &str) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(Error::Invalid(format!(
-            "clé publique invalide (64 caractères hexadécimaux minuscules attendus) : {key:?}"
-        )))
+        Err(Error::Invalid(format!("clé publique invalide (64 caractères hexadécimaux minuscules attendus) : {key:?}")))
     }
 }
 
@@ -95,9 +94,7 @@ fn check_name(name: &str) -> Result<()> {
 fn check_verify_code(code: &str) -> Result<()> {
     let groups: Vec<&str> = code.split(" · ").collect();
     let ok = groups.len() == 4
-        && groups
-            .iter()
-            .all(|g| g.len() == 4 && g.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F')));
+        && groups.iter().all(|g| g.len() == 4 && g.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F')));
     if ok {
         Ok(())
     } else {
@@ -375,7 +372,8 @@ impl FriendsDb {
     /// Toutes les adresses mémorisées (amis et demandes en cours), clés triées.
     pub fn list_friend_addrs(&self) -> Result<Vec<(String, PeerAddr)>> {
         let conn = self.lock();
-        let mut st = conn.prepare("SELECT public_key, relay, addrs FROM friend_addrs ORDER BY public_key").map_err(db)?;
+        let mut st =
+            conn.prepare("SELECT public_key, relay, addrs FROM friend_addrs ORDER BY public_key").map_err(db)?;
         let rows = st
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
             .map_err(db)?;
@@ -399,10 +397,7 @@ impl FriendsDb {
         check_key(public_key)?;
         let n = self
             .lock()
-            .execute(
-                "UPDATE friends SET trust = ?2 WHERE public_key = ?1",
-                params![public_key, trust_str(&trust)],
-            )
+            .execute("UPDATE friends SET trust = ?2 WHERE public_key = ?1", params![public_key, trust_str(&trust)])
             .map_err(db)?;
         if n == 0 {
             return Err(Error::NotFound(format!("ami {public_key}")));
@@ -471,10 +466,7 @@ impl FriendsDb {
     /// Supprime une demande ; renvoie `true` si elle existait.
     pub fn remove_request(&self, public_key: &str) -> Result<bool> {
         check_key(public_key)?;
-        let n = self
-            .lock()
-            .execute("DELETE FROM requests WHERE public_key = ?1", params![public_key])
-            .map_err(db)?;
+        let n = self.lock().execute("DELETE FROM requests WHERE public_key = ?1", params![public_key]).map_err(db)?;
         Ok(n > 0)
     }
 
@@ -587,13 +579,9 @@ mod tests {
             assert!(matches!(d.add_friend(&friend(1, bad)), Err(Error::Invalid(_))), "{bad:?}");
         }
         d.add_friend(&friend(1, &"é".repeat(64))).unwrap();
-        for bad in [
-            "",
-            "3f9a · c21b · 77d0 · 5e14",
-            "3F9A-C21B-77D0-5E14",
-            "3F9A · C21B · 77D0",
-            "3F9A · C21B · 77D0 · 5E1G",
-        ] {
+        for bad in
+            ["", "3f9a · c21b · 77d0 · 5e14", "3F9A-C21B-77D0-5E14", "3F9A · C21B · 77D0", "3F9A · C21B · 77D0 · 5E1G"]
+        {
             let mut r = req(2, "x", 1);
             r.verify_code = VerifyCode(bad.into());
             assert!(matches!(d.upsert_request(&r, Direction::In), Err(Error::Invalid(_))), "{bad}");
@@ -762,7 +750,10 @@ mod tests {
     fn friend_addr_roundtrip_update_and_cleanup() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("friends.db");
-        let a1 = PeerAddr { relay: Some("https://relay.example./".into()), addrs: vec!["10.0.0.2:4000".into(), "[::1]:9".into()] };
+        let a1 = PeerAddr {
+            relay: Some("https://relay.example./".into()),
+            addrs: vec!["10.0.0.2:4000".into(), "[::1]:9".into()],
+        };
         {
             let d = FriendsDb::open(&path).unwrap();
             d.add_friend(&friend(1, "A")).unwrap();
@@ -778,7 +769,8 @@ mod tests {
         assert!(d.set_friend_addr(&key(1), &a2).unwrap());
         assert_eq!(d.list_friend_addrs().unwrap(), vec![(key(1), a2)]);
         // Entrées invalides filtrées et bornées ; clé invalide refusée.
-        let many: Vec<String> = (1..=20).map(|i| format!("10.0.0.{i}:1")).chain(["pas une adresse".to_string()]).collect();
+        let many: Vec<String> =
+            (1..=20).map(|i| format!("10.0.0.{i}:1")).chain(["pas une adresse".to_string()]).collect();
         d.set_friend_addr(&key(2), &PeerAddr { relay: Some("x".repeat(300)), addrs: many }).unwrap();
         let got = d.get_friend_addr(&key(2)).unwrap().unwrap();
         assert_eq!((got.relay, got.addrs.len()), (None, MAX_PEER_ADDRS));

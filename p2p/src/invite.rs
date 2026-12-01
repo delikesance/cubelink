@@ -59,7 +59,14 @@ pub struct InviteMessage {
 impl InviteMessage {
     /// Annulation (sans texte) des invitations déjà envoyées.
     pub fn revocation() -> Self {
-        Self { world_name: String::new(), minecraft: String::new(), expires_at: 0, revoke: true, pack: None, icon: None }
+        Self {
+            world_name: String::new(),
+            minecraft: String::new(),
+            expires_at: 0,
+            revoke: true,
+            pack: None,
+            icon: None,
+        }
     }
 
     /// Texte sans caractère de contrôle, non vide, borné (le contenu vient d'un pair : pas de confiance).
@@ -67,7 +74,8 @@ impl InviteMessage {
         if self.revoke {
             return Ok(());
         }
-        let ok = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control);
+        let ok =
+            |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control);
         if !ok(&self.world_name, MAX_WORLD_CHARS) {
             return Err("nom de monde invalide".into());
         }
@@ -77,7 +85,11 @@ impl InviteMessage {
         if self.pack.as_deref().is_some_and(|p| !ok(p, MAX_WORLD_CHARS)) {
             return Err("nom de modpack invalide".into());
         }
-        let b64 = |s: &str| !s.is_empty() && s.len() <= MAX_ICON_CHARS && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='));
+        let b64 = |s: &str| {
+            !s.is_empty()
+                && s.len() <= MAX_ICON_CHARS
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+        };
         if self.icon.as_deref().is_some_and(|i| !b64(i)) {
             return Err("icône invalide".into());
         }
@@ -167,7 +179,11 @@ impl ProtocolHandler for InviteHandler {
 }
 
 /// Envoie une invitation à `addr` ; Ok seulement si l'ami l'a prise en compte (accusé reçu).
-pub async fn send_invite(endpoint: &Endpoint, addr: impl Into<EndpointAddr>, msg: &InviteMessage) -> Result<(), String> {
+pub async fn send_invite(
+    endpoint: &Endpoint,
+    addr: impl Into<EndpointAddr>,
+    msg: &InviteMessage,
+) -> Result<(), String> {
     msg.validate()?;
     let addr: EndpointAddr = addr.into();
     match send_once(endpoint, addr.clone(), msg).await {
@@ -252,7 +268,14 @@ mod tests {
     }
 
     fn msg(world: &str) -> InviteMessage {
-        InviteMessage { world_name: world.into(), minecraft: "1.21.1".into(), expires_at: 1_900_000_000, revoke: false, pack: None, icon: None }
+        InviteMessage {
+            world_name: world.into(),
+            minecraft: "1.21.1".into(),
+            expires_at: 1_900_000_000,
+            revoke: false,
+            pack: None,
+            icon: None,
+        }
     }
 
     /// Serveur A (amis : `friends`), reçoit dans `Got`.
@@ -293,12 +316,17 @@ mod tests {
 
     #[test]
     fn pack_et_icone_optionnels_et_bornes() {
-        let m = parse_invite(br#"{"world_name":"M","minecraft":"1","expires_at":5,"pack":"ATM10","icon":"iVBORw0KGgo="}"#).unwrap();
+        let m =
+            parse_invite(br#"{"world_name":"M","minecraft":"1","expires_at":5,"pack":"ATM10","icon":"iVBORw0KGgo="}"#)
+                .unwrap();
         assert_eq!((m.pack.as_deref(), m.icon.as_deref()), (Some("ATM10"), Some("iVBORw0KGgo=")));
         assert!(parse_invite(br#"{"world_name":"M","minecraft":"1","expires_at":5,"icon":"pas du base64 !"}"#).is_err());
         assert!(parse_invite(br#"{"world_name":"M","minecraft":"1","expires_at":5,"pack":""}"#).is_err());
         // Sans les champs optionnels, le JSON reste celui des versions précédentes.
-        assert_eq!(serde_json::to_string(&msg("M")).unwrap(), r#"{"world_name":"M","minecraft":"1.21.1","expires_at":1900000000}"#);
+        assert_eq!(
+            serde_json::to_string(&msg("M")).unwrap(),
+            r#"{"world_name":"M","minecraft":"1.21.1","expires_at":1900000000}"#
+        );
     }
 
     /// Ancien récepteur : lit au plus 1 Kio et ne connaît pas l'icône.
@@ -349,7 +377,11 @@ mod tests {
     async fn message_trop_gros_ou_invalide_rejete() {
         let ep_b = ep().await;
         let (ep_a, router, got) = server(vec![*ep_b.id().as_bytes()], Duration::from_millis(0)).await;
-        for payload in [vec![b'x'; MAX_INVITE_BYTES + 10], b"{pas du json".to_vec(), br#"{"world_name":"","minecraft":"1","expires_at":1}"#.to_vec()] {
+        for payload in [
+            vec![b'x'; MAX_INVITE_BYTES + 10],
+            b"{pas du json".to_vec(),
+            br#"{"world_name":"","minecraft":"1","expires_at":1}"#.to_vec(),
+        ] {
             let conn = ep_b.connect(ep_a.addr(), INVITE_ALPN).await.unwrap();
             let (mut s, mut r) = conn.open_bi().await.unwrap();
             let _ = s.write_all(&payload).await;

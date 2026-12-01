@@ -92,7 +92,9 @@ pub(super) fn too_soon() -> bool {
 /// Demarre (ou reveille) le cadenceur pour `curtain`. Faux si le fil n'a pas pu etre cree.
 fn pacer_start(curtain: HWND) -> bool {
     PACER_HWND.store(curtain as isize, Ordering::SeqCst);
-    let t = PACER.get_or_init(|| std::thread::Builder::new().name("cubelink-host-pacer".into()).spawn(pacer).ok().map(|j| j.thread().clone()));
+    let t = PACER.get_or_init(|| {
+        std::thread::Builder::new().name("cubelink-host-pacer".into()).spawn(pacer).ok().map(|j| j.thread().clone())
+    });
     match t {
         Some(t) => {
             t.unpark();
@@ -113,7 +115,10 @@ fn pacer() {
             std::thread::sleep(Duration::from_millis(16));
         }
         let hwnd = PACER_HWND.load(Ordering::SeqCst) as HWND;
-        if !hwnd.is_null() && !FRAME_PENDING.swap(true, Ordering::SeqCst) && unsafe { PostMessageW(hwnd, WM_TIMER, TIMER_CURTAIN, 0) } == 0 {
+        if !hwnd.is_null()
+            && !FRAME_PENDING.swap(true, Ordering::SeqCst)
+            && unsafe { PostMessageW(hwnd, WM_TIMER, TIMER_CURTAIN, 0) } == 0
+        {
             FRAME_PENDING.store(false, Ordering::SeqCst);
         }
     }

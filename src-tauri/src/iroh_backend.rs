@@ -21,16 +21,24 @@ use std::time::Duration;
 
 use core_lib::instance::InstanceKind;
 use core_lib::manifest::{build_manifest, ManifestOptions};
+use core_lib::types::{
+    Error, Friend, ManifestFile, Presence, Result as CoreResult, Settings, TransferProgress, VerifyCode,
+};
 use core_lib::unknown_mods::UnknownReport;
-use core_lib::types::{Error, Friend, ManifestFile, Presence, Result as CoreResult, Settings, TransferProgress, VerifyCode};
 use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use p2p_lib::friend_code::{self, FriendCodePayload};
 use p2p_lib::friend_proto::{self, FriendConfig, FriendEvent, FriendService};
 use p2p_lib::friends_db::{FriendsDb, PeerAddr};
-use p2p_lib::manifest_channel::{fetch_group_manifest as p2p_fetch_group_manifest, fetch_manifest as p2p_fetch_manifest, ManifestServer};
+use p2p_lib::hearth::proto::{HearthHandler, HEARTH_ALPN, HEARTH_BLOBS_ALPN};
 use p2p_lib::invite::{send_invite as p2p_send_invite, InviteHandler, InviteMessage, INVITE_ALPN};
-use p2p_lib::join_request::{send_join_request as p2p_send_join_request, Decision, JoinAnswer, JoinPolicy, JoinRequestEvent, JoinRequestHandler, JOIN_REQUEST_ALPN};
+use p2p_lib::join_request::{
+    send_join_request as p2p_send_join_request, Decision, JoinAnswer, JoinPolicy, JoinRequestEvent, JoinRequestHandler,
+    JOIN_REQUEST_ALPN,
+};
+use p2p_lib::manifest_channel::{
+    fetch_group_manifest as p2p_fetch_group_manifest, fetch_manifest as p2p_fetch_manifest, ManifestServer,
+};
 use p2p_lib::presence::PeerKey;
 use p2p_lib::presence::{ping_reach, PresenceConfig, PresenceService, PRESENCE_ALPN};
 use p2p_lib::reach::Reach;
@@ -38,8 +46,9 @@ use p2p_lib::relay;
 use p2p_lib::transfer::plan::Plan;
 use p2p_lib::transfer::recv::RecvOptions;
 use p2p_lib::transfer::resume::{ResumableReceive, ResumeConfig};
-use p2p_lib::transfer::send::{BlobTransport, FetchRequest, Host, IrohTransport, ServeIndex, ServeLimits, CONTROL_ALPN};
-use p2p_lib::hearth::proto::{HearthHandler, HEARTH_ALPN, HEARTH_BLOBS_ALPN};
+use p2p_lib::transfer::send::{
+    BlobTransport, FetchRequest, Host, IrohTransport, ServeIndex, ServeLimits, CONTROL_ALPN,
+};
 use p2p_lib::tunnel::{GuestTunnel, HostTunnel, TunnelAuthorizer, TunnelConfig, TUNNEL_ALPN};
 
 use crate::authz::FriendsAuthz;
@@ -62,7 +71,10 @@ fn default_unknown() -> UnknownFn {
     Arc::new(|files, dir| {
         Box::pin(async move {
             let p = crate::commands_browse::providers();
-            core_lib::unknown_mods::find_unknown(&files, &dir, &p.modrinth, &p.cf).await.map(|r| r.unknown).unwrap_or_default()
+            core_lib::unknown_mods::find_unknown(&files, &dir, &p.modrinth, &p.cf)
+                .await
+                .map(|r| r.unknown)
+                .unwrap_or_default()
         })
     })
 }
@@ -162,7 +174,9 @@ impl Activity {
         self.last_ms.store(self.start.elapsed().as_millis() as u64, Ordering::Relaxed);
     }
     pub fn idle(&self) -> Duration {
-        Duration::from_millis((self.start.elapsed().as_millis() as u64).saturating_sub(self.last_ms.load(Ordering::Relaxed)))
+        Duration::from_millis(
+            (self.start.elapsed().as_millis() as u64).saturating_sub(self.last_ms.load(Ordering::Relaxed)),
+        )
     }
 }
 
@@ -293,7 +307,10 @@ fn addr_of_ips(id: EndpointId, ips: &[SocketAddr]) -> EndpointAddr {
 
 /// Ligne de base : les IP dans l'ordre de récence (la plus récente en tête), jamais de relais.
 fn to_peer_addr(ips: &[SocketAddr]) -> PeerAddr {
-    PeerAddr { relay: None, addrs: ips.iter().map(ToString::to_string).take(p2p_lib::friends_db::MAX_PEER_ADDRS).collect() }
+    PeerAddr {
+        relay: None,
+        addrs: ips.iter().map(ToString::to_string).take(p2p_lib::friends_db::MAX_PEER_ADDRS).collect(),
+    }
 }
 
 /// Reconstruit une adresse iroh depuis la base ; IP illisibles : ignorées. Le relais mémorisé (anciennes versions :
@@ -363,7 +380,8 @@ impl p2p_lib::transfer::send::PeerAuthorizer for HostAuthz {
     }
     fn denial(&self, public_key: &str) -> Reach {
         let key = public_key.to_lowercase();
-        let join = hex::decode(&key).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()).map(|k| self.authz.join_denial(&k));
+        let join =
+            hex::decode(&key).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()).map(|k| self.authz.join_denial(&k));
         if join.is_none() || join == Some(Reach::NotFriend) {
             Reach::NotFriend
         } else if !(self.share_mods)() {
@@ -456,19 +474,30 @@ pub async fn start_app(
 
 impl IrohBackend {
     pub async fn start(st: &Arc<AppState>, opts: IrohOptions) -> std::result::Result<Arc<Self>, String> {
-        let alpns: Vec<Vec<u8>> = [friend_proto::ALPN, PRESENCE_ALPN, INVITE_ALPN, JOIN_REQUEST_ALPN, CONTROL_ALPN, iroh_blobs::ALPN, MANIFEST_ALPN, TUNNEL_ALPN, HEARTH_ALPN, HEARTH_BLOBS_ALPN]
-            .iter()
-            .map(|a| a.to_vec())
-            .collect();
+        let alpns: Vec<Vec<u8>> = [
+            friend_proto::ALPN,
+            PRESENCE_ALPN,
+            INVITE_ALPN,
+            JOIN_REQUEST_ALPN,
+            CONTROL_ALPN,
+            iroh_blobs::ALPN,
+            MANIFEST_ALPN,
+            TUNNEL_ALPN,
+            HEARTH_ALPN,
+            HEARTH_BLOBS_ALPN,
+        ]
+        .iter()
+        .map(|a| a.to_vec())
+        .collect();
         let secret = SecretKey::from_bytes(&st.identity.secret_bytes());
         // Port UDP fixe (choisi au premier lancement) : les adresses mémorisées par les amis ne se périment plus à chaque
         // démarrage ; occupé, repli sur un port libre.
         let port = relay::load_or_pick_port(&st.paths.p2p);
-        let endpoint = relay::build_endpoint_with(secret, alpns, Some(port), opts.lookup.clone()).await.map_err(|e| user_msg(&e))?;
+        let endpoint = relay::build_endpoint_with(secret, alpns, Some(port), opts.lookup.clone())
+            .await
+            .map_err(|e| user_msg(&e))?;
         // Sans relais, Iroh n'ouvre pas de port sur la box : on le fait toujours (sauf dans les tests, `opts.portmap`).
-        let portmap = opts.portmap
-            .then(|| p2p_lib::portmap::DirectPortmap::spawn(endpoint.clone()))
-            .flatten();
+        let portmap = opts.portmap.then(|| p2p_lib::portmap::DirectPortmap::spawn(endpoint.clone())).flatten();
 
         let settings = st.settings.clone();
         let share_mods: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || lock(&settings).share_mods);
@@ -494,8 +523,9 @@ impl IrohBackend {
             FriendEvent::Refused(k) => emit("friend://refused", serde_json::json!({ "public_key": k })),
             FriendEvent::Expired(k) => emit("friend://request_expired", serde_json::json!({ "public_key": k })),
         });
-        let friends_svc = FriendService::attach(endpoint.clone(), st.identity.clone(), st.friends.clone(), sink, opts.friend.clone())
-            .map_err(|e| user_msg(&e))?;
+        let friends_svc =
+            FriendService::attach(endpoint.clone(), st.identity.clone(), st.friends.clone(), sink, opts.friend.clone())
+                .map_err(|e| user_msg(&e))?;
         friends_svc.set_code_token(st.code_token());
 
         // Présence.
@@ -504,16 +534,17 @@ impl IrohBackend {
         let psink: p2p_lib::presence::EventSink = Arc::new(move |e| {
             // En ligne ou qui vient de partir : l'ami était là à cet instant.
             seen.touch(&hex::encode(e.public_key), crate::state::now_secs());
-            emit("friend://presence", serde_json::json!({ "public_key": hex::encode(e.public_key), "presence": e.presence, "in_game": e.in_game }));
+            emit(
+                "friend://presence",
+                serde_json::json!({ "public_key": hex::encode(e.public_key), "presence": e.presence, "in_game": e.in_game }),
+            );
         });
         // Adresses mémorisées lors d'une session précédente : disponibles dès la première sonde.
         let _ = st.friends.prune_friend_addrs();
         let saved = st.friends.list_friend_addrs().unwrap_or_default();
         // L'ordre de récence mémorisé en base (la plus récente en tête) est repris tel quel.
-        let stored_order: Vec<(String, Vec<SocketAddr>)> = saved
-            .iter()
-            .map(|(k, p)| (k.clone(), p.addrs.iter().filter_map(|a| a.parse().ok()).collect()))
-            .collect();
+        let stored_order: Vec<(String, Vec<SocketAddr>)> =
+            saved.iter().map(|(k, p)| (k.clone(), p.addrs.iter().filter_map(|a| a.parse().ok()).collect())).collect();
         let stored: Vec<(String, EndpointAddr)> =
             saved.into_iter().filter_map(|(k, p)| addr_from_stored(&k, &p).map(|a| (k, a))).collect();
         let presence = Arc::new(PresenceService::start_with_addrs(
@@ -537,7 +568,11 @@ impl IrohBackend {
             IrohTransport::new(endpoint.clone(), st.paths.p2p.join("guest-blobs")).await.map_err(|e| user_msg(&e))?,
         );
         // Modpacks des serveurs de groupe, servis aux membres même sans partie partagée (« Installer le modpack »).
-        let packs = crate::hearth_pack_serve::GroupPacks::new(st.hearth.clone(), st.instances.clone(), st.paths.p2p.join("share-snapshot"));
+        let packs = crate::hearth_pack_serve::GroupPacks::new(
+            st.hearth.clone(),
+            st.instances.clone(),
+            st.paths.p2p.join("share-snapshot"),
+        );
         let (sh, gp) = (share.clone(), packs.clone());
         let (control, blobs) = transport.handlers_multi(Arc::new(move || {
             let mut hosts: Vec<Arc<Host>> = sh.current().into_iter().collect();
@@ -548,7 +583,11 @@ impl IrohBackend {
             let settings = st.settings.clone();
             Arc::new(move || lock(&settings).share_mods)
         };
-        let manifest_srv = ManifestServer::new(Arc::new(HostAuthz { authz: authz.clone(), share_mods: share_for_manifest, share: share.clone() }));
+        let manifest_srv = ManifestServer::new(Arc::new(HostAuthz {
+            authz: authz.clone(),
+            share_mods: share_for_manifest,
+            share: share.clone(),
+        }));
         manifest_srv.set_group_source(Arc::new(crate::hearth_pack_serve::GroupPackServer(packs)));
         let tunnel_authz: Arc<dyn TunnelAuthorizer> = authz.clone();
         let tunnel = HostTunnel::attach(tunnel_authz, TunnelConfig::default());
@@ -556,10 +595,15 @@ impl IrohBackend {
         for (_, a) in &stored {
             transport.add_peer(a.clone());
         }
-        let order: Arc<Mutex<HashMap<String, Vec<SocketAddr>>>> = Arc::new(Mutex::new(
-            stored_order.into_iter().collect(),
-        ));
-        let book = AddrBook { peers: peers.clone(), order, presence: Arc::downgrade(&presence), transport: transport.clone(), db: st.friends.clone() };
+        let order: Arc<Mutex<HashMap<String, Vec<SocketAddr>>>> =
+            Arc::new(Mutex::new(stored_order.into_iter().collect()));
+        let book = AddrBook {
+            peers: peers.clone(),
+            order,
+            presence: Arc::downgrade(&presence),
+            transport: transport.clone(),
+            db: st.friends.clone(),
+        };
         let sink_book = book.clone();
         let friend_book = book.clone();
         presence.set_addr_sink(Arc::new(move |a| sink_book.remember(a)));
@@ -687,7 +731,6 @@ impl IrohBackend {
         });
         Ok(be)
     }
-
 
     pub fn endpoint_addr(&self) -> EndpointAddr {
         self.endpoint.addr()
@@ -854,7 +897,6 @@ impl IrohBackend {
             (self.emit)("tunnel://state", serde_json::json!({ "state": "closed" }));
         }
     }
-
 }
 
 /// Durée maximale d'attente de l'ouverture du port sur la box.
@@ -884,7 +926,6 @@ impl IrohBackend {
         NetTest { ipv6, ipv4_public, port_mapped }
     }
 }
-
 
 impl IrohBackend {
     /// Ouvre le tunnel invité vers `key` ; `check_reach` : sonde d'abord la présence de l'ami (échec rapide et message clair).
@@ -928,13 +969,15 @@ impl P2pBackend for IrohBackend {
     }
 
     fn in_game(&self, public_key: &str) -> bool {
-        hex::decode(public_key).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()).is_some_and(|k| self.presence.in_game(&k))
+        hex::decode(public_key)
+            .ok()
+            .and_then(|b| <[u8; 32]>::try_from(b).ok())
+            .is_some_and(|k| self.presence.in_game(&k))
     }
 
     fn set_display_name(&self, name: &str) {
         let _ = self.friends_svc.set_name(name);
     }
-
 
     fn set_code_token(&self, token: friend_code::Token) {
         self.friends_svc.set_code_token(token);
@@ -954,7 +997,11 @@ impl P2pBackend for IrohBackend {
         }
     }
 
-    fn send_request(&self, target: FriendCodePayload, my_name: String) -> BoxFuture<'_, std::result::Result<VerifyCode, String>> {
+    fn send_request(
+        &self,
+        target: FriendCodePayload,
+        my_name: String,
+    ) -> BoxFuture<'_, std::result::Result<VerifyCode, String>> {
         Box::pin(async move {
             let _ = self.friends_svc.set_name(&my_name);
             self.friends_svc.send_request(&friend_code::encode(&target)).await.map_err(|e| user_msg(&e))
@@ -1006,7 +1053,6 @@ impl P2pBackend for IrohBackend {
         })
     }
 
-
     fn fetch_manifest(&self, key: String) -> BoxFuture<'_, std::result::Result<HostManifest, String>> {
         Box::pin(async move {
             self.ensure_reachable(&key).await?;
@@ -1020,7 +1066,11 @@ impl P2pBackend for IrohBackend {
         })
     }
 
-    fn fetch_group_manifest(&self, member: String, group: [u8; 16]) -> BoxFuture<'_, std::result::Result<HostManifest, String>> {
+    fn fetch_group_manifest(
+        &self,
+        member: String,
+        group: [u8; 16],
+    ) -> BoxFuture<'_, std::result::Result<HostManifest, String>> {
         Box::pin(async move {
             let addr = self.addr_for(&member)?;
             let manifest = p2p_fetch_group_manifest(&self.endpoint, addr, group).await.map_err(|e| match e {
@@ -1110,7 +1160,11 @@ impl P2pBackend for IrohBackend {
         })
     }
 
-    fn host_start_sharing(&self, instance_id: String, world_port: u16) -> BoxFuture<'_, std::result::Result<(), String>> {
+    fn host_start_sharing(
+        &self,
+        instance_id: String,
+        world_port: u16,
+    ) -> BoxFuture<'_, std::result::Result<(), String>> {
         Box::pin(async move { self.host_start_sharing_impl(&instance_id, world_port).await })
     }
 
@@ -1164,8 +1218,16 @@ mod tests {
         act.touch();
         let cancelled = AtomicBool::new(false);
         // Futur qui ne finit jamais (hôte muet) et ignore même l'annulation : la grâce prend le relais.
-        let r: CoreResult<()> =
-            run_with_watchdog(std::future::pending(), &act, || false, || cancelled.store(true, Ordering::SeqCst), MS(120), MS(20), MS(100)).await;
+        let r: CoreResult<()> = run_with_watchdog(
+            std::future::pending(),
+            &act,
+            || false,
+            || cancelled.store(true, Ordering::SeqCst),
+            MS(120),
+            MS(20),
+            MS(100),
+        )
+        .await;
         assert!(cancelled.load(Ordering::SeqCst), "annulation demandée");
         let msg = match r {
             Err(Error::Other(m)) => m,
@@ -1185,7 +1247,8 @@ mod tests {
             }
             Err::<(), _>(Error::Cancelled)
         };
-        let r = run_with_watchdog(fut, &act, || false, || flag.store(true, Ordering::SeqCst), MS(60), MS(10), MS(500)).await;
+        let r = run_with_watchdog(fut, &act, || false, || flag.store(true, Ordering::SeqCst), MS(60), MS(10), MS(500))
+            .await;
         assert!(matches!(r, Err(Error::Other(ref m)) if m.contains("figé")), "{r:?}");
     }
 
@@ -1201,7 +1264,8 @@ mod tests {
             tokio::time::sleep(MS(200)).await;
             Ok::<_, Error>(1)
         };
-        let r = run_with_watchdog(fut, &act, || true, || panic!("pas d'annulation en pause"), MS(60), MS(10), MS(50)).await;
+        let r =
+            run_with_watchdog(fut, &act, || true, || panic!("pas d'annulation en pause"), MS(60), MS(10), MS(50)).await;
         assert_eq!(r.unwrap(), 1);
         // Activité régulière : pas d'échec.
         let act = Arc::new(Activity::new());
@@ -1236,7 +1300,12 @@ mod tests {
         // Aucun relais dans l'adresse reconstruite, même si l'observation en portait un (#55).
         let relay: iroh::RelayUrl = "https://relay.example./".parse().unwrap();
         let observed = addr_of_ips(id, &[ip(1)]).with_relay_url(relay);
-        assert_eq!(addr_of_ips(observed.id, &merge_ips(&[], &observed.ip_addrs().copied().collect::<Vec<_>>())).relay_urls().count(), 0);
+        assert_eq!(
+            addr_of_ips(observed.id, &merge_ips(&[], &observed.ip_addrs().copied().collect::<Vec<_>>()))
+                .relay_urls()
+                .count(),
+            0
+        );
         // Aller-retour base : l'ordre de récence et les IP sont restitués, jamais le relais (aucun relais contacté, même
         // un ancien relais n0 mémorisé) ; valeurs illisibles ignorées.
         let key = hex::encode(id.as_bytes());
@@ -1245,8 +1314,13 @@ mod tests {
         assert!(stored.relay.is_none(), "plus de relais écrit en base");
         assert_eq!(stored.addrs, ["10.0.0.3:3", "10.0.0.1:1", "10.0.0.2:2"], "ordre de récence conservé");
         assert_eq!(addr_from_stored(&key, &stored).unwrap(), addr_of_ips(id, &ordered));
-        let legacy = PeerAddr { relay: Some("https://euc1-1.relay.n0.iroh.link./".into()), addrs: vec![ip(1).to_string()] };
-        assert_eq!(addr_from_stored(&key, &legacy).unwrap().relay_urls().count(), 0, "relais mémorisé par une ancienne version ignoré");
+        let legacy =
+            PeerAddr { relay: Some("https://euc1-1.relay.n0.iroh.link./".into()), addrs: vec![ip(1).to_string()] };
+        assert_eq!(
+            addr_from_stored(&key, &legacy).unwrap().relay_urls().count(),
+            0,
+            "relais mémorisé par une ancienne version ignoré"
+        );
         let junk = PeerAddr { relay: Some("pas une url".into()), addrs: vec!["x".into()] };
         assert_eq!(addr_from_stored(&key, &junk).unwrap(), EndpointAddr::new(id));
         assert!(addr_from_stored("zz", &junk).is_none());
@@ -1259,7 +1333,16 @@ mod tests {
         assert_eq!(public_addr_flags(&[a("192.168.1.2:1"), a("[2001:db8::1]:1")]), (true, false));
         // IPv4 publique directe, sans NAT : joignable aussi.
         assert_eq!(public_addr_flags(&[a("93.184.216.34:1"), a("192.168.1.2:1")]), (false, true));
-        for local in ["[::1]:1", "[fe80::1]:1", "[fd12:3456::1]:1", "[ff02::1]:1", "192.168.1.2:1", "100.64.1.2:1", "169.254.1.2:1", "127.0.0.1:1"] {
+        for local in [
+            "[::1]:1",
+            "[fe80::1]:1",
+            "[fd12:3456::1]:1",
+            "[ff02::1]:1",
+            "192.168.1.2:1",
+            "100.64.1.2:1",
+            "169.254.1.2:1",
+            "127.0.0.1:1",
+        ] {
             assert_eq!(public_addr_flags(&[a(local)]), (false, false), "{local}");
         }
         assert_eq!(public_addr_flags(&[]), (false, false));

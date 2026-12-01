@@ -407,7 +407,8 @@ impl LeaseTable {
     /// (le plus ancien part) puis plafond global.
     fn tombstone(&mut self, holder: PeerKey, id: LeaseId, last_seq: u64, superseded: bool, now: Instant) {
         self.prune_tombstones(now);
-        let mine: Vec<_> = self.tombstones.iter().filter(|((h, k), _)| *h == holder && *k != id).map(|(k, t)| (*k, t.at)).collect();
+        let mine: Vec<_> =
+            self.tombstones.iter().filter(|((h, k), _)| *h == holder && *k != id).map(|(k, t)| (*k, t.at)).collect();
         if mine.len() >= MAX_TOMBSTONES_PER_HOLDER {
             if let Some((oldest, _)) = mine.iter().min_by_key(|(_, at)| *at) {
                 self.tombstones.remove(oldest);
@@ -423,14 +424,24 @@ impl LeaseTable {
 
     /// Dernier `seq` d'un `lease_id` fini de ce titulaire, s'il a une pierre tombale vivante.
     pub fn tombstone_of(&self, holder: &PeerKey, id: &LeaseId, now: Instant) -> Option<u64> {
-        self.tombstones.get(&(*holder, *id)).filter(|t| now.saturating_duration_since(t.at) < TOMBSTONE_TTL).map(|t| t.last_seq)
+        self.tombstones
+            .get(&(*holder, *id))
+            .filter(|t| now.saturating_duration_since(t.at) < TOMBSTONE_TTL)
+            .map(|t| t.last_seq)
     }
 
     /// `LeaseRelease { lease_id, last_seq }` reçu du titulaire : la partie s'est terminée proprement. Le `lease_id`
     /// devient une pierre tombale (un `Lease` tardif ne le ressuscite pas) ; le bail connu du titulaire n'est retiré que
     /// s'il porte ce `lease_id` (un relâchement périmé ne touche pas une partie plus récente) ; un verrou de claim du
     /// même `lease_id` tombe aussi. Rend vrai si un bail a été retiré.
-    pub fn release_lease(&mut self, group: &GroupId, holder: &PeerKey, lease_id: &LeaseId, last_seq: u64, now: Instant) -> bool {
+    pub fn release_lease(
+        &mut self,
+        group: &GroupId,
+        holder: &PeerKey,
+        lease_id: &LeaseId,
+        last_seq: u64,
+        now: Instant,
+    ) -> bool {
         self.tombstone(*holder, *lease_id, last_seq, false, now);
         if self.locks.get(group).is_some_and(|l| l.claim.lease_id == *lease_id && l.claim.holder == *holder) {
             self.locks.remove(group);
@@ -589,7 +600,11 @@ pub fn compare_bases(a: &Option<VersionId>, b: &Option<VersionId>, graph: &Versi
 
 /// Départage de deux candidats : la base descendante gagne, sinon (fourche, ou bases égales) la plus petite clé.
 /// Rend `(a gagne, fourche)`.
-pub fn duel(a: (&PeerKey, &Option<VersionId>), b: (&PeerKey, &Option<VersionId>), graph: &VersionGraph) -> (bool, bool) {
+pub fn duel(
+    a: (&PeerKey, &Option<VersionId>),
+    b: (&PeerKey, &Option<VersionId>),
+    graph: &VersionGraph,
+) -> (bool, bool) {
     match compare_bases(a.1, b.1, graph) {
         BaseOrder::AWins => (true, false),
         BaseOrder::BWins => (false, false),
@@ -636,7 +651,8 @@ pub fn arbitrate(mine: &Lease, others: &[Lease], graph: &VersionGraph) -> Arbitr
 /// autres (à base égale, ou descendante, il n'y a pas de fourche). La session qui se termine dans ce cas est une
 /// branche visible.
 pub fn arbitrate_marked(mine: &Lease, others: &[Lease], graph: &VersionGraph) -> (Arbitration, bool) {
-    let others: Vec<&Lease> = others.iter().filter(|l| l.group_id == mine.group_id && l.holder != mine.holder).collect();
+    let others: Vec<&Lease> =
+        others.iter().filter(|l| l.group_id == mine.group_id && l.holder != mine.holder).collect();
     let fork = others.iter().any(|o| compare_bases(&mine.base_version, &o.base_version, graph) == BaseOrder::Fork);
     let mut all: Vec<Lease> = others.into_iter().cloned().collect();
     all.push(mine.clone());
@@ -781,7 +797,9 @@ impl LeaseTable {
     }
 
     fn lock_claim(&mut self, graph: &VersionGraph, claim: &Claim, now: Instant) -> Option<ClaimConflict> {
-        if let Some(l) = rank_leases(self.active(&claim.group_id, now), graph).into_iter().find(|l| l.holder != claim.holder) {
+        if let Some(l) =
+            rank_leases(self.active(&claim.group_id, now), graph).into_iter().find(|l| l.holder != claim.holder)
+        {
             return Some(ClaimConflict {
                 kind: ConflictKind::Lease,
                 holder: l.holder,
@@ -843,7 +861,13 @@ pub enum ClaimOutcome {
 /// les `ClaimConflict` reçus. Un bail déjà connu d'un autre titulaire → conflit. Sinon la majorité → **sûr** (aucun
 /// concurrent ne peut aussi l'avoir : les témoins n'acquittent que le premier claim). Sinon un claim concurrent qui
 /// me bat par [`duel`] → conflit ; sinon **au mieux**.
-pub fn claim_outcome(mine: &Claim, members: usize, remote_acks: usize, conflicts: &[ClaimConflict], graph: &VersionGraph) -> ClaimOutcome {
+pub fn claim_outcome(
+    mine: &Claim,
+    members: usize,
+    remote_acks: usize,
+    conflicts: &[ClaimConflict],
+    graph: &VersionGraph,
+) -> ClaimOutcome {
     if let Some(c) = conflicts.iter().filter(|c| c.kind == ConflictKind::Lease).min_by_key(|c| c.holder) {
         return ClaimOutcome::Conflict(c.clone());
     }
@@ -1146,7 +1170,13 @@ mod tests {
         l.renewed().signed(&key(holder))
     }
 
-    fn obs(t: &mut LeaseTable, st: &GroupState, from: &PeerKey, l: Lease, now: Instant) -> Result<Observed, LeaseError> {
+    fn obs(
+        t: &mut LeaseTable,
+        st: &GroupState,
+        from: &PeerKey,
+        l: Lease,
+        now: Instant,
+    ) -> Result<Observed, LeaseError> {
         t.observe(st, &VersionGraph::new(), from, l, now)
     }
 
@@ -1370,7 +1400,10 @@ mod tests {
         assert_eq!(t.observe(&st, &g, &pk(2), faux, t0), Err(LeaseError::BadBase));
         assert!(t.active(&st.id, t0).is_empty());
         // Le bon numéro passe ; une base que nous ne connaissons pas encore aussi (elle sera synchronisée).
-        assert_eq!(t.observe(&st, &g, &pk(2), Lease::new(st.id, pk(2), Some((ids[2], 3))).signed(&key(2)), t0), Ok(Observed::Accepted));
+        assert_eq!(
+            t.observe(&st, &g, &pk(2), Lease::new(st.id, pk(2), Some((ids[2], 3))).signed(&key(2)), t0),
+            Ok(Observed::Accepted)
+        );
         assert_eq!(
             t.observe(&st, &g, &pk(3), Lease::new(st.id, pk(3), Some((VersionId([0xee; 32]), 9))).signed(&key(3)), t0),
             Ok(Observed::Accepted)
@@ -1463,7 +1496,11 @@ mod tests {
         assert_eq!(arbitrate(&b, &[a.clone(), c.clone()], &g), Arbitration::Yield { to: pk(1) });
         assert_eq!(arbitrate(&a, &[b.clone(), c.clone()], &g), Arbitration::Keep);
         let hi = at(4, 3);
-        assert_eq!(arbitrate(&hi, std::slice::from_ref(&b), &g), Arbitration::Keep, "la base la plus avancée gagne malgré la plus grande clé");
+        assert_eq!(
+            arbitrate(&hi, std::slice::from_ref(&b), &g),
+            Arbitration::Keep,
+            "la base la plus avancée gagne malgré la plus grande clé"
+        );
         // Un bail sans base ne gagne jamais contre un bail qui en a une, même avec la plus petite clé.
         let sans_base = Lease::new(st.id, pk(1), None);
         assert_eq!(arbitrate(&sans_base, std::slice::from_ref(&b), &g), Arbitration::Yield { to: pk(2) });
@@ -1478,7 +1515,10 @@ mod tests {
         assert_eq!(arbitrate(&starting, std::slice::from_ref(&ready), &g), Arbitration::Yield { to: pk(4) });
         assert_eq!(arbitrate(&ready, &[starting], &g), Arbitration::Keep);
         // Bases inconnues de nous : aucun avantage, plus petite clé.
-        let (x, y) = (Lease::new(st.id, pk(2), Some((VersionId([9; 32]), 99))), Lease::new(st.id, pk(3), Some((VersionId([8; 32]), 1))));
+        let (x, y) = (
+            Lease::new(st.id, pk(2), Some((VersionId([9; 32]), 99))),
+            Lease::new(st.id, pk(3), Some((VersionId([8; 32]), 1))),
+        );
         assert_eq!(arbitrate(&y, std::slice::from_ref(&x), &none), Arbitration::Yield { to: pk(2) });
         // Seul, son propre bail dans la liste, ou bail d'un autre groupe : je garde.
         assert_eq!(arbitrate(&a, &[], &g), Arbitration::Keep);
@@ -1778,7 +1818,9 @@ mod tests {
         // Le premier bail Starting de cette partie remplace le verrou : le bail lui-même protège.
         assert_eq!(obs(&mut w, &st, &pk(1), l, t0 + secs(2)), Ok(Observed::Accepted));
         assert!(w.locked_claim(&st.id, t0 + secs(2)).is_none());
-        let Ok(ClaimReply::Conflict(c)) = w.claim(&st, &g, &pk(2), &claim_of(&st, 2, None), t0 + secs(3)) else { panic!() };
+        let Ok(ClaimReply::Conflict(c)) = w.claim(&st, &g, &pk(2), &claim_of(&st, 2, None), t0 + secs(3)) else {
+            panic!()
+        };
         assert_eq!((c.kind, c.holder), (ConflictKind::Lease, pk(1)));
         // Un candidat qui renonce relâche son verrou (LeaseRelease de son lease_id).
         let mut w2 = LeaseTable::new();
@@ -1847,7 +1889,10 @@ mod tests {
             base_version: None,
             base_number: 0,
         };
-        assert!(matches!(claim_outcome(&c, 5, 4, std::slice::from_ref(&lease_conflict), &g), ClaimOutcome::Conflict(_)));
+        assert!(matches!(
+            claim_outcome(&c, 5, 4, std::slice::from_ref(&lease_conflict), &g),
+            ClaimOutcome::Conflict(_)
+        ));
         // Un claim concurrent : si je le bats au départage sans majorité, au mieux ; sinon je cède.
         let other = |holder: u8| ClaimConflict {
             kind: ConflictKind::Claim,
@@ -1953,7 +1998,11 @@ mod tests {
     fn apres_la_ronde_un_autre_bail_ou_une_version_plus_recente_arrete_l_hote() {
         let st = group(&[1, 2, 3]);
         let tip = pt(0, 5);
-        let none = ProbeRound { answers: vec![online(2, pt(0, 5)), online(3, pt(0, 4))], unreachable: vec![], elapsed: secs(1) };
+        let none = ProbeRound {
+            answers: vec![online(2, pt(0, 5)), online(3, pt(0, 4))],
+            unreachable: vec![],
+            elapsed: secs(1),
+        };
         assert_eq!(fence_action(&[], &none, tip), FenceAction::Resume);
         // Personne n'a répondu : rien ne contredit, l'hôte reprend (nouveau lease_id côté application).
         assert_eq!(fence_action(&[], &ProbeRound::default(), tip), FenceAction::Resume);

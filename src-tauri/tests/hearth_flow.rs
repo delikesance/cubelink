@@ -17,7 +17,8 @@ use std::time::Duration;
 use common::{befriend, wait_for, world, Node};
 use core_lib::types::HearthStateKind;
 use cubelink_app::hearth::{
-    BoxFut, ClientLauncher, LeaveError, RenewTick, RunningServer, ServerRunner, ServerSpec, StopMode, Timings, EULA_REQUIRED,
+    BoxFut, ClientLauncher, LeaveError, RenewTick, RunningServer, ServerRunner, ServerSpec, StopMode, Timings,
+    EULA_REQUIRED,
 };
 use cubelink_app::state::{lock, AppState};
 use p2p_lib::hearth::lease::{Lease, ManualClock};
@@ -183,7 +184,15 @@ impl Peer {
         let dir = tempfile::tempdir().unwrap();
         let node = Node::start(dir.path(), name).await;
         let instance = world(&node);
-        let mut p = Peer { node: Slot(Some(node)), dir, name, instance, runner: Arc::default(), launcher: Arc::default(), stopped: Default::default() };
+        let mut p = Peer {
+            node: Slot(Some(node)),
+            dir,
+            name,
+            instance,
+            runner: Arc::default(),
+            launcher: Arc::default(),
+            stopped: Default::default(),
+        };
         p.wire();
         p
     }
@@ -195,7 +204,12 @@ impl Peer {
         self.node.st.hearth.set_enabled(true);
         self.node.st.hearth.set_runner(self.runner.clone());
         self.node.st.hearth.set_launcher(self.launcher.clone());
-        self.node.st.hearth.set_timings(Timings { round_hello: TEST_PEER_WAIT, claim: TEST_PEER_WAIT, broadcast: TEST_PEER_WAIT, ..Timings::default() });
+        self.node.st.hearth.set_timings(Timings {
+            round_hello: TEST_PEER_WAIT,
+            claim: TEST_PEER_WAIT,
+            broadcast: TEST_PEER_WAIT,
+            ..Timings::default()
+        });
     }
 
     /// Arrêt puis redémarrage avec le même dossier (même identité, mêmes groupes).
@@ -252,7 +266,10 @@ fn read_tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
             if e.file_type().unwrap().is_dir() {
                 stack.push(e.path());
             } else {
-                out.push((e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read(e.path()).unwrap()));
+                out.push((
+                    e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"),
+                    std::fs::read(e.path()).unwrap(),
+                ));
             }
         }
     }
@@ -284,7 +301,10 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     befriend(&b.node, &c.node).await;
     for p in [&a, &b, &c] {
         let others: Vec<&Peer> = [&a, &b, &c].into_iter().filter(|o| o.key() != p.key()).collect();
-        wait_for("amis de tout le monde", 20, || others.iter().all(|o| p.node.st.friends.is_friend(&o.node.key()).unwrap())).await;
+        wait_for("amis de tout le monde", 20, || {
+            others.iter().all(|o| p.node.st.friends.is_friend(&o.node.key()).unwrap())
+        })
+        .await;
     }
 
     // 1. Création depuis un monde existant de l'instance d'Alice.
@@ -294,7 +314,12 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     assert!(worlds[0].size_bytes > 300_000);
     // Un seul ami ne suffit pas à tromper la règle : un inconnu ne s'invite pas.
     assert!(a.node.st.hearth_create("X", &a.instance, None, vec!["00".repeat(32)]).await.is_err());
-    let card = a.node.st.hearth_create("Les copains", &a.instance, Some("Aventure".into()), vec![b.node.key(), c.node.key()]).await.unwrap();
+    let card = a
+        .node
+        .st
+        .hearth_create("Les copains", &a.instance, Some("Aventure".into()), vec![b.node.key(), c.node.key()])
+        .await
+        .unwrap();
     let g = GroupId::from_hex(&card.id).unwrap();
     assert_eq!((card.members_total, card.version, card.can_host, card.is_creator), (3, Some(1), true, true));
     let v1 = a.rt().head(&g).unwrap();
@@ -355,7 +380,10 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     // `finish_hosting` retire l'hôte de `active` avant d'appeler `stop` : attendre l'appel lui-même.
     wait_for("stop chez Alice", 30, || a.runner.calls.lock().unwrap().contains(&"stop")).await;
     assert_eq!(a.runner.calls.lock().unwrap().iter().filter(|c| **c == "stop").count(), 1);
-    wait_for("version 2 chez B", 30, || b.rt().head(&g).is_some_and(|h| h.header.number == 2 && b.rt().world_complete(&h))).await;
+    wait_for("version 2 chez B", 30, || {
+        b.rt().head(&g).is_some_and(|h| h.header.number == 2 && b.rt().world_complete(&h))
+    })
+    .await;
     wait_for("passation chez B", 10, || b.node.count("hearth://handover") == 1).await;
     let v2 = b.rt().head(&g).unwrap();
     assert_eq!(v2.header.kind, VersionKind::Session);
@@ -365,8 +393,12 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
         a.rt().outbox().pending().iter().any(|e| e.version.header.number == 2 && e.stored.len() == 1)
     })
     .await;
-    let queued: Vec<(u64, usize)> = a.rt().outbox().pending().iter().map(|e| (e.version.header.number, e.stored.len())).collect();
-    assert!(queued.contains(&(2, 1)), "Carol est hors ligne : la n° 2 reste en file, avec l'accusé de Bob : {queued:?}");
+    let queued: Vec<(u64, usize)> =
+        a.rt().outbox().pending().iter().map(|e| (e.version.header.number, e.stored.len())).collect();
+    assert!(
+        queued.contains(&(2, 1)),
+        "Carol est hors ligne : la n° 2 reste en file, avec l'accusé de Bob : {queued:?}"
+    );
     b.close_game();
 
     // 6. Seconde partie : B quitte pendant qu'Alice joue. La version part dans la file, puis arrive chez C.
@@ -380,11 +412,17 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     // signée et enregistrée : on l'attend au lieu de la lire tout de suite (course vue en CI, tests-linux).
     wait_for("version 3 publiée chez Alice", 30, || a.rt().head(&g).is_some_and(|h| h.header.number == 3)).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(a.rt().outbox().pending().iter().any(|e| e.version.header.number == 3), "personne de joignable : la n° 3 attend en file");
+    assert!(
+        a.rt().outbox().pending().iter().any(|e| e.version.header.number == 3),
+        "personne de joignable : la n° 3 attend en file"
+    );
     assert!(a.rt().pending_outbox() >= 2, "les versions à un seul accusé (Bob) attendent aussi : Carol est partie");
     c.restart().await;
     c.rt().probe_all().await;
-    wait_for("C a rattrapé la version 3", 40, || c.rt().head(&g).is_some_and(|h| h.header.number == 3 && c.rt().world_complete(&h))).await;
+    wait_for("C a rattrapé la version 3", 40, || {
+        c.rt().head(&g).is_some_and(|h| h.header.number == 3 && c.rt().world_complete(&h))
+    })
+    .await;
     a.rt().probe_all().await;
     // Les n° 1 et 2 ont leurs deux accusés (Bob, Carol) ; la n° 3 n'en a qu'un (Carol) tant que Bob est hors ligne.
     wait_for("les n° 1 et 2 sont livrées à Bob et Carol", 40, || a.rt().pending_outbox() == 1).await;
@@ -394,7 +432,8 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     // 7. Bail expiré : l'hôte a disparu sans relâcher son bail, B voit « partie mal terminée ».
     b.restart().await;
     b.rt().probe_all().await;
-    wait_for("B à jour", 40, || b.rt().head(&g).is_some_and(|h| h.header.number == 3 && b.rt().world_complete(&h))).await;
+    wait_for("B à jour", 40, || b.rt().head(&g).is_some_and(|h| h.header.number == 3 && b.rt().world_complete(&h)))
+        .await;
     let head3 = b.rt().head(&g).unwrap();
     a.rt().probe_all().await;
     wait_for("file d'envoi d'Alice vidée (Bob et Carol ont tout)", 40, || a.rt().pending_outbox() == 0).await;
@@ -408,7 +447,10 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     let unclean = b.rt().card(&g).unwrap();
     assert_eq!(unclean.state, HearthStateKind::Unclean);
     assert_eq!(unclean.unclean.as_ref().unwrap().holder.public_key, a.node.key());
-    assert!(unclean.unclean.as_ref().unwrap().checkpoint_at.is_none(), "aucun point de reprise : « Attendre » ou « dernière version »");
+    assert!(
+        unclean.unclean.as_ref().unwrap().checkpoint_at.is_none(),
+        "aucun point de reprise : « Attendre » ou « dernière version »"
+    );
     // Jouer ne devine pas : il faut choisir.
     let refus = b.node.st.hearth_play(&card.id).await.unwrap_err();
     assert!(refus.contains("pas terminée proprement"), "refus inattendu : {refus}");
@@ -439,11 +481,25 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     a.rt().test_set_last_seen_days_ago(&g, &c.key(), 8);
     b.rt().test_set_last_seen_days_ago(&g, &c.key(), 8);
-    a.rt().propose(g, GroupOp::ContinueWithout { absent: c.key(), base_version: head4.id(), absent_since: now - 8 * 86_400, at: now }).await.unwrap();
+    a.rt()
+        .propose(
+            g,
+            GroupOp::ContinueWithout {
+                absent: c.key(),
+                base_version: head4.id(),
+                absent_since: now - 8 * 86_400,
+                at: now,
+            },
+        )
+        .await
+        .unwrap();
     let detail = a.node.st.hearth_detail(&card.id).await.unwrap();
     assert_eq!(detail.proposals.len(), 1);
     assert_eq!((detail.proposals[0].approvals, detail.proposals[0].needed), (1, 2));
-    wait_for("proposition chez Bob", 20, || b.rt().state(&g).is_some() && !b.node.st.hearth.detail(&g).unwrap().proposals.is_empty()).await;
+    wait_for("proposition chez Bob", 20, || {
+        b.rt().state(&g).is_some() && !b.node.st.hearth.detail(&g).unwrap().proposals.is_empty()
+    })
+    .await;
     let pb = b.node.st.hearth.detail(&g).unwrap().proposals.remove(0);
     assert!(pb.can_vote && pb.kind == "continue_without");
     assert_eq!(b.rt().state(&g).unwrap().epoch, 0);
@@ -622,7 +678,9 @@ async fn point_de_reprise_interrompu_pendant_save_on_ne_fourche_pas() {
     let before = a.runner.calls.lock().unwrap().iter().filter(|c| **c == "save-on").count();
     let rt = a.rt().clone();
     let h = host.clone();
-    let task = tokio::spawn(async move { rt.checkpoint(&h).await.map(|v| v.expect("le monde a changé : une version est publiée")) });
+    let task = tokio::spawn(async move {
+        rt.checkpoint(&h).await.map(|v| v.expect("le monde a changé : une version est publiée"))
+    });
     // `save-on` est demandé : la version de reprise est déjà publiée, et la tâche attend la confirmation.
     wait_for("point de reprise en attente de save-on", 30, || {
         a.runner.calls.lock().unwrap().iter().filter(|c| **c == "save-on").count() > before
@@ -658,7 +716,10 @@ async fn group_of(names: &[&'static str]) -> (Vec<Peer>, GroupId, String) {
     }
     for p in &peers {
         let others: Vec<&Peer> = peers.iter().filter(|o| o.key() != p.key()).collect();
-        wait_for("amis de tout le monde", 20, || others.iter().all(|o| p.node.st.friends.is_friend(&o.node.key()).unwrap())).await;
+        wait_for("amis de tout le monde", 20, || {
+            others.iter().all(|o| p.node.st.friends.is_friend(&o.node.key()).unwrap())
+        })
+        .await;
     }
     let others: Vec<String> = peers[1..].iter().map(|p| p.node.key()).collect();
     let card = peers[0].node.st.hearth_create("Les copains", &peers[0].instance, None, others).await.unwrap();
@@ -742,7 +803,10 @@ async fn auto_exclusion_apres_veille() {
     assert_ne!(resumed.lease_id, first.lease_id);
     assert_eq!(resumed.seq, 1);
     assert!(resumed.verify());
-    wait_for("nouvelle partie chez Bob", 20, || b.rt().lease_of_holder(&g, &a.key()).is_some_and(|l| l.lease_id == resumed.lease_id)).await;
+    wait_for("nouvelle partie chez Bob", 20, || {
+        b.rt().lease_of_holder(&g, &a.key()).is_some_and(|l| l.lease_id == resumed.lease_id)
+    })
+    .await;
     assert_eq!(b.state_of(&g), HearthStateKind::Hosted);
 
     // Deuxième veille : pendant ce temps Bob a publié une version plus récente. L'hôte s'arrête et publie sa session
@@ -779,7 +843,11 @@ async fn alice_heberge_et_bob_a_un_bail_plus_fort(joined: bool) -> (Vec<Peer>, G
         let on_line = a.runner.specs.lock().unwrap()[0].on_line.clone();
         on_line("[12:00:00] [Server thread/INFO]: Steve joined the game");
         on_line("[12:09:00] [Server thread/INFO]: Steve left the game");
-        std::fs::write(a.runner.specs.lock().unwrap()[0].dir.join("world").join("neuf-minutes.txt"), "9 minutes de jeu").unwrap();
+        std::fs::write(
+            a.runner.specs.lock().unwrap()[0].dir.join("world").join("neuf-minutes.txt"),
+            "9 minutes de jeu",
+        )
+        .unwrap();
     }
     let host = a.rt().active(&g).expect("serveur d'Alice");
     assert_eq!(host.players(), 0);
@@ -807,12 +875,19 @@ async fn bail_concurrent_serveur_vide_publie_et_ferme_le_partage() {
     wait_for("serveur d'Alice arrêté", 30, || a.rt().active(&g).is_none()).await;
     wait_for("partage fermé", 30, || !a.node.st.access.serving_group()).await;
     assert_ne!(a.state_of(&g), HearthStateKind::Hosting);
-    assert_eq!(a.runner.calls.lock().unwrap().clone(), ["start", "save-off", "save-on", "stop"], "save-all flush, puis un seul stop");
+    assert_eq!(
+        a.runner.calls.lock().unwrap().clone(),
+        ["start", "save-off", "save-on", "stop"],
+        "save-all flush, puis un seul stop"
+    );
     wait_for("bail relâché chez Bob", 20, || b.rt().lease_of_holder(&g, &a.key()).is_none()).await;
     // La session d'Alice est publiée : une branche de plus, visible comme fourche chez Alice et chez Bob.
     a.rt().probe_all().await;
     b.rt().probe_all().await;
-    wait_for("session d'Alice publiée (fourche)", 30, || a.rt().is_fork(&g) && a.rt().heads_of(&g).unwrap().len() > before).await;
+    wait_for("session d'Alice publiée (fourche)", 30, || {
+        a.rt().is_fork(&g) && a.rt().heads_of(&g).unwrap().len() > before
+    })
+    .await;
     wait_for("fourche chez Bob", 30, || b.rt().is_fork(&g)).await;
     for p in &peers {
         p.stop().await;
@@ -1019,7 +1094,9 @@ async fn quitter_juste_apres_une_partie_la_session_arrive_chez_bob() {
     assert!(a.rt().state(&g).is_none(), "Alice a quitté");
     wait_for("son monde local est supprimé", 30, || !dir.exists()).await;
     wait_for("la Session d'Alice est chez Bob", 30, || {
-        b.rt().head(&g).is_some_and(|h| h.header.author == a.key() && h.header.kind == VersionKind::Session && b.rt().world_complete(&h))
+        b.rt().head(&g).is_some_and(|h| {
+            h.header.author == a.key() && h.header.kind == VersionKind::Session && b.rt().world_complete(&h)
+        })
     })
     .await;
     for p in &peers {
@@ -1040,12 +1117,20 @@ async fn quitter_avec_une_partie_non_envoyee_refuse_puis_force() {
     b.stop().await;
     let t = std::time::Instant::now();
     assert_eq!(a.node.st.hearth_leave(&id, false).await.unwrap_err(), LeaveError::OutboxPending);
-    assert!(t.elapsed() < std::time::Duration::from_secs(30), "personne de joignable : pas d'attente de 5 minutes ({:?})", t.elapsed());
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(30),
+        "personne de joignable : pas d'attente de 5 minutes ({:?})",
+        t.elapsed()
+    );
     assert!(a.rt().state(&g).is_some() && dir.is_dir(), "rien n'est supprimé");
     assert!(a.rt().pending_outbox() > 0, "la Session reste en file");
     assert!(a.rt().active(&g).is_none(), "le serveur est arrêté");
     assert_eq!(a.node.st.hearth_leave(&id, false).await.unwrap_err(), LeaveError::OutboxPending, "rejouable");
-    assert_eq!(a.node.st.hearth_leave(&id, true).await.unwrap_err(), LeaveError::Unreachable, "force : personne n'a reçu le départ");
+    assert_eq!(
+        a.node.st.hearth_leave(&id, true).await.unwrap_err(),
+        LeaveError::Unreachable,
+        "force : personne n'a reçu le départ"
+    );
     assert!(a.rt().state(&g).is_some() && dir.is_dir(), "toujours rien de supprimé");
     a.node.st.hearth_forget(&id).await.unwrap();
     assert!(a.rt().state(&g).is_none());
@@ -1086,7 +1171,8 @@ async fn invitations_de_groupe_limitees_et_emetteur_membre_exige() {
         let id = p2p_lib::identity::Identity::load_or_create(dir.path()).unwrap();
         (dir, id)
     };
-    let invite_op = |id: &p2p_lib::identity::Identity, gid: GroupId| SignedOp::create(id, gid, "Autre", pack.clone(), &me).unwrap();
+    let invite_op =
+        |id: &p2p_lib::identity::Identity, gid: GroupId| SignedOp::create(id, gid, "Autre", pack.clone(), &me).unwrap();
 
     // Groupe connu : l'émetteur doit être membre dans NOTRE état.
     let (_d, stranger) = sender(0);
@@ -1149,7 +1235,10 @@ async fn continuer_sans_repart_de_la_derniere_version_complete() {
     .await;
     // n° 2 d'Eve : l'en-tête part chez les autres, mais son contenu n'existe nulle part ailleurs (Eve est ensuite éteinte).
     let v2 = e.rt().record_version(g, VersionKind::Session, Some((v1.id(), 1)), 90, [7; 32], 4096).unwrap();
-    wait_for("en-tête n° 2 chez Alice et Bob", 40, || [a, b].iter().all(|p| p.rt().head(&g).is_some_and(|h| h.id() == v2.id()))).await;
+    wait_for("en-tête n° 2 chez Alice et Bob", 40, || {
+        [a, b].iter().all(|p| p.rt().head(&g).is_some_and(|h| h.id() == v2.id()))
+    })
+    .await;
     e.stop().await;
     for p in [a, b] {
         p.rt().probe_all().await;
@@ -1179,13 +1268,18 @@ async fn continuer_sans_repart_de_la_derniere_version_complete() {
         assert_eq!(p.rt().complete_head(&g).map(|v| v.id()), Some(v1.id()));
         let d = p.node.st.hearth.detail(&g).unwrap();
         assert!(d.blocker.is_none(), "plus personne ne bloque");
-        assert!(d.versions.iter().any(|v| v.id == v2.id().to_hex() && v.side_branch), "la n° 2 reste restaurable, en branche");
+        assert!(
+            d.versions.iter().any(|v| v.id == v2.id().to_hex() && v.side_branch),
+            "la n° 2 reste restaurable, en branche"
+        );
     }
 
     // « Jouer » fonctionne : Bob héberge à partir du monde de la n° 1.
     b.node.st.hearth_play(&id).await.unwrap();
     assert_eq!(b.state_of(&g), HearthStateKind::Hosting);
-    assert!(read_tree(&b.rt().server_dir(&g).join("world")).iter().any(|(n, c)| n == "level.dat" && c == b"monde n\xc2\xb0 1"));
+    assert!(read_tree(&b.rt().server_dir(&g).join("world"))
+        .iter()
+        .any(|(n, c)| n == "level.dat" && c == b"monde n\xc2\xb0 1"));
     b.close_game();
     wait_for("serveur de Bob arrêté", 30, || b.state_of(&g) != HearthStateKind::Hosting).await;
     for p in &peers {
@@ -1202,7 +1296,10 @@ async fn pas_de_banniere_quand_le_monde_de_l_absent_est_deja_complet() {
     let d1 = e.dir.path().join("monde-eve");
     small_world(&d1, "monde d'Eve");
     let v1 = e.rt().publish_version(g, &d1, VersionKind::Session, None, 60).await.unwrap();
-    wait_for("monde d'Eve complet chez Alice", 40, || a.rt().head(&g).is_some_and(|h| h.id() == v1.id() && a.rt().world_complete(&h))).await;
+    wait_for("monde d'Eve complet chez Alice", 40, || {
+        a.rt().head(&g).is_some_and(|h| h.id() == v1.id() && a.rt().world_complete(&h))
+    })
+    .await;
     e.stop().await;
     a.rt().probe_all().await;
     a.rt().test_set_last_seen_days_ago(&g, &e.key(), 8);
@@ -1233,7 +1330,10 @@ async fn en_tete_sans_contenu_jouer_propose_la_version_precedente() {
     .await;
     // n° 2 d'Alice : l'en-tête part chez les autres, le contenu n'existe nulle part ailleurs ; Alice s'éteint.
     let v2 = a.rt().record_version(g, VersionKind::Session, Some((v1.id(), 1)), 90, [9; 32], 4096).unwrap();
-    wait_for("en-tête n° 2 chez Bob et Carol", 40, || [b, c].iter().all(|p| p.rt().head(&g).is_some_and(|h| h.id() == v2.id()))).await;
+    wait_for("en-tête n° 2 chez Bob et Carol", 40, || {
+        [b, c].iter().all(|p| p.rt().head(&g).is_some_and(|h| h.id() == v2.id()))
+    })
+    .await;
     a.stop().await;
     for p in [b, c] {
         assert!(!p.rt().world_complete(&v2), "personne n'a le monde de la n° 2");
@@ -1259,7 +1359,9 @@ async fn en_tete_sans_contenu_jouer_propose_la_version_precedente() {
     // Jouer depuis la n° 1 : Bob héberge le monde de la n° 1.
     b.node.st.hearth_play_from_previous(&id).await.unwrap();
     assert_eq!(b.state_of(&g), HearthStateKind::Hosting);
-    assert!(read_tree(&b.rt().server_dir(&g).join("world")).iter().any(|(n, c)| n == "level.dat" && c == b"monde n\xc2\xb0 1"));
+    assert!(read_tree(&b.rt().server_dir(&g).join("world"))
+        .iter()
+        .any(|(n, c)| n == "level.dat" && c == b"monde n\xc2\xb0 1"));
     let lease = lock(&b.rt().active(&g).expect("serveur de Bob").lease).clone();
     assert_eq!(lease.base_version, Some(v1.id()), "le bail part de la n° 1");
 
@@ -1312,7 +1414,9 @@ async fn alice_plante() -> (Vec<Peer>, GroupId, String, p2p_lib::hearth::version
 
 fn orphan_files(a: &Peer, g: &GroupId) -> Vec<Vec<(String, Vec<u8>)>> {
     let dir = a.rt().server_dir(g).join("orphans");
-    let mut v: Vec<_> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| read_tree(&e.path().join("world"))).collect()).unwrap_or_default();
+    let mut v: Vec<_> = std::fs::read_dir(&dir)
+        .map(|d| d.flatten().map(|e| read_tree(&e.path().join("world"))).collect())
+        .unwrap_or_default();
     v.sort();
     v
 }
@@ -1348,7 +1452,11 @@ async fn partie_mal_terminee_le_monde_est_mis_de_cote_puis_publie() {
     assert_eq!((a.rt().card(&g).unwrap().orphans, d.orphans.len()), (1, 1));
     assert!(d.orphans[0].size_bytes >= SENTINELLE.len() as u64);
     assert_eq!(d.orphans[0].base_number, Some(1), "la partie était partie de la n° 1");
-    assert_eq!((a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()), (heads_before, outbox_before), "rien n'est publié ni annoncé");
+    assert_eq!(
+        (a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()),
+        (heads_before, outbox_before),
+        "rien n'est publié ni annoncé"
+    );
 
     // Fin propre de la nouvelle partie : le marqueur disparaît, la fin de partie reste gardée.
     a.close_game();
@@ -1402,7 +1510,10 @@ async fn partie_mal_terminee_tete_inchangee_n_est_pas_republiee_toute_seule() {
     assert_eq!((a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()), (versions_before, outbox_before));
 
     let oid = a.node.st.hearth.detail(&g).unwrap().orphans[0].id.clone();
-    assert!(a.node.st.hearth_orphan_discard(&id, "../../etc").await.is_err(), "l'identifiant ne sort jamais du dossier");
+    assert!(
+        a.node.st.hearth_orphan_discard(&id, "../../etc").await.is_err(),
+        "l'identifiant ne sort jamais du dossier"
+    );
     a.node.st.hearth_orphan_discard(&id, &oid).await.unwrap();
     assert!(orphan_files(a, &g).is_empty());
     assert_eq!(a.node.st.hearth.detail(&g).unwrap().orphans.len(), 0);
@@ -1423,7 +1534,11 @@ async fn mise_de_cote_impossible_ne_supprime_rien() {
     a.node.st.hearth_confirm_host(&id).unwrap();
     let e = a.node.st.hearth_play(&id).await.unwrap_err();
     assert!(e.contains("mise de côté") || e.contains("de côté"), "{e}");
-    assert_eq!(std::fs::read(a.rt().server_dir(&g).join("world/region-jouee.mca")).unwrap(), SENTINELLE, "le monde est intact");
+    assert_eq!(
+        std::fs::read(a.rt().server_dir(&g).join("world/region-jouee.mca")).unwrap(),
+        SENTINELLE,
+        "le monde est intact"
+    );
     assert!(a.rt().has_session_marker(&g));
     assert_eq!(a.node.st.hearth.detail(&g).unwrap().orphans.len(), 0);
     for p in &peers {
@@ -1578,7 +1693,10 @@ async fn alice_heberge_avec_bob(log: &[&str]) -> (Vec<Peer>, GroupId, String, p2
     let d1 = a.dir.path().join("monde-1");
     small_world(&d1, "monde n° 1");
     let v1 = a.rt().publish_version(g, &d1, VersionKind::Session, None, 60).await.unwrap();
-    wait_for("n° 1 complète chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.id() == v1.id() && b.rt().world_complete(&h))).await;
+    wait_for("n° 1 complète chez Bob", 40, || {
+        b.rt().head(&g).is_some_and(|h| h.id() == v1.id() && b.rt().world_complete(&h))
+    })
+    .await;
     *a.runner.log.lock().unwrap() = log.iter().map(|l| (*l).to_string()).collect();
     a.rt().probe_all().await;
     a.node.st.hearth_play(&id).await.unwrap();
@@ -1599,12 +1717,23 @@ async fn arret_de_la_machine_ne_publie_rien_garde_le_monde_et_relache_le_bail() 
     std::fs::write(a.rt().server_dir(&g).join("world/region-jouee.mca"), SENTINELLE).unwrap();
     let (heads_before, outbox_before) = (a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox());
 
-    tokio::join!(a.node.st.hearth_stop_all_with(StopMode::Shutdown), a.node.st.hearth_stop_all_with(StopMode::Shutdown));
+    tokio::join!(
+        a.node.st.hearth_stop_all_with(StopMode::Shutdown),
+        a.node.st.hearth_stop_all_with(StopMode::Shutdown)
+    );
 
-    assert_eq!(a.runner.calls.lock().unwrap().clone(), ["start", "say", "stop"], "annonce puis un seul arrêt, pas de save-all");
+    assert_eq!(
+        a.runner.calls.lock().unwrap().clone(),
+        ["start", "say", "stop"],
+        "annonce puis un seul arrêt, pas de save-all"
+    );
     assert!(a.rt().active(&g).is_none());
     assert_eq!(a.rt().head(&g).unwrap().id(), v1.id(), "la tête n'a pas bougé");
-    assert_eq!((a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()), (heads_before, outbox_before), "rien n'est publié");
+    assert_eq!(
+        (a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()),
+        (heads_before, outbox_before),
+        "rien n'est publié"
+    );
     assert!(a.rt().has_session_marker(&g), "le marqueur reste : le monde n'est pas publié");
     assert!(a.rt().card(&g).unwrap().crash.is_none());
     assert_ne!(a.state_of(&g), HearthStateKind::Hosting);
@@ -1659,7 +1788,11 @@ async fn plantage_du_serveur_ne_publie_rien_et_previent_les_autres() {
     wait_for("monde planté mis de côté", 30, || a.rt().card(&g).unwrap().orphans == 1).await;
     wait_for("plantage retenu", 30, || a.rt().card(&g).unwrap().crash.is_some()).await;
     assert_eq!(a.rt().head(&g).unwrap().id(), v1.id(), "la tête n'a pas bougé");
-    assert_eq!((a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()), (heads_before, outbox_before), "rien n'est publié");
+    assert_eq!(
+        (a.rt().heads_of(&g).unwrap().len(), a.rt().pending_outbox()),
+        (heads_before, outbox_before),
+        "rien n'est publié"
+    );
     assert!(a.rt().active(&g).is_none());
 
     // Le monde planté est gardé de côté chez l'hôte, intact.
@@ -1694,7 +1827,8 @@ async fn plantage_du_serveur_ne_publie_rien_et_previent_les_autres() {
 /// ensuite publie comme avant.
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
 async fn plantage_sans_mod_connu_puis_nouvelle_partie_publiee() {
-    let (peers, g, id, v1) = alice_heberge_avec_bob(&["[12:00:00] [Server thread/ERROR]: Exception in server tick loop"]).await;
+    let (peers, g, id, v1) =
+        alice_heberge_avec_bob(&["[12:00:00] [Server thread/ERROR]: Exception in server tick loop"]).await;
     let (a, b) = (&peers[0], &peers[1]);
     a.runner.die(-1);
     wait_for("serveur d'Alice arrêté", 30, || a.state_of(&g) != HearthStateKind::Hosting).await;
@@ -1735,7 +1869,10 @@ async fn serveur_arrete_proprement_de_lui_meme_publie_la_session() {
     let head = a.rt().head(&g).unwrap();
     assert_eq!((head.header.kind, head.header.parent), (VersionKind::Session, Some(v1.id())));
     assert_eq!(a.rt().card(&g).unwrap().orphans, 0);
-    wait_for("version 2 chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.header.number == 2 && b.rt().world_complete(&h))).await;
+    wait_for("version 2 chez Bob", 40, || {
+        b.rt().head(&g).is_some_and(|h| h.header.number == 2 && b.rt().world_complete(&h))
+    })
+    .await;
     assert!(b.rt().card(&g).unwrap().crash.is_none());
     for p in &peers {
         p.stop().await;
@@ -1749,7 +1886,8 @@ async fn serveur_arrete_proprement_de_lui_meme_publie_la_session() {
 /// Un monde d'environ `len` octets, distinct selon `seed`.
 fn big_world(dir: &Path, seed: u8, len: usize) {
     std::fs::create_dir_all(dir).unwrap();
-    let data: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed).wrapping_add((i >> 8) as u8)).collect();
+    let data: Vec<u8> =
+        (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed).wrapping_add((i >> 8) as u8)).collect();
     std::fs::write(dir.join("region.mca"), data).unwrap();
 }
 
@@ -1766,7 +1904,10 @@ async fn un_membre_qui_ne_fait_que_rejoindre_libere_les_vieilles_versions() {
         big_world(&d, n, 60_000);
         let parent = vs.last().map(|v: &p2p_lib::hearth::version::SignedVersion| (v.id(), v.header.number));
         let v = a.rt().publish_version(g, &d, VersionKind::Session, parent, 60).await.unwrap();
-        wait_for("monde complet chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.id() == v.id() && b.rt().world_complete(&h))).await;
+        wait_for("monde complet chez Bob", 40, || {
+            b.rt().head(&g).is_some_and(|h| h.id() == v.id() && b.rt().world_complete(&h))
+        })
+        .await;
         vs.push(v);
     }
     let (v1, v2, v3) = (&vs[0], &vs[1], &vs[2]);
@@ -1790,9 +1931,13 @@ async fn un_membre_qui_ne_fait_que_rejoindre_libere_les_vieilles_versions() {
     let d4 = a.dir.path().join("monde-4");
     big_world(&d4, 4, 60_000);
     let v4 = a.rt().publish_version(g, &d4, VersionKind::Session, Some((v3.id(), 3)), 60).await.unwrap();
-    wait_for("n° 4 chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.id() == v4.id() && b.rt().world_complete(&h))).await;
+    wait_for("n° 4 chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.id() == v4.id() && b.rt().world_complete(&h)))
+        .await;
     wait_for("n° 1 libérée par la synchro", 40, || !b.rt().world_complete(v1)).await;
-    assert!(b.rt().world_complete(v2) && b.rt().world_complete(v3) && b.rt().world_complete(&v4), "récentes, parent et tête restent");
+    assert!(
+        b.rt().world_complete(v2) && b.rt().world_complete(v3) && b.rt().world_complete(&v4),
+        "récentes, parent et tête restent"
+    );
     let d = detail();
     let avail = |n: u64| d.versions.iter().find(|v| v.number == n).unwrap().available;
     assert_eq!((avail(1), avail(2), avail(3), avail(4)), (false, true, true, true));
@@ -1820,7 +1965,10 @@ async fn restaurer_un_monde_absent_sans_personne_en_ligne_le_dit_en_clair() {
     let d1 = peers[0].dir.path().join("monde-1");
     big_world(&d1, 1, 10_000);
     let v1 = peers[0].rt().publish_version(g, &d1, VersionKind::Session, None, 60).await.unwrap();
-    wait_for("n° 1 complète chez Bob", 40, || peers[1].rt().head(&g).is_some_and(|h| h.id() == v1.id() && peers[1].rt().world_complete(&h))).await;
+    wait_for("n° 1 complète chez Bob", 40, || {
+        peers[1].rt().head(&g).is_some_and(|h| h.id() == v1.id() && peers[1].rt().world_complete(&h))
+    })
+    .await;
     peers[1].stop().await;
     let mut parent = (v1.id(), 1);
     let mut vs = Vec::new();
@@ -1836,7 +1984,10 @@ async fn restaurer_un_monde_absent_sans_personne_en_ligne_le_dit_en_clair() {
     peers[1].restart().await;
     peers[1].rt().probe_all().await;
     let b = &peers[1];
-    wait_for("n° 3 complète chez Bob", 60, || b.rt().head(&g).is_some_and(|h| h.id() == v3.id() && b.rt().world_complete(&h))).await;
+    wait_for("n° 3 complète chez Bob", 60, || {
+        b.rt().head(&g).is_some_and(|h| h.id() == v3.id() && b.rt().world_complete(&h))
+    })
+    .await;
     assert!(!b.rt().world_complete(&v2), "seule la tête est rapatriée : Bob n'a que l'en-tête de la n° 2");
     peers[0].stop().await;
     b.rt().probe_all().await;
@@ -1861,7 +2012,10 @@ async fn file_d_envoi_ne_garde_que_le_dernier_point_de_reprise() {
     let d1 = peers[0].dir.path().join("monde-1");
     small_world(&d1, "monde n° 1");
     let v1 = peers[0].rt().publish_version(g, &d1, VersionKind::Session, None, 60).await.unwrap();
-    wait_for("n° 1 complète chez Bob", 40, || peers[1].rt().head(&g).is_some_and(|h| h.id() == v1.id() && peers[1].rt().world_complete(&h))).await;
+    wait_for("n° 1 complète chez Bob", 40, || {
+        peers[1].rt().head(&g).is_some_and(|h| h.id() == v1.id() && peers[1].rt().world_complete(&h))
+    })
+    .await;
     peers[1].stop().await;
     let mut parent = (v1.id(), 1);
     let mut cps = Vec::new();
@@ -1875,7 +2029,10 @@ async fn file_d_envoi_ne_garde_que_le_dernier_point_de_reprise() {
     let (c3, c2) = (cps.pop().unwrap(), cps.pop().unwrap());
     let a = &peers[0];
     let queued: Vec<u64> = a.rt().outbox().pending().iter().map(|e| e.version.header.number).collect();
-    assert!(queued.contains(&3) && !queued.contains(&2), "le point de reprise n° 2 est remplacé par le n° 3 : {queued:?}");
+    assert!(
+        queued.contains(&3) && !queued.contains(&2),
+        "le point de reprise n° 2 est remplacé par le n° 3 : {queued:?}"
+    );
     assert_eq!(queued.len(), a.rt().pending_outbox());
 
     peers[1].restart().await;
@@ -1904,23 +2061,36 @@ async fn file_d_envoi_refus_explicite_d_une_version_trop_grosse() {
     let d1 = a.dir.path().join("monde-1");
     small_world(&d1, "monde n° 1");
     let v1 = a.rt().publish_version(g, &d1, VersionKind::Session, None, 60).await.unwrap();
-    wait_for("n° 1 complète chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.id() == v1.id() && b.rt().world_complete(&h))).await;
+    wait_for("n° 1 complète chez Bob", 40, || {
+        b.rt().head(&g).is_some_and(|h| h.id() == v1.id() && b.rt().world_complete(&h))
+    })
+    .await;
     wait_for("file d'Alice vidée", 40, || a.rt().pending_outbox() == 0).await;
     // 2,5 Gio annoncés pour un monde de quelques octets : l'en-tête est signé, le contenu n'existe pas (et n'est jamais lu).
     let v2 = a.rt().record_version(g, VersionKind::Session, Some((v1.id(), 1)), 90, [9; 32], 5 * (1 << 29)).unwrap();
-    wait_for("la version est refusée pour de bon", 40, || a.rt().outbox().pending().iter().any(|e| e.id() == v2.id() && e.failed.is_some())).await;
+    wait_for("la version est refusée pour de bon", 40, || {
+        a.rt().outbox().pending().iter().any(|e| e.id() == v2.id() && e.failed.is_some())
+    })
+    .await;
     let e = a.rt().outbox().pending().into_iter().find(|e| e.id() == v2.id()).unwrap();
     assert_eq!(e.failed.as_deref(), Some("oversize"));
     assert_eq!(e.attempts, 1, "une seule remise : le refus arrête les tentatives");
     assert!(!b.rt().world_complete(&v2), "Bob n'a rien tiré");
     let d = a.node.st.hearth.detail(&g).unwrap();
     assert_eq!(d.settings.outbox_pending, 1);
-    assert!(d.settings.outbox_failed.as_deref().is_some_and(|t| t.contains("n'a pas été envoyée")), "{:?}", d.settings.outbox_failed);
+    assert!(
+        d.settings.outbox_failed.as_deref().is_some_and(|t| t.contains("n'a pas été envoyée")),
+        "{:?}",
+        d.settings.outbox_failed
+    );
     // Aucune nouvelle tentative : ni sur réveil, ni au passage suivant de la boucle.
     a.rt().outbox().wake();
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(a.rt().outbox().pending().iter().find(|e| e.id() == v2.id()).unwrap().attempts, 1);
-    assert!(a.rt().outbox().pinned_collections().iter().any(|(_, c)| *c == v2.header.collection), "la version reste épinglée");
+    assert!(
+        a.rt().outbox().pinned_collections().iter().any(|(_, c)| *c == v2.header.collection),
+        "la version reste épinglée"
+    );
     // Quitter ne patiente pas : la version refusée ne partira pas toute seule.
     a.close_game();
     let t = std::time::Instant::now();
@@ -1942,12 +2112,23 @@ fn nbt_world(dir: &Path, n: i32) {
     std::fs::create_dir_all(dir.join("playerdata")).unwrap();
     let level = Tag::Compound(vec![(
         k("Data"),
-        Tag::Compound(vec![(k("LevelName"), Tag::String(k("world"))), (k("DataVersion"), Tag::Int(3955)), (k("ModTag"), Tag::LongArray(vec![1, 2, 3]))]),
+        Tag::Compound(vec![
+            (k("LevelName"), Tag::String(k("world"))),
+            (k("DataVersion"), Tag::Int(3955)),
+            (k("ModTag"), Tag::LongArray(vec![1, 2, 3])),
+        ]),
     )]);
     write_gz(&dir.join("level.dat"), &Nbt { name: vec![], root: level }).unwrap();
-    let player = Tag::Compound(vec![(k("XpLevel"), Tag::Int(n)), (k("Pos"), Tag::List(6, vec![Tag::Double(1.5), Tag::Double(70.0), Tag::Double(-2.0)]))]);
+    let player = Tag::Compound(vec![
+        (k("XpLevel"), Tag::Int(n)),
+        (k("Pos"), Tag::List(6, vec![Tag::Double(1.5), Tag::Double(70.0), Tag::Double(-2.0)])),
+    ]);
     write_gz(&dir.join(format!("playerdata/{ALICE_UUID_DASHED}.dat")), &Nbt { name: vec![], root: player }).unwrap();
-    std::fs::write(dir.join("region/r.0.0.mca"), (0..50_000u32).map(|i| (i as u8).wrapping_add(n as u8)).collect::<Vec<u8>>()).unwrap();
+    std::fs::write(
+        dir.join("region/r.0.0.mca"),
+        (0..50_000u32).map(|i| (i as u8).wrapping_add(n as u8)).collect::<Vec<u8>>(),
+    )
+    .unwrap();
     std::fs::write(dir.join("session.lock"), b"verrou").unwrap();
 }
 
@@ -1960,14 +2141,18 @@ async fn exporter_en_monde_solo_et_jouer_depuis_une_version() {
     use core_lib::hearth::nbt::{read_gz, Tag};
     let (peers, g, id) = group_of(&["Alice", "Bob"]).await;
     let (a, b) = (&peers[0], &peers[1]);
-    *lock(&a.node.st.profile) = Some(core_lib::types::Profile::Online { name: "Alice".into(), uuid: ALICE_UUID.into() });
+    *lock(&a.node.st.profile) =
+        Some(core_lib::types::Profile::Online { name: "Alice".into(), uuid: ALICE_UUID.into() });
     let mut vs: Vec<p2p_lib::hearth::version::SignedVersion> = Vec::new();
     for n in 1..=3 {
         let d = a.dir.path().join(format!("monde-{n}"));
         nbt_world(&d, n * 10);
         let parent = vs.last().map(|v| (v.id(), v.header.number));
         let v = a.rt().publish_version(g, &d, VersionKind::Session, parent, 60).await.unwrap();
-        wait_for("monde complet chez Bob", 40, || b.rt().head(&g).is_some_and(|h| h.id() == v.id() && b.rt().world_complete(&h))).await;
+        wait_for("monde complet chez Bob", 40, || {
+            b.rt().head(&g).is_some_and(|h| h.id() == v.id() && b.rt().world_complete(&h))
+        })
+        .await;
         vs.push(v);
     }
     let saves = a.node.st.instances.game_dir(&a.instance).unwrap().join("saves");
@@ -1982,17 +2167,33 @@ async fn exporter_en_monde_solo_et_jouer_depuis_une_version() {
 
     // 1. Sans version : la dernière (n° 3), joueur remis dans level.dat, rien d'exclu, copie fidèle au magasin.
     let e1 = a.node.st.hearth_export_solo(&id, None).await.unwrap();
-    assert_eq!((e1.world_name.as_str(), e1.version_number, e1.fallback, e1.has_player), ("Les copains (export du groupe)", 3, false, true));
+    assert_eq!(
+        (e1.world_name.as_str(), e1.version_number, e1.fallback, e1.has_player),
+        ("Les copains (export du groupe)", 3, false, true)
+    );
     let w1 = saves.join(&e1.world_name);
     assert_eq!(xp(&w1), Some(Tag::Int(30)), "Data.Player vient de playerdata/<uuid>.dat de la n° 3");
     assert_eq!(level_name(&w1), Tag::String(b"Les copains (export du groupe)".to_vec()));
     let mut l = read_gz(&w1.join("level.dat")).unwrap();
-    assert_eq!(l.root.get_mut("Data").unwrap().get_mut("ModTag"), Some(&mut Tag::LongArray(vec![1, 2, 3])), "les tags inconnus passent tels quels");
+    assert_eq!(
+        l.root.get_mut("Data").unwrap().get_mut("ModTag"),
+        Some(&mut Tag::LongArray(vec![1, 2, 3])),
+        "les tags inconnus passent tels quels"
+    );
     let files: Vec<String> = read_tree(&w1).into_iter().map(|(n, _)| n).collect();
-    assert!(files.contains(&"region/r.0.0.mca".to_string()) && files.contains(&format!("playerdata/{ALICE_UUID_DASHED}.dat")));
+    assert!(
+        files.contains(&"region/r.0.0.mca".to_string())
+            && files.contains(&format!("playerdata/{ALICE_UUID_DASHED}.dat"))
+    );
     assert!(!files.iter().any(|n| n == "session.lock"), "le verrou de session n'est pas exporté");
-    assert_eq!(std::fs::read(w1.join("region/r.0.0.mca")).unwrap(), std::fs::read(a.dir.path().join("monde-3/region/r.0.0.mca")).unwrap());
-    assert!(!std::fs::read_dir(&saves).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with('.')), "aucun dossier temporaire ne traîne");
+    assert_eq!(
+        std::fs::read(w1.join("region/r.0.0.mca")).unwrap(),
+        std::fs::read(a.dir.path().join("monde-3/region/r.0.0.mca")).unwrap()
+    );
+    assert!(
+        !std::fs::read_dir(&saves).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with('.')),
+        "aucun dossier temporaire ne traîne"
+    );
 
     // 2. Un monde du joueur qui porte déjà ce nom n'est jamais remplacé : l'export suivant prend un autre nom. Une version
     //    précise s'exporte avec son propre joueur.
@@ -2001,14 +2202,19 @@ async fn exporter_en_monde_solo_et_jouer_depuis_une_version() {
     assert_eq!((e2.world_name.as_str(), e2.version_number), ("Les copains (export du groupe) 2", 1));
     assert_eq!(xp(&saves.join(&e2.world_name)), Some(Tag::Int(10)));
     assert_eq!(std::fs::read(w1.join("note.txt")).unwrap(), b"a moi", "le premier export est intact");
-    assert_eq!(a.node.st.hearth_export_solo(&id, Some(&vs[1].id().to_hex())).await.unwrap().world_name, "Les copains (export du groupe) 3");
+    assert_eq!(
+        a.node.st.hearth_export_solo(&id, Some(&vs[1].id().to_hex())).await.unwrap().world_name,
+        "Les copains (export du groupe) 3"
+    );
 
     // 3. Un autre compte (pas de fichier joueur à son UUID) : le monde s'exporte quand même, sans `Data.Player`.
-    *lock(&a.node.st.profile) = Some(core_lib::types::Profile::Online { name: "Zoe".into(), uuid: "ffffffffffffffffffffffffffffffff".into() });
+    *lock(&a.node.st.profile) =
+        Some(core_lib::types::Profile::Online { name: "Zoe".into(), uuid: "ffffffffffffffffffffffffffffffff".into() });
     let e4 = a.node.st.hearth_export_solo(&id, None).await.unwrap();
     assert!(!e4.has_player);
     assert_eq!(xp(&saves.join(&e4.world_name)), None);
-    *lock(&a.node.st.profile) = Some(core_lib::types::Profile::Online { name: "Alice".into(), uuid: ALICE_UUID.into() });
+    *lock(&a.node.st.profile) =
+        Some(core_lib::types::Profile::Online { name: "Alice".into(), uuid: ALICE_UUID.into() });
 
     // 4. Refus clairs : version inconnue, identifiant invalide, groupe désactivé.
     assert!(a.node.st.hearth_export_solo(&id, Some(&"00".repeat(32))).await.unwrap_err().contains("n'existe plus"));
@@ -2036,13 +2242,20 @@ async fn exporter_en_monde_solo_et_jouer_depuis_une_version() {
     assert_eq!(a.state_of(&g), HearthStateKind::Hosting);
     let served = read_tree(&a.rt().server_dir(&g).join("world"));
     let from_v2 = std::fs::read(a.dir.path().join("monde-2/region/r.0.0.mca")).unwrap();
-    assert!(served.iter().any(|(n, d)| n == "region/r.0.0.mca" && *d == from_v2), "le serveur sert le monde de la n° 2, pas celui de la n° 3");
+    assert!(
+        served.iter().any(|(n, d)| n == "region/r.0.0.mca" && *d == from_v2),
+        "le serveur sert le monde de la n° 2, pas celui de la n° 3"
+    );
     assert!(a.node.st.hearth_play_from_version(&id, &vs[1].id().to_hex()).await.unwrap_err().contains("tourne déjà"));
     a.close_game();
     wait_for("serveur arrêté", 30, || a.state_of(&g) != HearthStateKind::Hosting).await;
     // La partie se publie en tâche de fond après l'arrêt : la fourche apparaît alors (n° 2 suivie de la partie, à côté de la n° 3).
     wait_for("la partie depuis la n° 2 forme une branche à côté de la n° 3", 30, || a.rt().is_fork(&g)).await;
-    let heads: Vec<u64> = { let mut h: Vec<u64> = a.rt().heads_of(&g).unwrap().iter().map(|v| v.header.number).collect(); h.sort(); h };
+    let heads: Vec<u64> = {
+        let mut h: Vec<u64> = a.rt().heads_of(&g).unwrap().iter().map(|v| v.header.number).collect();
+        h.sort();
+        h
+    };
     assert_eq!(heads, vec![3, 3]);
     let err = a.node.st.hearth_play_from_version(&id, &vs[1].id().to_hex()).await.unwrap_err();
     assert!(err.contains("Deux versions du monde"), "pas de seconde branche tant que la fourche est ouverte : {err}");

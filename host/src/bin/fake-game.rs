@@ -53,8 +53,8 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetStockObject, DKGRAY_BRUSH};
-    use windows_sys::Win32::System::Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW};
     use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -102,7 +102,15 @@ mod imp {
         let mut full = RECT { left: tl.x, top: tl.y, right: tl.x + rc.right, bottom: tl.y + rc.bottom };
         AdjustWindowRectEx(&mut full, style, 0, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style as isize);
-        SetWindowPos(hwnd, null_mut(), full.left, full.top, full.right - full.left, full.bottom - full.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            full.left,
+            full.top,
+            full.right - full.left,
+            full.bottom - full.top,
+            SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
 
     /// Options par mot-cle (`glfwhelper`, `stall=<ms>`, `reframe=<ms>`, `late=<ms>`, `nostartup`).
@@ -136,7 +144,20 @@ mod imp {
             RegisterClassW(&wc);
         }
         let title = wide("GLFW message window");
-        CreateWindowExW(WS_EX_OVERLAPPEDWINDOW, cls.as_ptr(), title.as_ptr(), WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 1, 1, null_mut(), null_mut(), hinst, null());
+        CreateWindowExW(
+            WS_EX_OVERLAPPEDWINDOW,
+            cls.as_ptr(),
+            title.as_ptr(),
+            WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null(),
+        );
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -175,7 +196,20 @@ mod imp {
                 lpszClassName: cls.as_ptr(),
             };
             RegisterClassW(&wc);
-            CreateWindowExW(0, cls.as_ptr(), cls.as_ptr(), style, pos, pos, pos, pos, parent, null_mut(), hinst, null());
+            CreateWindowExW(
+                0,
+                cls.as_ptr(),
+                cls.as_ptr(),
+                style,
+                pos,
+                pos,
+                pos,
+                pos,
+                parent,
+                null_mut(),
+                hinst,
+                null(),
+            );
         }
     }
 
@@ -213,7 +247,15 @@ mod imp {
                 0
             }
             WM_APP_GRAB => {
-                SetWindowPos(hwnd, null_mut(), 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    0,
+                    0,
+                    GetSystemMetrics(SM_CXSCREEN),
+                    GetSystemMetrics(SM_CYSCREEN),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, GetWindowLongPtrW(hwnd, GWLP_USERDATA) + 1);
                 0
             }
@@ -262,7 +304,20 @@ mod imp {
                 std::thread::sleep(std::time::Duration::from_millis(late as u64));
             }
             // creee CACHEE puis affichee plus tard, comme un jeu qui prepare son contexte graphique avant de se montrer
-            let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW, 200, 150, 870, 520, null_mut(), null_mut(), hinst, null());
+            let hwnd = CreateWindowExW(
+                0,
+                cls.as_ptr(),
+                title.as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                200,
+                150,
+                870,
+                520,
+                null_mut(),
+                null_mut(),
+                hinst,
+                null(),
+            );
             if hwnd.is_null() {
                 eprintln!("fake-game : CreateWindowExW a echoue");
                 std::process::exit(2);
@@ -319,26 +374,40 @@ mod imp_x11 {
         let win = c.generate_id().expect("id");
         let screen = &c.setup().roots[0];
         let aux = CreateWindowAux::new().background_pixel(screen.white_pixel).event_mask(EventMask::STRUCTURE_NOTIFY);
-        c.create_window(0, win, root, rect.0, rect.1, rect.2, rect.3, 0, WindowClass::INPUT_OUTPUT, 0, &aux).expect("create_window");
+        c.create_window(0, win, root, rect.0, rect.1, rect.2, rect.3, 0, WindowClass::INPUT_OUTPUT, 0, &aux)
+            .expect("create_window");
         let cls = format!("{class}\0{class}\0");
         c.change_property8(PropMode::REPLACE, win, AtomEnum::WM_CLASS, AtomEnum::STRING, cls.as_bytes()).unwrap();
         c.change_property8(PropMode::REPLACE, win, AtomEnum::WM_NAME, AtomEnum::STRING, class.as_bytes()).unwrap();
-        c.change_property32(PropMode::REPLACE, win, atom(c, "_NET_WM_PID"), AtomEnum::CARDINAL, &[std::process::id()]).unwrap();
-        c.change_property32(PropMode::REPLACE, win, atom(c, "WM_PROTOCOLS"), AtomEnum::ATOM, &[atom(c, "WM_DELETE_WINDOW")]).unwrap();
+        c.change_property32(PropMode::REPLACE, win, atom(c, "_NET_WM_PID"), AtomEnum::CARDINAL, &[std::process::id()])
+            .unwrap();
+        c.change_property32(
+            PropMode::REPLACE,
+            win,
+            atom(c, "WM_PROTOCOLS"),
+            AtomEnum::ATOM,
+            &[atom(c, "WM_DELETE_WINDOW")],
+        )
+        .unwrap();
         win
     }
 
     pub fn run(args: &[String]) {
         let class = args[0].as_str();
         let show_ms: u64 = args.get(1).and_then(|a| a.parse().ok()).unwrap_or(300);
-        let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(k)).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let opt =
+            |k: &str| args.iter().find_map(|a| a.strip_prefix(k)).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
         let (disown, helpers) = (args.iter().any(|a| a == "disown"), args.iter().any(|a| a == "glfwhelper"));
         let (stall, late) = (opt("stall="), opt("late="));
         let syncwait = args.iter().any(|a| a == "syncwait");
         // `grab=x,y,l,h` : rectangle pris au message GRAB (un moniteur parmi plusieurs) ; par defaut, toute la racine
         let grab_rect: Option<(i32, i32, u32, u32)> = args.iter().find_map(|a| a.strip_prefix("grab=")).and_then(|v| {
             let v: Vec<i32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
-            if let [x, y, w, h] = v[..] { Some((x, y, w.max(1) as u32, h.max(1) as u32)) } else { None }
+            if let [x, y, w, h] = v[..] {
+                Some((x, y, w.max(1) as u32, h.max(1) as u32))
+            } else {
+                None
+            }
         });
         let (mut sync_ok, mut sync_fail, mut cn_count) = (0u32, 0u32, 0u32);
         let mut pending: Option<Instant> = None;
@@ -347,10 +416,20 @@ mod imp_x11 {
         let mut toggle = false;
         let (c, n) = RustConnection::connect(None).expect("connexion X11 (DISPLAY)");
         let root = c.setup().roots[n].root;
-        let (p_ok, p_fail, p_cn) = (atom(&c, "_FAKE_GAME_SYNC_OK"), atom(&c, "_FAKE_GAME_SYNC_FAIL"), atom(&c, "_FAKE_GAME_CN"));
-        let (grab, ungrab, acks, delete) = (atom(&c, "_FAKE_GAME_GRAB"), atom(&c, "_FAKE_GAME_UNGRAB"), atom(&c, "_FAKE_GAME_ACKS"), atom(&c, "WM_DELETE_WINDOW"));
+        let (p_ok, p_fail, p_cn) =
+            (atom(&c, "_FAKE_GAME_SYNC_OK"), atom(&c, "_FAKE_GAME_SYNC_FAIL"), atom(&c, "_FAKE_GAME_CN"));
+        let (grab, ungrab, acks, delete) = (
+            atom(&c, "_FAKE_GAME_GRAB"),
+            atom(&c, "_FAKE_GAME_UNGRAB"),
+            atom(&c, "_FAKE_GAME_ACKS"),
+            atom(&c, "WM_DELETE_WINDOW"),
+        );
         // comme GLFW / SDL : `_NET_WM_STATE` (data[0] : 0 retire, 1 ajoute, 2 bascule ; data[1] : plein ecran) envoye a la RACINE
-        let (ewmh, net_state, net_fs) = ([atom(&c, "_FAKE_GAME_EWMH_REMOVE"), atom(&c, "_FAKE_GAME_EWMH_ADD"), atom(&c, "_FAKE_GAME_EWMH_TOGGLE")], atom(&c, "_NET_WM_STATE"), atom(&c, "_NET_WM_STATE_FULLSCREEN"));
+        let (ewmh, net_state, net_fs) = (
+            [atom(&c, "_FAKE_GAME_EWMH_REMOVE"), atom(&c, "_FAKE_GAME_EWMH_ADD"), atom(&c, "_FAKE_GAME_EWMH_TOGGLE")],
+            atom(&c, "_NET_WM_STATE"),
+            atom(&c, "_NET_WM_STATE_FULLSCREEN"),
+        );
         let screen_size = (c.setup().roots[n].width_in_pixels, c.setup().roots[n].height_in_pixels);
         let t0 = Instant::now();
         let mut win = None;
@@ -381,7 +460,10 @@ mod imp_x11 {
                 }
             }
             if let (true, Some(w), true) = (syncwait, win, mapped) {
-                if pending.is_none() && (syncmax == 0 || asked < syncmax) && idle_since.elapsed() >= Duration::from_millis(700) {
+                if pending.is_none()
+                    && (syncmax == 0 || asked < syncmax)
+                    && idle_since.elapsed() >= Duration::from_millis(700)
+                {
                     toggle = !toggle;
                     asked += 1;
                     let (x, y, cw, ch) = if toggle { (10, 12, 800, 500) } else { (14, 8, 810, 490) };
@@ -400,17 +482,29 @@ mod imp_x11 {
                 match ev {
                     Event::ConfigureNotify(e) if syncwait && Some(e.window) == win && e.response_type & 0x80 != 0 => {
                         cn_count += 1;
-                        c.change_property32(PropMode::REPLACE, e.window, p_cn, AtomEnum::CARDINAL, &[e.x as i32 as u32, e.y as i32 as u32, e.width as u32, e.height as u32, cn_count]).unwrap();
+                        c.change_property32(
+                            PropMode::REPLACE,
+                            e.window,
+                            p_cn,
+                            AtomEnum::CARDINAL,
+                            &[e.x as i32 as u32, e.y as i32 as u32, e.width as u32, e.height as u32, cn_count],
+                        )
+                        .unwrap();
                         if pending.take().is_some() {
                             sync_ok += 1;
-                            c.change_property32(PropMode::REPLACE, e.window, p_ok, AtomEnum::CARDINAL, &[sync_ok]).unwrap();
+                            c.change_property32(PropMode::REPLACE, e.window, p_ok, AtomEnum::CARDINAL, &[sync_ok])
+                                .unwrap();
                             idle_since = Instant::now();
                         }
                         c.flush().unwrap();
                     }
                     Event::ClientMessage(m) if m.type_ == grab || m.type_ == ungrab => {
                         let Some(w) = win else { continue };
-                        let rect: (i32, i32, u32, u32) = if m.type_ == grab { grab_rect.unwrap_or((0, 0, screen_size.0 as u32, screen_size.1 as u32)) } else { (200, 150, 870, 520) };
+                        let rect: (i32, i32, u32, u32) = if m.type_ == grab {
+                            grab_rect.unwrap_or((0, 0, screen_size.0 as u32, screen_size.1 as u32))
+                        } else {
+                            (200, 150, 870, 520)
+                        };
                         let aux = ConfigureWindowAux::new().x(rect.0).y(rect.1).width(rect.2).height(rect.3);
                         c.configure_window(w, &aux).unwrap();
                         n_acks += 1;
@@ -421,7 +515,13 @@ mod imp_x11 {
                         let Some(w) = win else { continue };
                         let action = ewmh.iter().position(|a| *a == m.type_).unwrap_or(0) as u32;
                         let msg = ClientMessageEvent::new(32, w, net_state, [action, net_fs, 0, 1, 0]);
-                        c.send_event(false, root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, msg).unwrap();
+                        c.send_event(
+                            false,
+                            root,
+                            EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT,
+                            msg,
+                        )
+                        .unwrap();
                         n_acks += 1;
                         c.change_property32(PropMode::REPLACE, w, acks, AtomEnum::CARDINAL, &[n_acks]).unwrap();
                         c.flush().unwrap();
@@ -463,7 +563,9 @@ fn main() {
         Some("none") => std::thread::sleep(std::time::Duration::from_secs(120)),
         Some(_) => imp_x11::run(&args),
         None => {
-            eprintln!("usage : fake-game <classe> <delai_ms> [disown] [glfwhelper] [stall=<ms>] [late=<ms>] | fake-game none");
+            eprintln!(
+                "usage : fake-game <classe> <delai_ms> [disown] [glfwhelper] [stall=<ms>] [late=<ms>] | fake-game none"
+            );
             std::process::exit(2);
         }
     }

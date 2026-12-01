@@ -32,10 +32,7 @@ fn db(e: rusqlite::Error) -> Error {
 }
 
 fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 fn check_hash(sha256: &str) -> Result<()> {
@@ -125,11 +122,7 @@ impl StoreIndex {
     pub fn get(&self, sha256: &str) -> Result<Option<Entry>> {
         check_hash(sha256)?;
         self.lock()
-            .query_row(
-                &format!("SELECT {COLS} FROM objects WHERE sha256 = ?1"),
-                params![sha256],
-                row_to_entry,
-            )
+            .query_row(&format!("SELECT {COLS} FROM objects WHERE sha256 = ?1"), params![sha256], row_to_entry)
             .optional()
             .map_err(db)
     }
@@ -176,9 +169,8 @@ impl StoreIndex {
         if n == 0 {
             return Err(Error::NotFound(format!("objet {sha256}")));
         }
-        let refs: i64 = tx
-            .query_row("SELECT refs FROM objects WHERE sha256 = ?1", params![sha256], |r| r.get(0))
-            .map_err(db)?;
+        let refs: i64 =
+            tx.query_row("SELECT refs FROM objects WHERE sha256 = ?1", params![sha256], |r| r.get(0)).map_err(db)?;
         tx.commit().map_err(db)?;
         Ok(refs.max(0) as u32)
     }
@@ -186,9 +178,7 @@ impl StoreIndex {
     /// Tous les objets de l'index, du plus ancien au plus récent.
     pub fn all(&self) -> Result<Vec<Entry>> {
         let conn = self.lock();
-        let mut stmt = conn
-            .prepare(&format!("SELECT {COLS} FROM objects ORDER BY last_used, sha256"))
-            .map_err(db)?;
+        let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM objects ORDER BY last_used, sha256")).map_err(db)?;
         let rows = stmt.query_map([], row_to_entry).map_err(db)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db)
     }
@@ -197,9 +187,7 @@ impl StoreIndex {
     pub fn unreferenced(&self) -> Result<Vec<Entry>> {
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(&format!(
-                "SELECT {COLS} FROM objects WHERE refs = 0 ORDER BY last_used, sha256"
-            ))
+            .prepare(&format!("SELECT {COLS} FROM objects WHERE refs = 0 ORDER BY last_used, sha256"))
             .map_err(db)?;
         let rows = stmt.query_map([], row_to_entry).map_err(db)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db)
@@ -208,10 +196,7 @@ impl StoreIndex {
     /// Supprime l'entrée ; renvoie vrai si elle existait.
     pub fn remove(&self, sha256: &str) -> Result<bool> {
         check_hash(sha256)?;
-        let n = self
-            .lock()
-            .execute("DELETE FROM objects WHERE sha256 = ?1", params![sha256])
-            .map_err(db)?;
+        let n = self.lock().execute("DELETE FROM objects WHERE sha256 = ?1", params![sha256]).map_err(db)?;
         Ok(n > 0)
     }
 
@@ -228,9 +213,7 @@ impl StoreIndex {
                 let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(db)?;
                 rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db)?
             };
-            let mut upd = tx
-                .prepare("UPDATE objects SET refs = ?2 WHERE sha256 = ?1 AND refs <> ?2")
-                .map_err(db)?;
+            let mut upd = tx.prepare("UPDATE objects SET refs = ?2 WHERE sha256 = ?1 AND refs <> ?2").map_err(db)?;
             for sha in shas {
                 let n = i64::from(live.get(&sha).copied().unwrap_or(0));
                 changed += upd.execute(params![sha, n]).map_err(db)?;
@@ -242,10 +225,8 @@ impl StoreIndex {
 
     /// Somme des tailles de tous les objets indexés.
     pub fn total_size(&self) -> Result<u64> {
-        let total: i64 = self
-            .lock()
-            .query_row("SELECT COALESCE(SUM(size), 0) FROM objects", [], |r| r.get(0))
-            .map_err(db)?;
+        let total: i64 =
+            self.lock().query_row("SELECT COALESCE(SUM(size), 0) FROM objects", [], |r| r.get(0)).map_err(db)?;
         Ok(total.max(0) as u64)
     }
 }
@@ -256,9 +237,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
     let mut version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db)?;
     if version > SCHEMA_VERSION {
-        return Err(Error::Other(format!(
-            "index du magasin : schéma v{version} plus récent que v{SCHEMA_VERSION}"
-        )));
+        return Err(Error::Other(format!("index du magasin : schéma v{version} plus récent que v{SCHEMA_VERSION}")));
     }
     if version < 1 {
         tx.execute_batch(
@@ -273,27 +252,21 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 2 {
         let has = |col: &str| -> rusqlite::Result<bool> {
-            tx.query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('objects') WHERE name = ?1",
-                params![col],
-                |r| r.get::<_, i64>(0),
-            )
+            tx.query_row("SELECT COUNT(*) FROM pragma_table_info('objects') WHERE name = ?1", params![col], |r| {
+                r.get::<_, i64>(0)
+            })
             .map(|n| n > 0)
         };
         if !has("refs").map_err(db)? {
-            tx.execute_batch("ALTER TABLE objects ADD COLUMN refs INTEGER NOT NULL DEFAULT 0;")
-                .map_err(db)?;
+            tx.execute_batch("ALTER TABLE objects ADD COLUMN refs INTEGER NOT NULL DEFAULT 0;").map_err(db)?;
         }
         for col in ["created_at", "last_used"] {
             if !has(col).map_err(db)? {
-                tx.execute_batch(&format!(
-                    "ALTER TABLE objects ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0;"
-                ))
-                .map_err(db)?;
+                tx.execute_batch(&format!("ALTER TABLE objects ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0;"))
+                    .map_err(db)?;
             }
         }
-        tx.execute_batch("CREATE INDEX IF NOT EXISTS idx_objects_refs ON objects(refs);")
-            .map_err(db)?;
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS idx_objects_refs ON objects(refs);").map_err(db)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db)?;
     tx.commit().map_err(db)

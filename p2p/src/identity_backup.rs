@@ -210,7 +210,8 @@ pub fn decrypt_backup(bytes: &[u8], passphrase: &str) -> Result<BackupPayload, B
     let salt = &header[18..18 + SALT_LEN];
     let nonce: [u8; NONCE_LEN] = header[18 + SALT_LEN..].try_into().map_err(|_| BackupError::NotABackup)?;
     // Des paramètres invalides pour Argon2 (ex. mémoire trop petite) ne peuvent venir que d'un fichier abîmé.
-    let key = derive_key(&passphrase_bytes(passphrase), salt, params).map_err(|_| BackupError::BadPassphraseOrCorrupt)?;
+    let key =
+        derive_key(&passphrase_bytes(passphrase), salt, params).map_err(|_| BackupError::BadPassphraseOrCorrupt)?;
     let plain = Zeroizing::new(
         cipher(&key)
             .decrypt(&XNonce::from(nonce), Payload { msg: ct, aad: header })
@@ -226,7 +227,9 @@ fn secret_of(payload: &BackupPayload) -> Result<Zeroizing<[u8; 32]>, BackupError
     let secret = Zeroizing::new(arr);
     let public = hex::encode(SigningKey::from_bytes(&secret).verifying_key().to_bytes());
     if public != payload.public_key {
-        return Err(BackupError::Invalid("Cette sauvegarde est incohérente : la clé publique ne correspond pas.".into()));
+        return Err(BackupError::Invalid(
+            "Cette sauvegarde est incohérente : la clé publique ne correspond pas.".into(),
+        ));
     }
     Ok(secret)
 }
@@ -336,7 +339,9 @@ pub fn stage_import(p2p_dir: &Path, src: &Path, passphrase: &str) -> Result<Stri
             write_replace(&db_path, db)?;
             // La base doit s'ouvrir (schéma connu, pas de version plus récente) : sinon on refuse avant tout changement.
             let opened = FriendsDb::open(&db_path).map_err(|_| {
-                BackupError::Invalid("La liste d'amis de cette sauvegarde est illisible ou vient d'une version plus récente.".into())
+                BackupError::Invalid(
+                    "La liste d'amis de cette sauvegarde est illisible ou vient d'une version plus récente.".into(),
+                )
             })?;
             drop(opened);
             // Fermée proprement, la base n'a plus de journal WAL à côté.
@@ -397,7 +402,9 @@ fn open_db_files(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir("/proc/self/fd")
         .unwrap()
         .filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
-        .filter(|p| p.parent() == Some(dir) && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("friends.db")))
+        .filter(|p| {
+            p.parent() == Some(dir) && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("friends.db"))
+        })
         .collect()
 }
 
@@ -427,7 +434,8 @@ fn apply_pending_import_with(
     if !pending.exists() {
         return Ok(false);
     }
-    let launches: u32 = std::fs::read_to_string(pending.join(ATTEMPTS_FILE)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    let launches: u32 =
+        std::fs::read_to_string(pending.join(ATTEMPTS_FILE)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
     let mut res = apply_inner(p2p_dir, hearth_dir, &pending);
     for _ in 0..retries {
         if !matches!(res, Err(BackupError::Io(_))) {
@@ -452,7 +460,11 @@ fn apply_pending_import_with(
 fn apply_inner(p2p_dir: &Path, hearth_dir: Option<&Path>, pending: &Path) -> Result<(), BackupError> {
     // Contrainte Windows rejouée sous Linux : rien ne doit tenir `friends.db*` ouvert pendant l'échange de fichiers.
     #[cfg(all(test, target_os = "linux"))]
-    assert_eq!(open_db_files(p2p_dir), Vec::<PathBuf>::new(), "friends.db* est encore ouvert : Windows refuserait le renommage");
+    assert_eq!(
+        open_db_files(p2p_dir),
+        Vec::<PathBuf>::new(),
+        "friends.db* est encore ouvert : Windows refuserait le renommage"
+    );
     let new_key = pending.join(KEY_FILE);
     let new_db = pending.join(DB_FILE);
     let key_ok = std::fs::metadata(&new_key).map(|m| m.len() == 32).unwrap_or(false);
@@ -525,8 +537,10 @@ mod tests {
     fn setup(dir: &Path) -> (Identity, FriendsDb) {
         let id = Identity::load_or_create(dir).unwrap();
         let db = FriendsDb::open(dir.join("friends.db")).unwrap();
-        db.add_friend(&Friend { public_key: key('a'), name: "Alice".into(), trust: TrustLevel::Always, added_at: 42 }).unwrap();
-        db.add_friend(&Friend { public_key: key('b'), name: "Bob é".into(), trust: TrustLevel::Ask, added_at: 43 }).unwrap();
+        db.add_friend(&Friend { public_key: key('a'), name: "Alice".into(), trust: TrustLevel::Always, added_at: 42 })
+            .unwrap();
+        db.add_friend(&Friend { public_key: key('b'), name: "Bob é".into(), trust: TrustLevel::Ask, added_at: 43 })
+            .unwrap();
         (id, db)
     }
 
@@ -577,7 +591,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (id, db) = setup(d.path());
         let out = d.path().join("x.cubelink-id");
-        assert!(matches!(export_identity_with(&id, &db, d.path(), "court", &out, FAST), Err(BackupError::WeakPassphrase)));
+        assert!(matches!(
+            export_identity_with(&id, &db, d.path(), "court", &out, FAST),
+            Err(BackupError::WeakPassphrase)
+        ));
         assert!(!out.exists());
         assert!(matches!(export_identity_with(&id, &db, d.path(), PASS, d.path(), FAST), Err(BackupError::Invalid(_))));
     }
@@ -591,7 +608,11 @@ mod tests {
         export_identity_with(&id, &db, &scratch, PASS, &out, FAST).unwrap();
         export_identity_with(&id, &db, &scratch, PASS, &out, FAST).unwrap();
         assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0);
-        assert!(std::fs::read_dir(d.path()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        assert!(std::fs::read_dir(d.path()).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp")));
     }
 
     #[test]
@@ -632,7 +653,10 @@ mod tests {
         let (id, db) = setup(d.path());
         let bytes = std::fs::read(export(d.path(), &id, &db, PASS)).unwrap();
         assert!(matches!(decrypt_backup(&[], PASS), Err(BackupError::NotABackup)));
-        assert!(matches!(decrypt_backup(b"PK\x03\x04 pas une sauvegarde du tout, un zip peut-etre......", PASS), Err(BackupError::NotABackup)));
+        assert!(matches!(
+            decrypt_backup(b"PK\x03\x04 pas une sauvegarde du tout, un zip peut-etre......", PASS),
+            Err(BackupError::NotABackup)
+        ));
         assert!(matches!(decrypt_backup(&bytes[..HEADER_LEN], PASS), Err(BackupError::NotABackup)));
         assert!(decrypt_backup(&bytes[..bytes.len() - 1], PASS).is_err());
         assert!(decrypt_backup(&bytes[..bytes.len() / 2], PASS).is_err());
@@ -749,7 +773,9 @@ mod tests {
         let dst = tempfile::tempdir().unwrap();
         let old = Identity::load_or_create(dst.path()).unwrap();
         let old_db = FriendsDb::open(dst.path().join("friends.db")).unwrap();
-        old_db.add_friend(&Friend { public_key: key('c'), name: "Carole".into(), trust: TrustLevel::Ask, added_at: 1 }).unwrap();
+        old_db
+            .add_friend(&Friend { public_key: key('c'), name: "Carole".into(), trust: TrustLevel::Ask, added_at: 1 })
+            .unwrap();
         // Arrêt brutal simulé : le journal WAL et le `-shm` d'une base non fermée restent sur le disque. On les fige par
         // copie pendant que la connexion vit, puis la connexion est fermée : aucun descripteur ne reste ouvert
         // (sous Windows il bloquerait le renommage ; l'application s'exécute avant toute ouverture de la base).
@@ -772,7 +798,10 @@ mod tests {
         stage_import(dst.path(), &file, PASS).unwrap();
         assert!(apply_pending_import(dst.path(), None).unwrap());
 
-        let names: Vec<String> = std::fs::read_dir(dst.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = std::fs::read_dir(dst.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert!(names.iter().any(|n| n.starts_with("identity.key.bak-")), "{names:?}");
         assert!(names.iter().any(|n| n.starts_with("friends.db.bak-")), "{names:?}");
         let bak_key = names.iter().find(|n| n.starts_with("identity.key.bak-")).unwrap();
@@ -818,7 +847,9 @@ mod tests {
         let file = export(src.path(), &id, &db, PASS);
         let dst = tempfile::tempdir().unwrap();
         let (old_id, old_db) = setup(dst.path());
-        old_db.add_friend(&Friend { public_key: key('d'), name: "Dora".into(), trust: TrustLevel::Ask, added_at: 1 }).unwrap();
+        old_db
+            .add_friend(&Friend { public_key: key('d'), name: "Dora".into(), trust: TrustLevel::Ask, added_at: 1 })
+            .unwrap();
         drop(old_db);
         stage_import(dst.path(), &file, PASS).unwrap();
         // Panne à l'étape « identité » : un dossier occupe le nom du fichier .bak voulu (équivalent d'un fichier verrouillé).
@@ -918,7 +949,12 @@ mod tests {
 
     #[test]
     fn payload_debug_hides_secret() {
-        let p = BackupPayload { identity_key: hex::encode([5u8; 32]), public_key: key('1'), created_at: 0, friends_db: None };
+        let p = BackupPayload {
+            identity_key: hex::encode([5u8; 32]),
+            public_key: key('1'),
+            created_at: 0,
+            friends_db: None,
+        };
         assert!(!format!("{p:?}").contains(&hex::encode([5u8; 32])));
     }
 }

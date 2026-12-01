@@ -111,8 +111,7 @@ pub async fn receive_plan<T: BlobTransport>(
     progress: &(dyn Fn(TransferProgress) + Send + Sync),
     cancel: &AtomicBool,
 ) -> Result<RecvSummary> {
-    let todo: Vec<&ManifestFile> =
-        plan.to_receive.iter().filter(|f| !opts.skip_sha256.contains(&f.sha256)).collect();
+    let todo: Vec<&ManifestFile> = plan.to_receive.iter().filter(|f| !opts.skip_sha256.contains(&f.sha256)).collect();
     let bytes_total: u64 = todo.iter().map(|f| f.size).sum();
     let shared = Shared {
         start: Instant::now(),
@@ -234,10 +233,10 @@ async fn receive_one<T: BlobTransport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transfer::send::tests::sha;
     use crate::transfer::send::{
         AllowList, BlobTransport, Host, IrohTransport, MemNetwork, MemTransport, ServeIndex, ServeLimits,
     };
-    use crate::transfer::send::tests::sha;
     use core_lib::types::{Loader, LoaderSpec, Manifest};
     use std::sync::{Arc, Mutex};
 
@@ -260,7 +259,13 @@ mod tests {
             let data: Vec<u8> = (0..(1000 + i as usize * 300)).map(|j| (j as u8).wrapping_mul(i + 3)).collect();
             let path = format!("mods/m{i}.jar");
             std::fs::write(game.path().join(&path), &data).unwrap();
-            files.push(ManifestFile { path, size: data.len() as u64, sha256: sha(&data), sha1: Some(core_lib::unknown_mods::sha1_hex(&data)), cf_fingerprint: None });
+            files.push(ManifestFile {
+                path,
+                size: data.len() as u64,
+                sha256: sha(&data),
+                sha1: Some(core_lib::unknown_mods::sha1_hex(&data)),
+                cf_fingerprint: None,
+            });
             contents.push(data);
         }
         let manifest = Manifest {
@@ -278,7 +283,11 @@ mod tests {
     async fn nodes(fx: &Fixture, allowed: &[&str]) -> (MemTransport, MemTransport) {
         let net = MemNetwork::new();
         let idx = ServeIndex::from_manifest(&fx.manifest, fx.game.path()).unwrap();
-        let host = Host::new(idx, Arc::new(AllowList(allowed.iter().map(|s| s.to_string()).collect())), ServeLimits::default());
+        let host = Host::new(
+            idx,
+            Arc::new(AllowList(allowed.iter().map(|s| s.to_string()).collect())),
+            ServeLimits::default(),
+        );
         let a = MemTransport::new(net.clone(), "hote");
         a.serve(host).await.unwrap();
         (a, MemTransport::new(net, "invite"))
@@ -307,7 +316,8 @@ mod tests {
         assert_eq!((last.phase, last.files_done, last.files_total), (TransferPhase::Done, 5, 5));
         assert_eq!(last.bytes_done, fx.plan.to_receive_bytes);
         // plus rien à recevoir
-        let again = crate::transfer::plan::compute_plan(&fx.manifest, &crate::transfer::plan::StoreCache(&fx.index)).unwrap();
+        let again =
+            crate::transfer::plan::compute_plan(&fx.manifest, &crate::transfer::plan::StoreCache(&fx.index)).unwrap();
         assert_eq!(again.to_receive_count, 0);
     }
 
@@ -353,7 +363,9 @@ mod tests {
         let (_a, b) = nodes(&fx, &["invite"]).await;
         std::fs::write(fx.game.path().join("mods/m1.jar"), b"court").unwrap();
         let cancel = AtomicBool::new(false);
-        let r = receive_plan(&fx.plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &quiet, &cancel).await;
+        let r =
+            receive_plan(&fx.plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &quiet, &cancel)
+                .await;
         assert!(matches!(r, Err(Error::Integrity { .. })), "{r:?}");
         assert!(fx.index.get(&fx.manifest.files[1].sha256).unwrap().is_none());
     }
@@ -363,7 +375,9 @@ mod tests {
         let fx = fixture();
         let (_a, b) = nodes(&fx, &["quelquun-d-autre"]).await;
         let cancel = AtomicBool::new(false);
-        let r = receive_plan(&fx.plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &quiet, &cancel).await;
+        let r =
+            receive_plan(&fx.plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &quiet, &cancel)
+                .await;
         assert!(matches!(r, Err(Error::Auth(_))), "{r:?}");
         assert_eq!(fx.index.total_size().unwrap(), 0);
     }
@@ -374,11 +388,18 @@ mod tests {
         let (_a, b) = nodes(&fx, &["invite"]).await;
         let evil = b"pas dans le manifeste";
         let plan = Plan {
-            to_receive: vec![ManifestFile { path: "mods/x.jar".into(), size: evil.len() as u64, sha256: sha(evil), sha1: None, cf_fingerprint: None }],
+            to_receive: vec![ManifestFile {
+                path: "mods/x.jar".into(),
+                size: evil.len() as u64,
+                sha256: sha(evil),
+                sha1: None,
+                cf_fingerprint: None,
+            }],
             ..Plan::default()
         };
         let cancel = AtomicBool::new(false);
-        let r = receive_plan(&plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &quiet, &cancel).await;
+        let r =
+            receive_plan(&plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &quiet, &cancel).await;
         assert!(matches!(r, Err(Error::NotFound(_))), "{r:?}");
     }
 
@@ -389,7 +410,8 @@ mod tests {
         let cancel = AtomicBool::new(true);
         let events = Mutex::new(Vec::new());
         let cb = |p: TransferProgress| events.lock().unwrap().push(p);
-        let r = receive_plan(&fx.plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &cb, &cancel).await;
+        let r =
+            receive_plan(&fx.plan, "hote", &b, fx.store.path(), &fx.index, &RecvOptions::default(), &cb, &cancel).await;
         assert!(matches!(r, Err(Error::Cancelled)));
         assert_eq!(fx.index.total_size().unwrap(), 0);
         assert_eq!(events.lock().unwrap().last().unwrap().phase, TransferPhase::Paused);
@@ -420,7 +442,6 @@ mod tests {
         assert_eq!(s.files, 3);
     }
 
-
     /// Hôte MALVEILLANT (binaire modifié, sans la garde de l'hôte légitime) : répond au contrôle avec le BLAKE3
     /// d'un contenu de même taille mais altéré et le sert via iroh-blobs. L'invité doit le rejeter par sa propre
     /// vérification sha256 (`Integrity`), sans rien mettre en cache ni laisser de résidu.
@@ -437,7 +458,10 @@ mod tests {
     }
 
     impl iroh::protocol::ProtocolHandler for HostileControl {
-        async fn accept(&self, conn: iroh::endpoint::Connection) -> std::result::Result<(), iroh::protocol::AcceptError> {
+        async fn accept(
+            &self,
+            conn: iroh::endpoint::Connection,
+        ) -> std::result::Result<(), iroh::protocol::AcceptError> {
             while let Ok((mut send, mut recv)) = conn.accept_bi().await {
                 let this = self.clone();
                 tokio::spawn(async move {
@@ -539,9 +563,12 @@ mod tests {
         let on = |n: u64| {
             seen.fetch_add(n, Ordering::Relaxed);
         };
-        let r = tokio::time::timeout(std::time::Duration::from_secs(60), b.fetch(&peer, &req, &on, &AtomicBool::new(false)))
-            .await
-            .expect("délai dépassé");
+        let r = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            b.fetch(&peer, &req, &on, &AtomicBool::new(false)),
+        )
+        .await
+        .expect("délai dépassé");
         assert!(matches!(r, Err(Error::Invalid(_))), "{r:?}");
         assert!(seen.load(Ordering::Relaxed) <= small.len() as u64);
         assert!(!dest.exists(), "rien n'est exporté");
@@ -561,7 +588,13 @@ mod tests {
             let data: Vec<u8> = (0..size).map(|j| (j as u32).wrapping_mul(i as u32 + 7) as u8).collect();
             let path = format!("mods/m{i}.jar");
             std::fs::write(game.path().join(&path), &data).unwrap();
-            files.push(ManifestFile { path, size: data.len() as u64, sha256: sha(&data), sha1: None, cf_fingerprint: None });
+            files.push(ManifestFile {
+                path,
+                size: data.len() as u64,
+                sha256: sha(&data),
+                sha1: None,
+                cf_fingerprint: None,
+            });
         }
         let manifest = Manifest {
             name: "M".into(),
@@ -609,7 +642,11 @@ mod tests {
         for (n, size) in [(200usize, 30_000usize), (8, 8_000_000)] {
             let (took, _b, _d) = iroh_pack(n, size).await;
             let mb = (n * size) as f64 / 1e6;
-            println!("BENCH {n} fichiers x {size} o : {:.0} ms, {:.1} Mo/s", took.as_secs_f64() * 1e3, mb / took.as_secs_f64());
+            println!(
+                "BENCH {n} fichiers x {size} o : {:.0} ms, {:.1} Mo/s",
+                took.as_secs_f64() * 1e3,
+                mb / took.as_secs_f64()
+            );
         }
     }
 

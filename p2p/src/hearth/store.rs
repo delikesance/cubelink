@@ -39,7 +39,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
 use super::model::{
-    decode_array, replay, GroupId, GroupOp, GroupState, ModelError, OpHash, Proposal, SignedOp, Sig, MAX_MEMBERS, MAX_OPS,
+    decode_array, replay, GroupId, GroupOp, GroupState, ModelError, OpHash, Proposal, Sig, SignedOp, MAX_MEMBERS,
+    MAX_OPS,
 };
 use super::version::{Inserted, SignedVersion, VersionError, VersionGraph, VersionId, MAX_VERSIONS};
 use crate::presence::PeerKey;
@@ -156,7 +157,8 @@ fn sync_parent(path: &Path) -> io::Result<()> {
 /// Écrit `data` dans `path` de façon atomique (fichier temporaire voisin, `fsync`, `rename`).
 fn write_atomic(path: &Path, data: &[u8], private: bool) -> io::Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("fichier");
-    let tmp = path.with_file_name(format!(".{name}.tmp-{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64()));
+    let tmp =
+        path.with_file_name(format!(".{name}.tmp-{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64()));
     let write = || -> io::Result<()> {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create_new(true);
@@ -205,8 +207,8 @@ fn parse_ops(bytes: &[u8]) -> Result<Vec<SignedOp>, StoreError> {
         if ops.len() >= MAX_OPS {
             return Err(StoreError::Model(ModelError::TooManyOps));
         }
-        let op: SignedOp =
-            serde_json::from_slice(line).map_err(|e| StoreError::Corrupt(format!("ops.jsonl, ligne {} : {e}", i + 1)))?;
+        let op: SignedOp = serde_json::from_slice(line)
+            .map_err(|e| StoreError::Corrupt(format!("ops.jsonl, ligne {} : {e}", i + 1)))?;
         ops.push(op);
     }
     Ok(ops)
@@ -256,7 +258,8 @@ fn insert_batch(
     }
     let mut order: Vec<VersionId> = pending.keys().copied().collect();
     order.sort_by_key(|id| (pending[id].header.number, *id));
-    let mut pending: Vec<(VersionId, SignedVersion)> = order.into_iter().filter_map(|id| pending.remove(&id).map(|v| (id, v))).collect();
+    let mut pending: Vec<(VersionId, SignedVersion)> =
+        order.into_iter().filter_map(|id| pending.remove(&id).map(|v| (id, v))).collect();
 
     let mut ex_member: BTreeSet<VersionId> = BTreeSet::new();
     loop {
@@ -436,7 +439,8 @@ impl Group {
 
     /// Au plus `limit` versions de numéro supérieur à `after_number`, par numéro croissant.
     pub fn versions_after(&self, after_number: u64, limit: usize) -> Vec<SignedVersion> {
-        let mut v: Vec<&SignedVersion> = self.graph.iter().map(|(_, v)| v).filter(|v| v.header.number > after_number).collect();
+        let mut v: Vec<&SignedVersion> =
+            self.graph.iter().map(|(_, v)| v).filter(|v| v.header.number > after_number).collect();
         v.sort_by_key(|v| (v.header.number, v.id()));
         v.into_iter().take(limit).cloned().collect()
     }
@@ -700,7 +704,11 @@ impl Group {
     ) -> Result<(), StoreError> {
         let GroupOp::ContinueWithout { base_version, .. } = op else { return Ok(()) };
         let Some(base) = self.graph.get(base_version) else {
-            return if require_known { Err(StoreError::BadContinueBase("elle n'est pas connue de ce PC")) } else { Ok(()) };
+            return if require_known {
+                Err(StoreError::BadContinueBase("elle n'est pas connue de ce PC"))
+            } else {
+                Ok(())
+            };
         };
         if base.header.epoch != self.state.epoch {
             return Err(StoreError::BadContinueBase("elle ne fait pas partie de la période en cours"));
@@ -709,12 +717,16 @@ impl Group {
         if !complete(base) {
             return Err(StoreError::BadContinueBase("son contenu n'est pas complet sur ce PC"));
         }
-        let newer_complete = self
-            .graph
-            .iter()
-            .any(|(id, v)| id != base_version && v.header.epoch == self.state.epoch && self.graph.is_ancestor(base_version, id) && complete(v));
+        let newer_complete = self.graph.iter().any(|(id, v)| {
+            id != base_version
+                && v.header.epoch == self.state.epoch
+                && self.graph.is_ancestor(base_version, id)
+                && complete(v)
+        });
         if newer_complete {
-            return Err(StoreError::BadContinueBase("une version plus récente et complète en descend : repartez de celle-là"));
+            return Err(StoreError::BadContinueBase(
+                "une version plus récente et complète en descend : repartez de celle-là",
+            ));
         }
         Ok(())
     }
@@ -754,7 +766,8 @@ impl Group {
     /// Retire les propositions que l'avancée de la chaîne a rendues périmées.
     fn purge_stale_proposals(&mut self) {
         let state = &self.state;
-        let stale: Vec<OpHash> = self.proposals.iter().filter(|(_, p)| p.validate(state).is_err()).map(|(id, _)| *id).collect();
+        let stale: Vec<OpHash> =
+            self.proposals.iter().filter(|(_, p)| p.validate(state).is_err()).map(|(id, _)| *id).collect();
         for id in stale {
             self.drop_proposal(&id);
         }
@@ -817,7 +830,8 @@ impl GroupStore {
         if dest.exists() {
             return Err(StoreError::AlreadyExists);
         }
-        let tmp = self.root.join(format!(".creating-{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64()));
+        let tmp =
+            self.root.join(format!(".creating-{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64()));
         let build = || -> Result<(), StoreError> {
             fs::create_dir_all(tmp.join("versions")).map_err(io_err("création du groupe"))?;
             fs::create_dir_all(tmp.join("proposals")).map_err(io_err("création du groupe"))?;
@@ -912,7 +926,18 @@ impl GroupStore {
                 }
             }
         }
-        Ok(Group { dir, state, ops, ever, graph, key, proposals, proposal_times, propose_log: BTreeMap::new(), skipped })
+        Ok(Group {
+            dir,
+            state,
+            ops,
+            ever,
+            graph,
+            key,
+            proposals,
+            proposal_times,
+            propose_log: BTreeMap::new(),
+            skipped,
+        })
     }
 
     /// Supprime un groupe et tout son contenu (monde, file d'envoi, serveur compris).
@@ -1118,7 +1143,10 @@ mod tests {
         let before = unix_now();
         g.add_version(v1.clone()).unwrap();
         let got = g.received_at(&v1.id()).expect("reçue");
-        assert!(got + 5 >= before && got <= unix_now() + 5 && got > v1.header.created_at, "date locale, pas created_at : {got}");
+        assert!(
+            got + 5 >= before && got <= unix_now() + 5 && got > v1.header.created_at,
+            "date locale, pas created_at : {got}"
+        );
         assert_eq!(g.received_at(&VersionId([7; 32])), None);
         // La date survit au rechargement, et suit le fichier.
         let file = g.dir().join("versions").join(format!("{}.json", v1.id()));
@@ -1139,7 +1167,8 @@ mod tests {
         g.add_version(v1.clone()).unwrap();
         fs::write(g.dir().join("versions").join(format!("{}.json", "0".repeat(64))), b"{pas du json").unwrap();
         // Contenu valide mais sous le mauvais nom.
-        fs::write(g.dir().join("versions").join(format!("{}.json", "1".repeat(64))), serde_json::to_vec(&v1).unwrap()).unwrap();
+        fs::write(g.dir().join("versions").join(format!("{}.json", "1".repeat(64))), serde_json::to_vec(&v1).unwrap())
+            .unwrap();
         // Fichier géant : refusé sans être lu.
         fs::write(g.dir().join("versions").join(format!("{}.json", "2".repeat(64))), vec![b' '; 70_000]).unwrap();
         let again = store.open_group(&id).unwrap();
@@ -1234,13 +1263,19 @@ mod tests {
         let v2 = version(&b, id, 2, Some(v1.id()), 0, 2);
         let v3 = version(&c, id, 3, Some(v2.id()), 0, 3);
         g.add_versions(vec![v1.clone(), v2.clone(), v3.clone()]).unwrap();
-        let op = |base: &SignedVersion| GroupOp::ContinueWithout { absent: c.peer_key(), base_version: base.id(), absent_since: 0, at: 0 };
+        let op = |base: &SignedVersion| GroupOp::ContinueWithout {
+            absent: c.peer_key(),
+            base_version: base.id(),
+            absent_since: 0,
+            at: 0,
+        };
         let has = |ok: &'static [u8]| move |v: &SignedVersion| ok.contains(&v.header.collection[0]);
 
         // Réception (pas de prédicat) : une base ancêtre, qui a des enfants, passe ; une base inconnue aussi.
         g.check_continue_base(&op(&v2), false, None).unwrap();
         g.check_continue_base(&op(&v3), false, None).unwrap();
-        let unknown = GroupOp::ContinueWithout { absent: c.peer_key(), base_version: VersionId([9; 32]), absent_since: 0, at: 0 };
+        let unknown =
+            GroupOp::ContinueWithout { absent: c.peer_key(), base_version: VersionId([9; 32]), absent_since: 0, at: 0 };
         g.check_continue_base(&unknown, false, None).unwrap();
         assert!(g.check_continue_base(&unknown, true, None).is_err(), "avant de signer, la base doit être connue");
 
@@ -1272,7 +1307,8 @@ mod tests {
         let mut g = store.create(&create_op(&a, &[b.peer_key(), c.peer_key()]), GroupKey::random()).unwrap();
         let t0 = 1_000_000u64;
         let junk = |g: &Group, n: u8| {
-            let mut p = Proposal::new(g.state(), GroupOp::AddMember { key: testutil::key(100 + n).peer_key() }).unwrap();
+            let mut p =
+                Proposal::new(g.state(), GroupOp::AddMember { key: testutil::key(100 + n).peer_key() }).unwrap();
             p.vote(g.state(), &b).unwrap();
             p
         };
@@ -1362,11 +1398,19 @@ mod tests {
         p.vote(g.state(), &a).unwrap();
         let old_id = p.id();
         g.put_proposal(p, &a.peer_key()).unwrap();
-        let other = g.state().sign_single(GroupOp::PackUpdate { pack: {
-            let mut pk = testutil::pack();
-            pk.minecraft = "1.20.1".into();
-            pk
-        } }, &a).unwrap();
+        let other = g
+            .state()
+            .sign_single(
+                GroupOp::PackUpdate {
+                    pack: {
+                        let mut pk = testutil::pack();
+                        pk.minecraft = "1.20.1".into();
+                        pk
+                    },
+                },
+                &a,
+            )
+            .unwrap();
         g.append_op(&other).unwrap();
         assert!(g.proposal(&old_id).is_none());
         assert!(!g.dir().join("proposals").join(format!("{}.json", hex::encode(old_id))).exists());

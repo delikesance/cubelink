@@ -45,7 +45,12 @@ pub struct DlOptions {
 
 impl Default for DlOptions {
     fn default() -> Self {
-        Self { attempts: 3, retry_delay: Duration::from_millis(500), cancel: Arc::new(AtomicBool::new(false)), progress: None }
+        Self {
+            attempts: 3,
+            retry_delay: Duration::from_millis(500),
+            cancel: Arc::new(AtomicBool::new(false)),
+            progress: None,
+        }
     }
 }
 
@@ -153,7 +158,8 @@ fn add_aliases(store_root: &Path, keys: &[String], sha256: &str) -> Result<()> {
     for k in keys {
         map.insert(k.clone(), sha256.to_string());
     }
-    let tmp = store_root.join(format!(".aliases.{}-{}.tmp", std::process::id(), TMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
+    let tmp =
+        store_root.join(format!(".aliases.{}-{}.tmp", std::process::id(), TMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
     let json = serde_json::to_vec_pretty(&map).map_err(|e| Error::Other(e.to_string()))?;
     std::fs::write(&tmp, json)?;
     if let Err(e) = std::fs::rename(&tmp, alias_path(store_root)) {
@@ -186,7 +192,12 @@ fn cached(file: &VersionFile, store_root: &Path, index: &StoreIndex) -> Result<O
         if ok {
             // Réutilisé : rafraîchit l'âge pour qu'un balayage concurrent ne le retire pas avant sa liaison.
             index.touch(&entry.sha256)?;
-            return Ok(Some(StoredObject { sha256: entry.sha256, rel_path: entry.rel_path, size: entry.size, from_cache: true }));
+            return Ok(Some(StoredObject {
+                sha256: entry.sha256,
+                rel_path: entry.rel_path,
+                size: entry.size,
+                from_cache: true,
+            }));
         }
     }
     Ok(None)
@@ -195,7 +206,12 @@ fn cached(file: &VersionFile, store_root: &Path, index: &StoreIndex) -> Result<O
 // ---------- Téléchargement ----------
 
 /// Télécharge `file` dans le magasin (ou le retrouve dans le cache sans réseau).
-pub async fn fetch_into_store(file: &VersionFile, store_root: &Path, index: &StoreIndex, opts: &DlOptions) -> Result<StoredObject> {
+pub async fn fetch_into_store(
+    file: &VersionFile,
+    store_root: &Path,
+    index: &StoreIndex,
+    opts: &DlOptions,
+) -> Result<StoredObject> {
     if file.hashes.sha512.is_empty() && file.hashes.sha1.is_empty() {
         return Err(Error::Invalid("aucun hash Modrinth à vérifier".into()));
     }
@@ -267,7 +283,14 @@ async fn or_cancel<T>(opts: &DlOptions, fut: impl std::future::Future<Output = T
     }
 }
 
-async fn download_once(client: &reqwest::Client, url: &str, size_hint: u64, tmp: &Path, opts: &DlOptions, max_bytes: Option<u64>) -> Result<Digests> {
+async fn download_once(
+    client: &reqwest::Client,
+    url: &str,
+    size_hint: u64,
+    tmp: &Path,
+    opts: &DlOptions,
+    max_bytes: Option<u64>,
+) -> Result<Digests> {
     let resp = or_cancel(opts, client.get(url).send()).await?.map_err(net)?;
     let status = resp.status();
     if !status.is_success() {
@@ -306,7 +329,10 @@ async fn download_once(client: &reqwest::Client, url: &str, size_hint: u64, tmp:
 
 fn finalize(file: &VersionFile, store_root: &Path, index: &StoreIndex, tmp: &Path, d: Digests) -> Result<StoredObject> {
     if file.size > 0 && file.size != d.size {
-        return Err(Error::Integrity { expected: format!("{} octets", file.size), actual: format!("{} octets", d.size) });
+        return Err(Error::Integrity {
+            expected: format!("{} octets", file.size),
+            actual: format!("{} octets", d.size),
+        });
     }
     let (exp, act) = if !file.hashes.sha512.is_empty() {
         (file.hashes.sha512.to_ascii_lowercase(), d.sha512.clone())
@@ -338,7 +364,13 @@ fn finalize(file: &VersionFile, store_root: &Path, index: &StoreIndex, tmp: &Pat
 /// empreintes pendant le flux et place l'objet dans le magasin sous son sha256. Aucune
 /// vérification d'intégrité contre une référence : l'appelant doit avoir validé l'URL (HTTPS, hôte).
 /// Le client ne suit aucune redirection. `max_bytes` borne la taille du fichier.
-pub async fn fetch_into_store_unverified(url: &str, max_bytes: u64, store_root: &Path, index: &StoreIndex, opts: &DlOptions) -> Result<StoredObject> {
+pub async fn fetch_into_store_unverified(
+    url: &str,
+    max_bytes: u64,
+    store_root: &Path,
+    index: &StoreIndex,
+    opts: &DlOptions,
+) -> Result<StoredObject> {
     check_cancel(opts)?;
     let tmp_dir = store_root.join(".tmp");
     tokio::fs::create_dir_all(&tmp_dir).await?;
@@ -485,7 +517,12 @@ mod tests {
     async fn nominal_then_cache_without_request() {
         let server = MockServer::start().await;
         let content = b"contenu du mod".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).expect(1).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let f = file_for(&server, &content);
         let seen = Arc::new(AtomicU64::new(0));
@@ -506,7 +543,11 @@ mod tests {
     #[tokio::test]
     async fn tampered_file_rejected_and_not_cached() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"altere!".to_vec())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"altere!".to_vec()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let f = file_for(&server, b"origin!");
         let err = fetch_into_store(&f, dir.path(), &idx, &opts()).await.unwrap_err();
@@ -520,7 +561,11 @@ mod tests {
     async fn wrong_size_rejected() {
         let server = MockServer::start().await;
         let content = b"12345678".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let mut f = file_for(&server, &content);
         f.size = 99;
@@ -533,7 +578,11 @@ mod tests {
     async fn sha1_only_is_verified() {
         let server = MockServer::start().await;
         let content = b"sha1 only".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let mut f = file_for(&server, &content);
         f.hashes.sha512.clear();
@@ -547,8 +596,19 @@ mod tests {
     async fn retry_after_500() {
         let server = MockServer::start().await;
         let content = b"apres 500".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(500)).up_to_n_times(1).expect(1).mount(&server).await;
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).expect(1).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(500))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let o = fetch_into_store(&file_for(&server, &content), dir.path(), &idx, &opts()).await.unwrap();
         assert!(!o.from_cache);
@@ -557,7 +617,12 @@ mod tests {
     #[tokio::test]
     async fn persistent_500_fails_after_three_attempts() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(500)).expect(3).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(3)
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let err = fetch_into_store(&file_for(&server, b"x"), dir.path(), &idx, &opts()).await.unwrap_err();
         assert!(matches!(err, Error::Network(_)));
@@ -567,7 +632,11 @@ mod tests {
     async fn cancellation() {
         let server = MockServer::start().await;
         let content = b"annule".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let f = file_for(&server, &content);
         let o = opts();
@@ -585,7 +654,11 @@ mod tests {
     async fn install_into_instance_and_bad_filenames() {
         let server = MockServer::start().await;
         let content = b"mod installe".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let o = fetch_into_store(&file_for(&server, &content), dir.path(), &idx, &opts()).await.unwrap();
         let game = tempfile::tempdir().unwrap();
@@ -594,7 +667,10 @@ mod tests {
         assert_eq!(std::fs::read(game.path().join("mods/f.jar")).unwrap(), content);
         assert_eq!(idx.get(&o.sha256).unwrap().unwrap().refs, 1);
         for bad in ["../x.jar", "a/b.jar", "a\\b.jar", "..", "", "C:evil.jar", "x\0.jar"] {
-            assert!(matches!(install_to_instance(&o, dir.path(), &idx, game.path(), bad), Err(Error::Invalid(_))), "{bad:?}");
+            assert!(
+                matches!(install_to_instance(&o, dir.path(), &idx, game.path(), bad), Err(Error::Invalid(_))),
+                "{bad:?}"
+            );
         }
         assert_eq!(idx.get(&o.sha256).unwrap().unwrap().refs, 1);
     }
@@ -603,11 +679,16 @@ mod tests {
     async fn concurrent_same_hash_is_idempotent() {
         let server = MockServer::start().await;
         let content = b"concurrent".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let f = file_for(&server, &content);
         let o = opts();
-        let (a, b) = tokio::join!(fetch_into_store(&f, dir.path(), &idx, &o), fetch_into_store(&f, dir.path(), &idx, &o));
+        let (a, b) =
+            tokio::join!(fetch_into_store(&f, dir.path(), &idx, &o), fetch_into_store(&f, dir.path(), &idx, &o));
         assert_eq!(a.unwrap().sha256, b.unwrap().sha256);
         assert_eq!(cache_files(dir.path()), 1);
     }
@@ -616,7 +697,11 @@ mod tests {
     async fn unverified_download_stores_by_sha256_and_caps_size() {
         let server = MockServer::start().await;
         let content = b"sans hash".to_vec();
-        Mock::given(method("GET")).and(path("/f.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/f.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content.clone()))
+            .mount(&server)
+            .await;
         let (dir, idx) = setup();
         let url = format!("{}/f.jar", server.uri());
         let o = fetch_into_store_unverified(&url, 1024, dir.path(), &idx, &opts()).await.unwrap();
@@ -667,7 +752,11 @@ mod tests {
         let o = DlOptions { attempts: 1, ..opts() };
         cancel_after(&o, 300);
         let t = std::time::Instant::now();
-        let r = tokio::time::timeout(Duration::from_secs(3), fetch_into_store_unverified(&url, 10_000_000, dir.path(), &idx, &o)).await;
+        let r = tokio::time::timeout(
+            Duration::from_secs(3),
+            fetch_into_store_unverified(&url, 10_000_000, dir.path(), &idx, &o),
+        )
+        .await;
         assert!(matches!(r, Ok(Err(Error::Cancelled))), "{r:?}");
         assert!(t.elapsed() < Duration::from_secs(1), "annulation trop lente : {:?}", t.elapsed());
         let parts = std::fs::read_dir(dir.path().join(".tmp")).unwrap().count();
@@ -681,7 +770,11 @@ mod tests {
         let o = DlOptions { attempts: 1, ..opts() };
         cancel_after(&o, 300);
         let t = std::time::Instant::now();
-        let r = tokio::time::timeout(Duration::from_secs(3), fetch_into_store_unverified(&url, 10_000_000, dir.path(), &idx, &o)).await;
+        let r = tokio::time::timeout(
+            Duration::from_secs(3),
+            fetch_into_store_unverified(&url, 10_000_000, dir.path(), &idx, &o),
+        )
+        .await;
         assert!(matches!(r, Ok(Err(Error::Cancelled))), "{r:?}");
         assert!(t.elapsed() < Duration::from_secs(1), "annulation trop lente : {:?}", t.elapsed());
     }
@@ -691,10 +784,18 @@ mod tests {
         use crate::providers::http::{client_with, Timeouts};
         let url = mute_server(STALLED).await;
         let dir = tempfile::tempdir().unwrap();
-        let client = client_with(Timeouts { connect: Duration::from_secs(2), read: Duration::from_millis(300), total: None }, None, true);
+        let client = client_with(
+            Timeouts { connect: Duration::from_secs(2), read: Duration::from_millis(300), total: None },
+            None,
+            true,
+        );
         let tmp = dir.path().join("x.part");
         let t = std::time::Instant::now();
-        let r = tokio::time::timeout(Duration::from_secs(5), download_once(&client, &url, 0, &tmp, &DlOptions::default(), None)).await;
+        let r = tokio::time::timeout(
+            Duration::from_secs(5),
+            download_once(&client, &url, 0, &tmp, &DlOptions::default(), None),
+        )
+        .await;
         match r {
             Ok(Err(Error::Network(m))) => assert!(!m.starts_with("HTTP 4"), "{m}"),
             other => panic!("attendu Network, reçu {other:?}"),

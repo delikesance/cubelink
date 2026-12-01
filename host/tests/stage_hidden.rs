@@ -32,7 +32,9 @@ fn fenetre_jamais_affichee_par_le_jeu() {
     let mut game = FakeGame::spawn_hidden(&["GLFW30", "300"]);
     let sampler = Sampler::strict(game.pid(), "GLFW30", parent.to_screen(zone));
     host.watch(game.pid());
-    wait_until("fenetre posee sur la zone de jeu", T, || game.window("GLFW30").is_some_and(|w| visible(w) && rect(w) == parent.to_screen(zone)));
+    wait_until("fenetre posee sur la zone de jeu", T, || {
+        game.window("GLFW30").is_some_and(|w| visible(w) && rect(w) == parent.to_screen(zone))
+    });
     let win = game.window("GLFW30").unwrap();
     assert!(!framed(win) && owner(win) == parent.hwnd, "style {:#x}", style(win));
     assert_ne!(exstyle(win) & WS_EX_TOOLWINDOW, 0, "fenetre adoptee presente dans la barre des taches");
@@ -45,7 +47,11 @@ fn fenetre_jamais_affichee_par_le_jeu() {
     pump_for(Duration::from_millis(500));
     let (samples, seen) = sampler.stop();
     assert!(samples > 200, "echantillonnage trop maigre pour conclure : {samples}");
-    assert!(seen.is_empty(), "fenetre du jeu vue ailleurs que posee sur la zone ({samples} echantillons) :\n{}", seen.join("\n"));
+    assert!(
+        seen.is_empty(),
+        "fenetre du jeu vue ailleurs que posee sur la zone ({samples} echantillons) :\n{}",
+        seen.join("\n")
+    );
     assert_eq!(visible_windows_of(game.pid()), vec![win], "une seule fenetre visible : celle du jeu");
     host.request_close();
     wait_until("le faux jeu s'arrete", T, || game.exited());
@@ -69,7 +75,11 @@ fn fenetre_jamais_affichee_par_le_jeu() {
     pump_for(Duration::from_millis(800)); // plus que le delai de la reconnaissance sans affichage
     let (_, seen) = sampler.stop();
     assert!(seen.is_empty(), "fenetre de jeu autonome apercue :\n{}", seen.join("\n"));
-    assert_eq!(events.logs().iter().filter(|l| l.contains(PROMOTED)).count(), promoted_before, "le jeu s'est affiche lui-meme : pas de reconnaissance sans affichage");
+    assert_eq!(
+        events.logs().iter().filter(|l| l.contains(PROMOTED)).count(),
+        promoted_before,
+        "le jeu s'est affiche lui-meme : pas de reconnaissance sans affichage"
+    );
     assert_eq!(events.adopted().len(), 2, "Adopted une fois par lancement");
     host.request_close();
     wait_until("le second faux jeu s'arrete", T, || old.exited());

@@ -19,12 +19,18 @@ impl Events {
     }
 
     pub fn fallbacks(&self) -> Vec<(FallbackReason, String)> {
-        self.all().into_iter().filter_map(|e| if let HostEvent::Fallback { reason, detail } = e { Some((reason, detail)) } else { None }).collect()
+        self.all()
+            .into_iter()
+            .filter_map(|e| if let HostEvent::Fallback { reason, detail } = e { Some((reason, detail)) } else { None })
+            .collect()
     }
 
     /// Classes des fenetres annoncees par `HostEvent::Adopted`, dans l'ordre.
     pub fn adopted(&self) -> Vec<String> {
-        self.all().into_iter().filter_map(|e| if let HostEvent::Adopted { class, .. } = e { Some(class) } else { None }).collect()
+        self.all()
+            .into_iter()
+            .filter_map(|e| if let HostEvent::Adopted { class, .. } = e { Some(class) } else { None })
+            .collect()
     }
 
     /// Valeurs de `HostEvent::Fullscreen`, dans l'ordre.

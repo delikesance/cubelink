@@ -76,11 +76,7 @@ pub fn link_or_copy(src: &Path, dst: &Path) -> Result<LinkKind> {
 }
 
 /// Comme [`link_or_copy`] avec une fonction de lien injectable (tests : simule un autre volume).
-pub fn link_or_copy_with(
-    src: &Path,
-    dst: &Path,
-    linker: &dyn Fn(&Path, &Path) -> io::Result<()>,
-) -> Result<LinkKind> {
+pub fn link_or_copy_with(src: &Path, dst: &Path, linker: &dyn Fn(&Path, &Path) -> io::Result<()>) -> Result<LinkKind> {
     if !fs::metadata(src)?.is_file() {
         return Err(Error::Invalid(format!("la source n'est pas un fichier : {}", src.display())));
     }

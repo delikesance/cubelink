@@ -24,11 +24,7 @@ pub(super) async fn download_all(
         })
         .collect();
     let total = files.len() as u32;
-    let dl = DlOptions {
-        cancel: cancel.clone(),
-        progress: None,
-        ..opts.dl.clone()
-    };
+    let dl = DlOptions { cancel: cancel.clone(), progress: None, ..opts.dl.clone() };
     let mut done = 0u32;
     let mut got = BTreeMap::new();
     // Fichiers « tolérants » (CurseForge) introuvables : la mise à jour continue, le joueur les pose lui-même.
@@ -124,7 +120,15 @@ pub(super) fn check_compatible(inst: &Instance, new_idx: &MrpackIndex, new_origi
 /// Assemble l'ancien état et le nouveau pack, après les contrôles de compatibilité.
 pub(super) fn assemble(inst: &Instance, old_state: State, new: NewPack, new_origin: &PackOrigin) -> Result<Prepared> {
     check_compatible(inst, &new.idx, new_origin)?;
-    Ok(Prepared { old_state, new_state: new.state, new_idx: new.idx, new_zip: new.zip, new_over: new.over, opts: None, unresolved: Vec::new() })
+    Ok(Prepared {
+        old_state,
+        new_state: new.state,
+        new_idx: new.idx,
+        new_zip: new.zip,
+        new_over: new.over,
+        opts: None,
+        unresolved: Vec::new(),
+    })
 }
 
 /// Modrinth : ancien état = `recorded` (relevé de l'instance) s'il est fourni, sinon lu dans `old_pack`.
@@ -146,7 +150,13 @@ pub(super) fn prepare_modrinth(
 
 /// Modrinth, ancien pack lu sur le disque (forme historique, utilisée par les tests).
 #[cfg(test)]
-pub(super) fn prepare(inst: &Instance, old_pack: &Path, new_pack: &Path, new_origin: &PackOrigin, opts: &ImportOptions) -> Result<Prepared> {
+pub(super) fn prepare(
+    inst: &Instance,
+    old_pack: &Path,
+    new_pack: &Path,
+    new_origin: &PackOrigin,
+    opts: &ImportOptions,
+) -> Result<Prepared> {
     prepare_modrinth(inst, None, Some(old_pack), new_pack, new_origin, opts)
 }
 
@@ -177,7 +187,8 @@ pub async fn apply(
     let prepared = match mrpack::detect(new_pack)? {
         mrpack::PackKind::Modrinth => prepare_modrinth(&inst, recorded, old_pack, new_pack, &new_origin, opts)?,
         mrpack::PackKind::CurseForge => {
-            let prepared = curseforge::prepare(&inst, recorded, old_pack, new_pack, &new_origin, cf, opts, &cancel).await?;
+            let prepared =
+                curseforge::prepare(&inst, recorded, old_pack, new_pack, &new_origin, cf, opts, &cancel).await?;
             curseforge::refuse_duplicates(&prepared, &game_dir)?;
             prepared
         }
@@ -198,23 +209,10 @@ pub(super) async fn apply_prepared(
     progress: &Option<FilesProgress>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<ModpackUpdateResult> {
-    let Prepared {
-        old_state,
-        new_state,
-        new_idx,
-        mut new_zip,
-        new_over,
-        opts: own_opts,
-        unresolved,
-    } = prepared;
+    let Prepared { old_state, new_state, new_idx, mut new_zip, new_over, opts: own_opts, unresolved } = prepared;
     let opts = own_opts.as_ref().unwrap_or(opts);
-    let (old_state, new_state, new_idx, new_zip, new_over) = (
-        &old_state,
-        &new_state,
-        &new_idx,
-        &mut new_zip,
-        &new_over[..],
-    );
+    let (old_state, new_state, new_idx, new_zip, new_over) =
+        (&old_state, &new_state, &new_idx, &mut new_zip, &new_over[..]);
     let game_dir = instances.game_dir(&inst.id)?;
     let disk_prov = mods::read_provenance(&game_dir);
     let mut plan = plan(old_state, new_state, &game_dir)?;
@@ -234,10 +232,7 @@ pub(super) async fn apply_prepared(
         let subset: Vec<OverrideEntry> = wanted
             .iter()
             .filter_map(|it| match it.source {
-                Source::Over(i) => Some(OverrideEntry {
-                    index: new_over[i].index,
-                    rel: new_over[i].rel.clone(),
-                }),
+                Source::Over(i) => Some(OverrideEntry { index: new_over[i].index, rel: new_over[i].rel.clone() }),
                 Source::Index(_) => None,
             })
             .collect();
@@ -276,10 +271,7 @@ pub(super) async fn apply_prepared(
     let (added, removed, replaced) = plan.counts();
 
     // Phase B : modification de l'instance, manifeste écrit avant le premier déplacement.
-    let new_loader = LoaderSpec {
-        loader: new_idx.loader.loader,
-        version: new_idx.loader.version.clone(),
-    };
+    let new_loader = LoaderSpec { loader: new_idx.loader.loader, version: new_idx.loader.version.clone() };
     let mut mf = Manifest {
         id: id.clone(),
         from: inst.pack.clone(),
@@ -303,7 +295,9 @@ pub(super) async fn apply_prepared(
                     rel: dest.clone(),
                     // Sans empreinte de référence (CurseForge), celle de l'objet posé : l'annulation doit le reconnaître.
                     digest: match objects.get(&item.path) {
-                        Some(o) if item.digest.hex.is_empty() => Digest { alg: Alg::Sha256, hex: o.sha256.to_ascii_lowercase() },
+                        Some(o) if item.digest.hex.is_empty() => {
+                            Digest { alg: Alg::Sha256, hex: o.sha256.to_ascii_lowercase() }
+                        }
                         _ => item.digest.clone(),
                     },
                     sha256: objects.get(&item.path).map(|o| o.sha256.clone()),
@@ -318,7 +312,11 @@ pub(super) async fn apply_prepared(
         if errors.is_empty() {
             let _ = std::fs::remove_dir_all(&bdir);
         } else {
-            tracing::warn!("mise à jour du modpack : remise en état incomplète ({}) ; sauvegarde conservée : {}", errors.join(" ; "), bdir.display());
+            tracing::warn!(
+                "mise à jour du modpack : remise en état incomplète ({}) ; sauvegarde conservée : {}",
+                errors.join(" ; "),
+                bdir.display()
+            );
         }
         e
     };
@@ -328,9 +326,7 @@ pub(super) async fn apply_prepared(
     let run = || -> Result<()> {
         for m in &mf.moved {
             let src = disk_path(&game_dir, &m.rel);
-            let dst = bdir
-                .join("files")
-                .join(m.rel.split('/').collect::<PathBuf>());
+            let dst = bdir.join("files").join(m.rel.split('/').collect::<PathBuf>());
             if let Some(parent) = dst.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -345,16 +341,14 @@ pub(super) async fn apply_prepared(
             };
             match item.source {
                 Source::Index(_) => {
-                    let obj = objects.get(&item.path).ok_or_else(|| {
-                        Error::Other(format!("{} : fichier non téléchargé", item.path))
-                    })?;
+                    let obj = objects
+                        .get(&item.path)
+                        .ok_or_else(|| Error::Other(format!("{} : fichier non téléchargé", item.path)))?;
                     link_into(&game_dir, dest, &store_root.join(&obj.rel_path))?;
                     index.add_ref(&obj.sha256)?;
                 }
                 Source::Over(_) => {
-                    let from = bdir
-                        .join("staged")
-                        .join(item.path.split('/').collect::<PathBuf>());
+                    let from = bdir.join("staged").join(item.path.split('/').collect::<PathBuf>());
                     let to = disk_path(&game_dir, dest);
                     if let Some(parent) = to.parent() {
                         std::fs::create_dir_all(parent)?;
@@ -382,18 +376,13 @@ pub(super) async fn apply_prepared(
     }
     // La mise à jour est faite : un relevé non réécrit n'est pas fatal (l'ancien, d'une autre origine, sera ignoré et
     // la prochaine mise à jour retéléchargera l'ancien pack).
-    if let Err(e) = record::write_state(&game_dir, &new_origin, new_state, old_state, &objects, &missing, &missing_projects) {
+    if let Err(e) =
+        record::write_state(&game_dir, &new_origin, new_state, old_state, &objects, &missing, &missing_projects)
+    {
         tracing::warn!("relevé du modpack non réécrit après la mise à jour : {e}");
     }
     prune_backups(&game_dir);
     let mut missing = missing;
     missing.extend(unresolved.into_iter().map(|(label, _)| label));
-    Ok(ModpackUpdateResult {
-        added,
-        removed,
-        replaced,
-        kept: plan.kept,
-        missing,
-        backup_id: id,
-    })
+    Ok(ModpackUpdateResult { added, removed, replaced, kept: plan.kept, missing, backup_id: id })
 }

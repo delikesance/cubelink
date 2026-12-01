@@ -129,14 +129,24 @@ fn is_jar(name: &str) -> bool {
 
 fn count_mods(game: &Path) -> u32 {
     let Ok(rd) = fs::read_dir(game.join("mods")) else { return 0 };
-    rd.flatten().filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false)).filter(|e| is_jar(&e.file_name().to_string_lossy())).count() as u32
+    rd.flatten()
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .filter(|e| is_jar(&e.file_name().to_string_lossy()))
+        .count() as u32
 }
 
 fn has_saves(game: &Path) -> bool {
     !subdirs(&game.join("saves")).is_empty()
 }
 
-fn finish(launcher: Launcher, name: String, dir: &Path, game: &Path, minecraft: String, loader: Result<LoaderSpec>) -> DetectedInstance {
+fn finish(
+    launcher: Launcher,
+    name: String,
+    dir: &Path,
+    game: &Path,
+    minecraft: String,
+    loader: Result<LoaderSpec>,
+) -> DetectedInstance {
     let (loader, unsupported) = match loader {
         Ok(l) => (l, None),
         Err(e) => (LoaderSpec { loader: Loader::Vanilla, version: String::new() }, Some(e.to_string())),
@@ -201,10 +211,13 @@ fn read_prism(dir: &Path) -> Option<DetectedInstance> {
     let cfg = String::from_utf8_lossy(&read_limited(&dir.join("instance.cfg"), MAX_META_BYTES)?).into_owned();
     let pack = read_json(&dir.join("mmc-pack.json"))?;
     let comps = pack.get("components")?.as_array()?;
-    let version_of = |uid: &str| comps.iter().find(|c| str_of(c, "uid") == Some(uid)).and_then(|c| str_of(c, "version")).map(str::to_string);
+    let version_of = |uid: &str| {
+        comps.iter().find(|c| str_of(c, "uid") == Some(uid)).and_then(|c| str_of(c, "version")).map(str::to_string)
+    };
     let minecraft = version_of("net.minecraft")?;
     let loader = prism_loader(&version_of, &minecraft);
-    let name = ini_value(&cfg, "name").unwrap_or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let name = ini_value(&cfg, "name")
+        .unwrap_or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let game = prism_game_dir(dir);
     Some(finish(Launcher::Prism, name, dir, &game, minecraft, loader))
 }
@@ -226,7 +239,9 @@ fn prism_loader(version_of: &dyn Fn(&str) -> Option<String>, minecraft: &str) ->
             return loader_from_name(name, &v, minecraft);
         }
     }
-    for (uid, label) in [("com.mumfrey.liteloader", "LiteLoader"), ("net.legacyfabric.legacy-fabric-loader", "Legacy Fabric")] {
+    for (uid, label) in
+        [("com.mumfrey.liteloader", "LiteLoader"), ("net.legacyfabric.legacy-fabric-loader", "Legacy Fabric")]
+    {
         if version_of(uid).is_some() {
             return Err(Error::Invalid(format!("le loader « {label} » n'est pas géré par Cubelink")));
         }
@@ -260,7 +275,8 @@ fn read_curseforge(dir: &Path) -> Option<DetectedInstance> {
         None => Ok(LoaderSpec { loader: Loader::Vanilla, version: String::new() }),
         Some(id) => cf_loader(id, base.and_then(|b| str_of(b, "forgeVersion")), &minecraft),
     };
-    let name = str_of(&j, "name").map(str::to_string).or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))?;
+    let name =
+        str_of(&j, "name").map(str::to_string).or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))?;
     Some(finish(Launcher::Curseforge, name, dir, dir, minecraft, loader))
 }
 
@@ -366,7 +382,11 @@ fn scan_curseforge_dir(instances: &Path) -> Vec<DetectedInstance> {
 
 fn dedup(list: Vec<DetectedInstance>) -> Vec<DetectedInstance> {
     let mut seen = BTreeSet::new();
-    list.into_iter().filter(|d| seen.insert((d.launcher as u8, fs::canonicalize(&d.path).unwrap_or_else(|_| PathBuf::from(&d.path))))).collect()
+    list.into_iter()
+        .filter(|d| {
+            seen.insert((d.launcher as u8, fs::canonicalize(&d.path).unwrap_or_else(|_| PathBuf::from(&d.path))))
+        })
+        .collect()
 }
 
 /// Cherche les instances dans les dossiers habituels des trois lanceurs. Un dossier absent est ignoré sans erreur.
@@ -421,7 +441,9 @@ pub fn scan_folder(path: &Path) -> Vec<DetectedInstance> {
         // Un profil Modrinth choisi seul : `<racine>/profiles/<profil>`.
         if let (Some(profiles), Some(root)) = (path.parent(), path.parent().and_then(Path::parent)) {
             if profiles.file_name().is_some_and(|n| n == "profiles") {
-                out.extend(scan_modrinth(root).into_iter().filter(|d| Path::new(&d.path).file_name() == path.file_name()));
+                out.extend(
+                    scan_modrinth(root).into_iter().filter(|d| Path::new(&d.path).file_name() == path.file_name()),
+                );
             }
         }
     }
@@ -436,10 +458,9 @@ pub fn load_instance(path: &Path, launcher: Launcher) -> Result<DetectedInstance
     let found = match launcher {
         Launcher::Prism => read_prism(path),
         Launcher::Curseforge => read_curseforge(path),
-        Launcher::Modrinth => path
-            .parent()
-            .and_then(Path::parent)
-            .and_then(|root| scan_modrinth(root).into_iter().find(|d| Path::new(&d.path).file_name() == path.file_name())),
+        Launcher::Modrinth => path.parent().and_then(Path::parent).and_then(|root| {
+            scan_modrinth(root).into_iter().find(|d| Path::new(&d.path).file_name() == path.file_name())
+        }),
     };
     found.ok_or_else(|| Error::Invalid("ce dossier n'est pas une instance lisible de ce lanceur".into()))
 }
@@ -456,7 +477,11 @@ struct Planned {
 
 /// Segment de chemin acceptable : ce que `safe_join` accepterait, sans caractère de contrôle.
 fn clean_segment(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains([':', '\\', '/', '\0']) && !name.chars().any(|c| c.is_control())
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains([':', '\\', '/', '\0'])
+        && !name.chars().any(|c| c.is_control())
 }
 
 /// Fichiers jamais rejoués : verrou de monde en cours d'usage dans l'autre lanceur.
@@ -480,7 +505,10 @@ fn plan_files(game: &Path, max_bytes: u64, cancel: &AtomicBool) -> Result<Vec<Pl
     let mut add = |out: &mut Vec<Planned>, rel: String, src: PathBuf, size: u64, store: bool| -> Result<()> {
         total = total.saturating_add(size);
         if total > max_bytes {
-            return Err(Error::Invalid(format!("l'instance pèse plus de {} Go : import refusé", max_bytes / (1024 * 1024 * 1024))));
+            return Err(Error::Invalid(format!(
+                "l'instance pèse plus de {} Go : import refusé",
+                max_bytes / (1024 * 1024 * 1024)
+            )));
         }
         if out.len() >= MAX_FILES {
             return Err(Error::Invalid("l'instance contient trop de fichiers".into()));
@@ -709,7 +737,10 @@ mod tests {
     fn cf(instances: &Path, dir: &str, name: &str, mc: &str, loader: Option<&str>) -> PathBuf {
         let d = instances.join(dir);
         let base = loader.map(|l| serde_json::json!({"name": l, "minecraftVersion": mc}));
-        w(&d.join("minecraftinstance.json"), serde_json::json!({"name": name, "gameVersion": mc, "baseModLoader": base}).to_string().as_bytes());
+        w(
+            &d.join("minecraftinstance.json"),
+            serde_json::json!({"name": name, "gameVersion": mc, "baseModLoader": base}).to_string().as_bytes(),
+        );
         d
     }
 
@@ -731,8 +762,22 @@ mod tests {
     fn prism_lit_version_loader_nom_et_dossier_de_jeu() {
         let t = tempfile::tempdir().unwrap();
         let i = t.path();
-        prism(i, "a", "Fabric Pack", &[("net.minecraft", "1.21.1"), ("net.fabricmc.intermediary", "1.21.1"), ("net.fabricmc.fabric-loader", "0.16.5")]);
-        prism(i, "b", "Forge Pack", &[("org.lwjgl3", "3.3.1"), ("net.minecraft", "1.20.1"), ("net.minecraftforge", "47.2.0")]);
+        prism(
+            i,
+            "a",
+            "Fabric Pack",
+            &[
+                ("net.minecraft", "1.21.1"),
+                ("net.fabricmc.intermediary", "1.21.1"),
+                ("net.fabricmc.fabric-loader", "0.16.5"),
+            ],
+        );
+        prism(
+            i,
+            "b",
+            "Forge Pack",
+            &[("org.lwjgl3", "3.3.1"), ("net.minecraft", "1.20.1"), ("net.minecraftforge", "47.2.0")],
+        );
         prism(i, "c", "Neo Pack", &[("net.minecraft", "1.21.1"), ("net.neoforged", "21.1.77")]);
         prism(i, "d", "Quilt Pack", &[("net.minecraft", "1.20.4"), ("org.quiltmc.quilt-loader", "0.26.0")]);
         prism(i, "e", "Vanilla", &[("net.minecraft", "1.8.9")]);
@@ -745,7 +790,10 @@ mod tests {
         let list = scan_prism_dir(i);
         let by = |n: &str| list.iter().find(|d| d.name == n).unwrap_or_else(|| panic!("{n}")).clone();
         let a = by("Fabric Pack");
-        assert_eq!((a.minecraft.as_str(), a.loader.clone(), a.mod_count, a.has_saves), ("1.21.1", lone(Loader::Fabric, "0.16.5"), 2, true));
+        assert_eq!(
+            (a.minecraft.as_str(), a.loader.clone(), a.mod_count, a.has_saves),
+            ("1.21.1", lone(Loader::Fabric, "0.16.5"), 2, true)
+        );
         assert_eq!(by("Forge Pack").loader, lone(Loader::Forge, "47.2.0"));
         assert_eq!(by("Neo Pack").loader, lone(Loader::NeoForge, "21.1.77"));
         assert_eq!(by("Quilt Pack").loader, lone(Loader::Quilt, "0.26.0"));
@@ -827,7 +875,11 @@ mod tests {
         w(&root.join("profiles/Pack One/mods/a.jar"), b"a");
         // Profil dont le dossier n'existe plus.
         let c = rusqlite::Connection::open(root.join("app.db")).unwrap();
-        c.execute("INSERT INTO profiles (path, name, game_version, mod_loader) VALUES ('ghost','G','1.21','vanilla')", []).unwrap();
+        c.execute(
+            "INSERT INTO profiles (path, name, game_version, mod_loader) VALUES ('ghost','G','1.21','vanilla')",
+            [],
+        )
+        .unwrap();
         drop(c);
         let before = fs::read(root.join("app.db")).unwrap();
         let list = scan_modrinth(&root);
@@ -843,7 +895,8 @@ mod tests {
         assert_eq!(by("Pack Un").game_dir(), root.join("profiles/Pack One"));
         // Rien n'a été écrit à côté de la base d'origine.
         assert_eq!(fs::read(root.join("app.db")).unwrap(), before);
-        let mut files: Vec<String> = fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut files: Vec<String> =
+            fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         files.sort();
         assert_eq!(files, ["app.db", "profiles"]);
     }
@@ -871,7 +924,11 @@ mod tests {
         let c = rusqlite::Connection::open(root.join("app.db")).unwrap();
         c.pragma_update(None, "journal_mode", "WAL").unwrap();
         c.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
-        c.execute("INSERT INTO profiles (path, name, game_version, mod_loader) VALUES ('q','Neuf','1.20.1','vanilla')", []).unwrap();
+        c.execute(
+            "INSERT INTO profiles (path, name, game_version, mod_loader) VALUES ('q','Neuf','1.20.1','vanilla')",
+            [],
+        )
+        .unwrap();
         fs::create_dir_all(root.join("profiles/q")).unwrap();
         let list = scan_modrinth(&root);
         assert!(list.iter().any(|d| d.name == "Neuf"), "{list:?}");
@@ -889,9 +946,18 @@ mod tests {
         cf(&home.join("curseforge/minecraft/Instances"), "c", "CfWin", "1.20.1", Some("forge-47.2.0"));
         // Linux, natif et Flatpak
         prism(&home.join(".local/share/PrismLauncher/instances"), "l", "PrismLinux", &[("net.minecraft", "1.20.1")]);
-        prism(&home.join(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances"), "f", "PrismFlat", &[("net.minecraft", "1.20.1")]);
-        modrinth_db(&home.join(".var/app/com.modrinth.ModrinthApp/data/ModrinthApp"), &[("m", "ModFlat", "1.21.1", "vanilla", None)]);
-        let roots = Roots { appdata: Some(appdata), home: Some(home.clone()), data_home: Some(home.join(".local/share")) };
+        prism(
+            &home.join(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances"),
+            "f",
+            "PrismFlat",
+            &[("net.minecraft", "1.20.1")],
+        );
+        modrinth_db(
+            &home.join(".var/app/com.modrinth.ModrinthApp/data/ModrinthApp"),
+            &[("m", "ModFlat", "1.21.1", "vanilla", None)],
+        );
+        let roots =
+            Roots { appdata: Some(appdata), home: Some(home.clone()), data_home: Some(home.join(".local/share")) };
         let mut names: Vec<String> = scan_known(&roots).into_iter().map(|d| d.name).collect();
         names.sort();
         assert_eq!(names, ["CfWin", "ModFlat", "ModWin", "PrismFlat", "PrismLinux", "PrismWin"]);
@@ -937,7 +1003,10 @@ mod tests {
         assert!(load_instance(t.path(), Launcher::Prism).is_err(), "dossier quelconque");
         let mr = t.path().join("M");
         modrinth_db(&mr, &[("a", "A", "1.21.1", "fabric", Some("0.16.5"))]);
-        assert_eq!(load_instance(&mr.join("profiles/a"), Launcher::Modrinth).unwrap().loader, lone(Loader::Fabric, "0.16.5"));
+        assert_eq!(
+            load_instance(&mr.join("profiles/a"), Launcher::Modrinth).unwrap().loader,
+            lone(Loader::Fabric, "0.16.5")
+        );
     }
 
     // ----- import -----
@@ -957,7 +1026,12 @@ mod tests {
         fs::create_dir_all(&store).unwrap();
         let index = StoreIndex::open(t.path().join("index.db")).unwrap();
         let instances = InstanceStore::new(t.path().join("instances"));
-        let src = prism(&t.path().join("prism/instances"), "pack", "Mon Pack", &[("net.minecraft", "1.21.1"), ("net.fabricmc.fabric-loader", "0.16.5")]);
+        let src = prism(
+            &t.path().join("prism/instances"),
+            "pack",
+            "Mon Pack",
+            &[("net.minecraft", "1.21.1"), ("net.fabricmc.fabric-loader", "0.16.5")],
+        );
         let g = src.join("minecraft");
         w(&g.join("mods/sodium.jar"), b"jar sodium");
         w(&g.join("mods/lithium.jar.disabled"), b"jar lithium");
@@ -1039,10 +1113,17 @@ mod tests {
         assert!(same_file(&obj, &g.join("mods/sodium.jar")));
         assert!(same_file(&obj, &g.join("mods/dup.jar")), "deux jars identiques : un seul objet");
         assert!(!same_file(&sg.join("mods/sodium.jar"), &g.join("mods/sodium.jar")));
-        assert!(same_file(&e.store.join(object_rel_path(&crate::store::hash::sha256_file(&g.join("resourcepacks/pack.zip")).unwrap()).unwrap()), &g.join("resourcepacks/pack.zip")));
+        assert!(same_file(
+            &e.store.join(
+                object_rel_path(&crate::store::hash::sha256_file(&g.join("resourcepacks/pack.zip")).unwrap()).unwrap()
+            ),
+            &g.join("resourcepacks/pack.zip")
+        ));
         assert_eq!(e.index.get(&sha).unwrap().unwrap().refs, 2);
         // Ce que le jeu réécrit est copié, jamais lié (et le fichier d'options d'un shader aussi).
-        for rel in ["config/sodium.json", "saves/Monde/level.dat", "options.txt", "servers.dat", "shaderpacks/bsl.zip.txt"] {
+        for rel in
+            ["config/sodium.json", "saves/Monde/level.dat", "options.txt", "servers.dat", "shaderpacks/bsl.zip.txt"]
+        {
             assert!(!same_file(&sg.join(rel), &g.join(rel)), "{rel}");
         }
         fs::write(g.join("options.txt"), b"fov:110").unwrap();
@@ -1076,7 +1157,16 @@ mod tests {
         let s = seen.clone();
         let det = load_instance(&e.src, Launcher::Prism).unwrap();
         let prog: FilesProgress = Arc::new(move |d, t| s.lock().unwrap().push((d, t)));
-        import_instance(&det, &ImportParams::default(), &e.instances, &e.store, &e.index, Some(prog), Arc::new(AtomicBool::new(false))).unwrap();
+        import_instance(
+            &det,
+            &ImportParams::default(),
+            &e.instances,
+            &e.store,
+            &e.index,
+            Some(prog),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
         let v = seen.lock().unwrap().clone();
         assert!(v.windows(2).all(|p| p[0].0 <= p[1].0));
         assert_eq!(v.last().unwrap().0, v.last().unwrap().1);
@@ -1109,7 +1199,15 @@ mod tests {
     fn annule_avant_de_commencer_ne_cree_rien() {
         let e = env();
         let det = load_instance(&e.src, Launcher::Prism).unwrap();
-        let r = import_instance(&det, &ImportParams::default(), &e.instances, &e.store, &e.index, None, Arc::new(AtomicBool::new(true)));
+        let r = import_instance(
+            &det,
+            &ImportParams::default(),
+            &e.instances,
+            &e.store,
+            &e.index,
+            None,
+            Arc::new(AtomicBool::new(true)),
+        );
         assert!(matches!(r, Err(Error::Cancelled)));
         assert!(e.instances.list().is_empty());
     }
@@ -1122,7 +1220,15 @@ mod tests {
         assert!(e.instances.list().is_empty());
         let mut det = load_instance(&e.src, Launcher::Prism).unwrap();
         det.unsupported = Some("le loader « liteloader » n'est pas géré par Cubelink".into());
-        let r = import_instance(&det, &ImportParams::default(), &e.instances, &e.store, &e.index, None, Arc::new(AtomicBool::new(false)));
+        let r = import_instance(
+            &det,
+            &ImportParams::default(),
+            &e.instances,
+            &e.store,
+            &e.index,
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
         assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains("liteloader")));
         assert!(e.instances.list().is_empty());
     }
@@ -1192,7 +1298,16 @@ mod tests {
         fs::create_dir_all(&store).unwrap();
         let index = StoreIndex::open(t.path().join("i.db")).unwrap();
         let det = load_instance(&d, Launcher::Prism).unwrap();
-        let i = import_instance(&det, &ImportParams::default(), &instances, &store, &index, None, Arc::new(AtomicBool::new(false))).unwrap();
+        let i = import_instance(
+            &det,
+            &ImportParams::default(),
+            &instances,
+            &store,
+            &index,
+            None,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
         assert_eq!(i.mod_count, 0);
     }
 
@@ -1211,7 +1326,18 @@ mod tests {
         modrinth_db(&mr, &[("p", "Mr Pack", "1.21.1", "neoforge", Some("21.1.77"))]);
         w(&mr.join("profiles/p/mods/b.jar"), b"b");
         w(&mr.join("profiles/p/profile.json"), b"ne pas importer");
-        let go = |d: DetectedInstance| import_instance(&d, &ImportParams::default(), &instances, &store, &index, None, Arc::new(AtomicBool::new(false))).unwrap();
+        let go = |d: DetectedInstance| {
+            import_instance(
+                &d,
+                &ImportParams::default(),
+                &instances,
+                &store,
+                &index,
+                None,
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        };
         let a = go(load_instance(&c, Launcher::Curseforge).unwrap());
         let b = go(load_instance(&mr.join("profiles/p"), Launcher::Modrinth).unwrap());
         assert_eq!((a.loader.clone(), a.mod_count), (lone(Loader::Forge, "47.2.0"), 1));

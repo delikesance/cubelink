@@ -155,9 +155,7 @@ pub(crate) mod sig_list {
         if raw.len() > super::MAX_MEMBERS {
             return Err(D::Error::custom("trop de signatures"));
         }
-        raw.into_iter()
-            .map(|(k, sig)| Ok((super::decode_array::<32>(&k).map_err(D::Error::custom)?, sig)))
-            .collect()
+        raw.into_iter().map(|(k, sig)| Ok((super::decode_array::<32>(&k).map_err(D::Error::custom)?, sig))).collect()
     }
 }
 
@@ -721,7 +719,11 @@ impl GroupState {
             GroupOp::SetGovernance { at } => {
                 if signers.contains(&self.creator) {
                     // Le créateur cède lui-même ; ses signatures ne se mélangent pas à celles d'une prise de pouvoir.
-                    return if signers.len() == 1 { Ok(()) } else { Err(ModelError::NotAuthorized { have: signers.len(), need: 1 }) };
+                    return if signers.len() == 1 {
+                        Ok(())
+                    } else {
+                        Err(ModelError::NotAuthorized { have: signers.len(), need: 1 })
+                    };
                 }
                 if !self.creator_dormant(*at) {
                     return Err(ModelError::CreatorNotDormant);
@@ -1031,16 +1033,10 @@ mod tests {
         assert_eq!(SignedOp::create(&c, GroupId([1; 16]), "a\nb", pack(), &none).unwrap_err(), ModelError::InvalidName);
         let mut bad = pack();
         bad.manifest_hash = "XYZ".into();
-        assert!(matches!(
-            SignedOp::create(&c, GroupId([1; 16]), "ok", bad, &none),
-            Err(ModelError::InvalidPack(_))
-        ));
+        assert!(matches!(SignedOp::create(&c, GroupId([1; 16]), "ok", bad, &none), Err(ModelError::InvalidPack(_))));
         let mut bad = pack();
         bad.loader.version.clear();
-        assert!(matches!(
-            SignedOp::create(&c, GroupId([1; 16]), "ok", bad, &none),
-            Err(ModelError::InvalidPack(_))
-        ));
+        assert!(matches!(SignedOp::create(&c, GroupId([1; 16]), "ok", bad, &none), Err(ModelError::InvalidPack(_))));
         // 64 membres : le créateur plus 63 autres passe, 64 autres non.
         let many = |n: u8| (10..10 + n).map(pk).collect::<BTreeSet<_>>();
         assert!(SignedOp::create(&c, GroupId([1; 16]), "ok", pack(), &many(63)).is_ok());
@@ -1095,10 +1091,7 @@ mod tests {
         assert_eq!(replay(&ops).unwrap(), st);
         // Doublon, retrait du créateur.
         assert_eq!(st.validate_op(&GroupOp::AddMember { key: pk(4) }), Err(ModelError::AlreadyMember));
-        assert_eq!(
-            st.validate_op(&GroupOp::RemoveMember { key: pk(1) }),
-            Err(ModelError::CannotRemoveCreator)
-        );
+        assert_eq!(st.validate_op(&GroupOp::RemoveMember { key: pk(1) }), Err(ModelError::CannotRemoveCreator));
         assert_eq!(st.validate_op(&GroupOp::RemoveMember { key: pk(9) }), Err(ModelError::NotMember));
         let rm = st.sign_single(GroupOp::RemoveMember { key: pk(3) }, &key(1)).unwrap();
         push(&mut ops, &mut st, rm);
@@ -1213,8 +1206,14 @@ mod tests {
         run(&mut ops, &mut st, cw(pk(1), vid(5)), &[2, 3]).unwrap();
         assert_eq!((st.epoch, st.governance), (1, Governance::Creator));
         // Retirer le créateur, inviter, changer le modpack : toujours réservé au créateur.
-        assert_eq!(run(&mut ops, &mut st, GroupOp::RemoveMember { key: pk(1) }, &[2, 3]).unwrap_err(), ModelError::CannotRemoveCreator);
-        assert!(matches!(run(&mut ops, &mut st, GroupOp::AddMember { key: pk(9) }, &[2, 3]), Err(ModelError::NotAuthorized { .. })));
+        assert_eq!(
+            run(&mut ops, &mut st, GroupOp::RemoveMember { key: pk(1) }, &[2, 3]).unwrap_err(),
+            ModelError::CannotRemoveCreator
+        );
+        assert!(matches!(
+            run(&mut ops, &mut st, GroupOp::AddMember { key: pk(9) }, &[2, 3]),
+            Err(ModelError::NotAuthorized { .. })
+        ));
         // Passer à la majorité : refusé avant 30 jours après la décision, accepté ensuite.
         let early = GroupOp::SetGovernance { at: T0 + MIN_ABSENCE_SECS + DORMANCY_SECS - 1 };
         assert_eq!(run(&mut ops, &mut st, early, &[2, 3]).unwrap_err(), ModelError::CreatorNotDormant);
@@ -1234,7 +1233,12 @@ mod tests {
     fn le_createur_cede_seul_et_une_absence_trop_courte_est_refusee() {
         let (mut ops, mut st) = chain_start(&[1, 2, 3]);
         // Moins de 7 jours sans signe de vie : refusé dès la validation, signé ou non.
-        let short = GroupOp::ContinueWithout { absent: pk(3), base_version: vid(1), absent_since: T0, at: T0 + MIN_ABSENCE_SECS - 1 };
+        let short = GroupOp::ContinueWithout {
+            absent: pk(3),
+            base_version: vid(1),
+            absent_since: T0,
+            at: T0 + MIN_ABSENCE_SECS - 1,
+        };
         assert_eq!(st.validate_op(&short).unwrap_err(), ModelError::AbsenceTooShort);
         assert_eq!(Proposal::new(&st, short).unwrap_err(), ModelError::AbsenceTooShort);
         // Un horodatage qui déborde ne contourne pas la règle.
@@ -1263,15 +1267,9 @@ mod tests {
         assert_eq!(st2.governance, Governance::Creator);
         assert_eq!(st2.epoch, 1);
         // Absent inconnu ou groupe d'un seul membre.
-        assert_eq!(
-            st.validate_op(&cw(pk(9), vid(1))),
-            Err(ModelError::NotMember)
-        );
+        assert_eq!(st.validate_op(&cw(pk(9), vid(1))), Err(ModelError::NotMember));
         let solo = group(&[1]);
-        assert_eq!(
-            solo.validate_op(&cw(pk(1), vid(1))),
-            Err(ModelError::NeedsTwoMembers)
-        );
+        assert_eq!(solo.validate_op(&cw(pk(1), vid(1))), Err(ModelError::NeedsTwoMembers));
     }
 
     #[test]
@@ -1297,10 +1295,7 @@ mod tests {
     #[test]
     fn pack_update_requires_change_and_valid_pack() {
         let (_, st) = chain_start(&[1, 2]);
-        assert_eq!(
-            st.validate_op(&GroupOp::PackUpdate { pack: pack() }),
-            Err(ModelError::PackUnchanged)
-        );
+        assert_eq!(st.validate_op(&GroupOp::PackUpdate { pack: pack() }), Err(ModelError::PackUnchanged));
         let mut np = pack();
         np.manifest_hash = "cd".repeat(32);
         let signed = st.sign_single(GroupOp::PackUpdate { pack: np.clone() }, &key(1)).unwrap();
@@ -1308,10 +1303,7 @@ mod tests {
         st2.apply(&signed).unwrap();
         assert_eq!(st2.pack, np);
         np.minecraft = String::new();
-        assert!(matches!(
-            st.validate_op(&GroupOp::PackUpdate { pack: np }),
-            Err(ModelError::InvalidPack(_))
-        ));
+        assert!(matches!(st.validate_op(&GroupOp::PackUpdate { pack: np }), Err(ModelError::InvalidPack(_))));
     }
 
     #[test]
@@ -1423,7 +1415,8 @@ mod tests {
         v["sigs"] = serde_json::Value::Array((0..65).map(|_| good["sigs"][0].clone()).collect());
         assert!(serde_json::from_value::<SignedOp>(v).is_err());
         let mut v = good;
-        v["op"]["members"] = serde_json::Value::Array((0..65u8).map(|i| serde_json::json!(hex::encode([i; 32]))).collect());
+        v["op"]["members"] =
+            serde_json::Value::Array((0..65u8).map(|i| serde_json::json!(hex::encode([i; 32]))).collect());
         assert!(serde_json::from_value::<SignedOp>(v).is_err());
     }
 

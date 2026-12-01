@@ -200,7 +200,8 @@ impl std::fmt::Debug for Outbox {
 
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("entree");
-    let tmp = path.with_file_name(format!(".{name}.tmp-{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64()));
+    let tmp =
+        path.with_file_name(format!(".{name}.tmp-{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64()));
     let run = || -> std::io::Result<()> {
         let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         f.write_all(data)?;
@@ -245,7 +246,15 @@ impl Outbox {
                 Err(why) => skipped.push(format!("{name} : {why}")),
             }
         }
-        Ok(Self { dir, entries: Mutex::new(entries), others: Mutex::new(None), members: Mutex::new(None), drain_lock: tokio::sync::Mutex::new(()), wake: Notify::new(), skipped })
+        Ok(Self {
+            dir,
+            entries: Mutex::new(entries),
+            others: Mutex::new(None),
+            members: Mutex::new(None),
+            drain_lock: tokio::sync::Mutex::new(()),
+            wake: Notify::new(),
+            skipped,
+        })
     }
 
     fn read_entry(path: &Path) -> Result<OutboxEntry, String> {
@@ -307,7 +316,11 @@ impl Outbox {
         self.persist(&entry)?;
         let superseded = {
             let mut map = lock(&self.entries);
-            let old = if entry.version.header.kind == VersionKind::Checkpoint { superseded_checkpoints(&map, &entry) } else { Vec::new() };
+            let old = if entry.version.header.kind == VersionKind::Checkpoint {
+                superseded_checkpoints(&map, &entry)
+            } else {
+                Vec::new()
+            };
             for o in &old {
                 map.remove(o);
             }
@@ -413,7 +426,9 @@ impl Outbox {
     /// (un deuxième appel simultané rend `busy` sans rien faire). Les entrées avancent en parallèle (au plus
     /// [`MAX_PARALLEL_ENTRIES`], la plus ancienne en premier) et, dans une entrée, chaque cible est indépendante.
     pub async fn drain(&self, reachable: &[Arc<dyn Replica>]) -> DrainReport {
-        let Ok(_guard) = self.drain_lock.try_lock() else { return DrainReport { busy: true, pending: self.len(), ..Default::default() } };
+        let Ok(_guard) = self.drain_lock.try_lock() else {
+            return DrainReport { busy: true, pending: self.len(), ..Default::default() };
+        };
         let permits = Arc::new(Semaphore::new(MAX_PARALLEL_ENTRIES));
         let todo: Vec<OutboxEntry> = self.pending().into_iter().filter(|e| e.failed.is_none()).collect();
         let outcomes = join_all(todo.into_iter().map(|entry| {
@@ -561,7 +576,11 @@ fn superseded_checkpoints(map: &BTreeMap<VersionId, OutboxEntry>, new: &OutboxEn
     let mut cur = new.version.header.parent;
     while let Some(p) = cur {
         match map.get(&p) {
-            Some(e) if e.group_id() == new.group_id() && e.version.header.kind == VersionKind::Checkpoint && !out.contains(&p) => {
+            Some(e)
+                if e.group_id() == new.group_id()
+                    && e.version.header.kind == VersionKind::Checkpoint
+                    && !out.contains(&p) =>
+            {
                 out.push(p);
                 cur = e.version.header.parent;
             }
@@ -634,7 +653,9 @@ impl Replica for MemberReplica {
 
     fn push<'a>(&'a self, entry: &'a OutboxEntry) -> BoxFuture<'a, Result<(), PushError>> {
         Box::pin(async move {
-            let conn = HearthConn::connect(&self.endpoint, self.addr.clone()).await.map_err(|e| PushError::new(e.to_string()))?;
+            let conn = HearthConn::connect(&self.endpoint, self.addr.clone())
+                .await
+                .map_err(|e| PushError::new(e.to_string()))?;
             conn.offer_version(&entry.version).await.map_err(|e| PushError::new(e.to_string()))?;
             let group = entry.group_id();
             let id = entry.id();
@@ -952,7 +973,9 @@ mod tests {
 
     /// Un passage qui ne doit pas attendre le membre lent : sinon le test échoue au lieu de bloquer.
     async fn quick(ob: &Outbox, reachable: &[Arc<dyn Replica>]) -> DrainReport {
-        tokio::time::timeout(Duration::from_secs(5), ob.drain(reachable)).await.expect("le passage attend un membre lent")
+        tokio::time::timeout(Duration::from_secs(5), ob.drain(reachable))
+            .await
+            .expect("le passage attend un membre lent")
     }
 
     #[tokio::test]
@@ -963,7 +986,11 @@ mod tests {
         ob.set_others(Arc::new(|_| 2));
         let v = version(g, 1, 1);
         ob.enqueue(v.clone()).unwrap();
-        let (a, b, slow) = (Scripted::new("a", g, Behavior::Ok), Scripted::new("b", g, Behavior::Ok), Scripted::new("lent", g, Behavior::Hang));
+        let (a, b, slow) = (
+            Scripted::new("a", g, Behavior::Ok),
+            Scripted::new("b", g, Behavior::Ok),
+            Scripted::new("lent", g, Behavior::Hang),
+        );
         let r = quick(&ob, &[slow.dynr(), a.dynr(), b.dynr()]).await;
         assert_eq!(r.delivered, vec![v.id()]);
         assert!(ob.is_empty());
@@ -1035,7 +1062,8 @@ mod tests {
         let (v1, v2) = (version(g1, 1, 1), version(g2, 1, 2));
         ob.enqueue(v1.clone()).unwrap();
         ob.enqueue(v2.clone()).unwrap();
-        let reach = vec![Scripted::new("lent", g1, Behavior::Hang).dynr(), Scripted::new("vif", g2, Behavior::Ok).dynr()];
+        let reach =
+            vec![Scripted::new("lent", g1, Behavior::Hang).dynr(), Scripted::new("vif", g2, Behavior::Ok).dynr()];
         let ob2 = ob.clone();
         let pass = tokio::spawn(async move { ob2.drain(&reach).await });
         for _ in 0..100 {
@@ -1086,7 +1114,11 @@ mod tests {
         ob.set_others(Arc::new(|_| 3)); // quorum 2 parmi 3 autres
         let v = version(g, 1, 1);
         ob.enqueue(v.clone()).unwrap();
-        let (a, b, c) = (Scripted::new("a", g, Behavior::Refuse), Scripted::new("b", g, Behavior::Ok), Scripted::new("c", g, Behavior::Fail));
+        let (a, b, c) = (
+            Scripted::new("a", g, Behavior::Refuse),
+            Scripted::new("b", g, Behavior::Ok),
+            Scripted::new("c", g, Behavior::Fail),
+        );
         quick(&ob, &[a.dynr(), b.dynr(), c.dynr()]).await;
         assert!(ob.pending()[0].failed.is_none());
         *lock(&c.behavior) = Behavior::Ok;
@@ -1120,7 +1152,10 @@ mod tests {
         ob.enqueue(c1.clone()).unwrap();
         ob.enqueue(c2.clone()).unwrap();
         assert!(!ob.contains(&c1.id()) && ob.contains(&c2.id()));
-        assert!(!tmp.path().join(format!("{}.json", c1.id())).exists(), "le fichier de l'ancien point de reprise est supprimé");
+        assert!(
+            !tmp.path().join(format!("{}.json", c1.id())).exists(),
+            "le fichier de l'ancien point de reprise est supprimé"
+        );
         ob.enqueue(c3.clone()).unwrap();
         assert_eq!(ob.len(), 2);
         assert!(ob.contains(&c3.id()) && ob.contains(&alien.id()));
@@ -1182,7 +1217,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let g = GroupId([1; 16]);
         let v = version(g, 1, 1);
-        let old = serde_json::json!({ "version": v, "queued_at": 5, "delivered": [], "attempts": 2, "last_error": "x" });
+        let old =
+            serde_json::json!({ "version": v, "queued_at": 5, "delivered": [], "attempts": 2, "last_error": "x" });
         fs::write(tmp.path().join(format!("{}.json", v.id())), serde_json::to_vec(&old).unwrap()).unwrap();
         let ob = Outbox::open(tmp.path()).unwrap();
         assert!(ob.skipped().is_empty());

@@ -72,7 +72,14 @@ fn mk_tok(s: &str, digit: bool) -> Tok {
 
 fn parse_snapshot(s: &str) -> Option<Ver> {
     let b = s.as_bytes();
-    if b.len() == 6 && b[0].is_ascii_digit() && b[1].is_ascii_digit() && b[2] == b'w' && b[3].is_ascii_digit() && b[4].is_ascii_digit() && b[5].is_ascii_lowercase() {
+    if b.len() == 6
+        && b[0].is_ascii_digit()
+        && b[1].is_ascii_digit()
+        && b[2] == b'w'
+        && b[3].is_ascii_digit()
+        && b[4].is_ascii_digit()
+        && b[5].is_ascii_lowercase()
+    {
         let y = s[0..2].parse().ok()?;
         let w = s[3..5].parse().ok()?;
         return Some(Ver::Snapshot(y, w, b[5] as char));
@@ -196,7 +203,10 @@ fn fabric_cmp(tok: &str, v: &Ver) -> Option<bool> {
     if is_wild(tok) {
         return Some(true);
     }
-    let (op, rest) = ["<=", ">=", "<", ">", "=", "~", "^"].iter().find_map(|p| tok.strip_prefix(p).map(|r| (*p, r))).unwrap_or(("", tok));
+    let (op, rest) = ["<=", ">=", "<", ">", "=", "~", "^"]
+        .iter()
+        .find_map(|p| tok.strip_prefix(p).map(|r| (*p, r)))
+        .unwrap_or(("", tok));
     let segs: Vec<&str> = rest.split('.').collect();
     if segs.iter().any(|s| is_wild(s)) {
         let keep: Vec<&str> = segs.iter().take_while(|s| !is_wild(s)).copied().collect();
@@ -333,7 +343,11 @@ pub fn same_family(range: &str, version: &str) -> bool {
         _ => false,
     };
     maven_intervals(range).is_some_and(|ivs| {
-        ivs.iter().any(|iv| iv.exact.as_deref().is_some_and(fam) || iv.lo.as_ref().is_some_and(|(v, _)| fam(v)) || iv.hi.as_ref().is_some_and(|(v, _)| fam(v)))
+        ivs.iter().any(|iv| {
+            iv.exact.as_deref().is_some_and(fam)
+                || iv.lo.as_ref().is_some_and(|(v, _)| fam(v))
+                || iv.hi.as_ref().is_some_and(|(v, _)| fam(v))
+        })
     })
 }
 
@@ -347,7 +361,8 @@ fn fabric_intervals(range: &str) -> Option<Vec<Interval>> {
             if is_wild(t) {
                 continue;
             }
-            let (op, rest) = ["<=", ">=", "<", ">", "="].iter().find_map(|p| t.strip_prefix(p).map(|r| (*p, r))).unwrap_or(("", t));
+            let (op, rest) =
+                ["<=", ">=", "<", ">", "="].iter().find_map(|p| t.strip_prefix(p).map(|r| (*p, r))).unwrap_or(("", t));
             if rest.is_empty() || rest.starts_with(['~', '^']) || rest.split('.').any(is_wild) {
                 return None;
             }

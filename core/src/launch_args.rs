@@ -385,7 +385,13 @@ pub fn build_command(spec: &LaunchSpec) -> Result<LaunchCommand> {
         }
     }
 
-    Ok(LaunchCommand { program: spec.java_path.clone(), args, cwd: spec.game_dir.clone(), hide_first_window: false, sensitive })
+    Ok(LaunchCommand {
+        program: spec.java_path.clone(),
+        args,
+        cwd: spec.game_dir.clone(),
+        hide_first_window: false,
+        sensitive,
+    })
 }
 
 #[cfg(test)]
@@ -473,14 +479,43 @@ mod tests {
     #[test]
     fn modern_121_windows_reference() {
         let cmd = build_command(&spec(LaunchVersion::Vanilla(v121()), online(), Os::Windows)).unwrap();
-        let cp = format!("{};{};{};client.jar", lib("a/one/1/one-1.jar"), lib("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar"), lib("b/two/2/two-2.jar"));
+        let cp = format!(
+            "{};{};{};client.jar",
+            lib("a/one/1/one-1.jar"),
+            lib("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar"),
+            lib("b/two/2/two-2.jar")
+        );
         let expected = strs(&[
-            "-Xms512M", "-Xmx4096M", "-XX:+UseG1GC", "-XX:HeapDumpPath=dump.heapdump",
-            "-Djava.library.path=nat", "-Dminecraft.launcher.brand=Cubelink", "-Dminecraft.launcher.version=0.1",
-            "-cp", &cp, "net.minecraft.client.main.Main",
-            "--username", "Steve", "--version", "1.21", "--gameDir", "gd", "--assetsDir", "assets",
-            "--assetIndex", "17", "--uuid", "u-1", "--accessToken", "SECRET-TOKEN", "--xuid", "0",
-            "--userType", "msa", "--versionType", "release",
+            "-Xms512M",
+            "-Xmx4096M",
+            "-XX:+UseG1GC",
+            "-XX:HeapDumpPath=dump.heapdump",
+            "-Djava.library.path=nat",
+            "-Dminecraft.launcher.brand=Cubelink",
+            "-Dminecraft.launcher.version=0.1",
+            "-cp",
+            &cp,
+            "net.minecraft.client.main.Main",
+            "--username",
+            "Steve",
+            "--version",
+            "1.21",
+            "--gameDir",
+            "gd",
+            "--assetsDir",
+            "assets",
+            "--assetIndex",
+            "17",
+            "--uuid",
+            "u-1",
+            "--accessToken",
+            "SECRET-TOKEN",
+            "--xuid",
+            "0",
+            "--userType",
+            "msa",
+            "--versionType",
+            "release",
         ]);
         assert_eq!(cmd.args, expected);
         assert_eq!(cmd.cwd, PathBuf::from("gd"));
@@ -513,12 +548,33 @@ mod tests {
         let cmd = build_command(&sp).unwrap();
         let cp = format!("{}:client.jar", lib("a/one/1/one-1.jar"));
         let expected = strs(&[
-            "-Xms512M", "-Xmx4096M", "-XX:+UseG1GC", "-Djava.library.path=nat",
-            "-Dminecraft.launcher.brand=Cubelink", "-Dminecraft.launcher.version=0.1",
-            "-cp", &cp, "net.minecraft.client.main.Main",
-            "--username", "Steve", "--version", "1.12.2", "--gameDir", "/g d", "--assetsDir", "assets",
-            "--assetIndex", "1.12", "--uuid", "u-1", "--accessToken", "SECRET-TOKEN",
-            "--userType", "msa", "--versionType", "release",
+            "-Xms512M",
+            "-Xmx4096M",
+            "-XX:+UseG1GC",
+            "-Djava.library.path=nat",
+            "-Dminecraft.launcher.brand=Cubelink",
+            "-Dminecraft.launcher.version=0.1",
+            "-cp",
+            &cp,
+            "net.minecraft.client.main.Main",
+            "--username",
+            "Steve",
+            "--version",
+            "1.12.2",
+            "--gameDir",
+            "/g d",
+            "--assetsDir",
+            "assets",
+            "--assetIndex",
+            "1.12",
+            "--uuid",
+            "u-1",
+            "--accessToken",
+            "SECRET-TOKEN",
+            "--userType",
+            "msa",
+            "--versionType",
+            "release",
         ]);
         assert_eq!(cmd.args, expected);
     }
@@ -560,13 +616,36 @@ mod tests {
         );
         // L'argument jvm du loader est placé après `-cp ${classpath}` (vanilla d'abord, loader ensuite).
         let expected = strs(&[
-            "-Xms512M", "-Xmx4096M", "-XX:+UseG1GC",
-            "-Djava.library.path=nat", "-Dminecraft.launcher.brand=Cubelink", "-Dminecraft.launcher.version=0.1",
-            "-cp", &cp, "-DFabricMcEmu= net.minecraft.client.main.Main ",
+            "-Xms512M",
+            "-Xmx4096M",
+            "-XX:+UseG1GC",
+            "-Djava.library.path=nat",
+            "-Dminecraft.launcher.brand=Cubelink",
+            "-Dminecraft.launcher.version=0.1",
+            "-cp",
+            &cp,
+            "-DFabricMcEmu= net.minecraft.client.main.Main ",
             "net.fabricmc.loader.impl.launch.knot.KnotClient",
-            "--username", "Alex", "--version", "fabric-loader-0.16.5-1.21", "--gameDir", "gd", "--assetsDir", "assets",
-            "--assetIndex", "17", "--uuid", "u-2", "--accessToken", "0", "--xuid", "0",
-            "--userType", "legacy", "--versionType", "release",
+            "--username",
+            "Alex",
+            "--version",
+            "fabric-loader-0.16.5-1.21",
+            "--gameDir",
+            "gd",
+            "--assetsDir",
+            "assets",
+            "--assetIndex",
+            "17",
+            "--uuid",
+            "u-2",
+            "--accessToken",
+            "0",
+            "--xuid",
+            "0",
+            "--userType",
+            "legacy",
+            "--versionType",
+            "release",
         ]);
         assert_eq!(cmd.args, expected);
     }
@@ -610,7 +689,10 @@ mod tests {
     #[test]
     fn missing_arguments_and_zero_ram_are_invalid() {
         let v = vanilla(json!({}));
-        assert!(matches!(build_command(&spec(LaunchVersion::Vanilla(v), offline(), Os::Linux)), Err(Error::Invalid(_))));
+        assert!(matches!(
+            build_command(&spec(LaunchVersion::Vanilla(v), offline(), Os::Linux)),
+            Err(Error::Invalid(_))
+        ));
         let mut sp = spec(LaunchVersion::Vanilla(v121()), offline(), Os::Linux);
         sp.ram_mb = 0;
         assert!(matches!(build_command(&sp), Err(Error::Invalid(_))));
@@ -626,7 +708,16 @@ mod tests {
 
     #[test]
     fn version_quick_play() {
-        for v in ["1.20", "1.20.1", "1.21.1", "26.1", "1.20.1-forge-47.2.0", "fabric-loader-0.16.5-1.21.1", "neoforge-21.1.77", "24w14a"] {
+        for v in [
+            "1.20",
+            "1.20.1",
+            "1.21.1",
+            "26.1",
+            "1.20.1-forge-47.2.0",
+            "fabric-loader-0.16.5-1.21.1",
+            "neoforge-21.1.77",
+            "24w14a",
+        ] {
             assert!(supports_quick_play(v), "{v}");
         }
         for v in ["1.19.4", "1.12.2", "1.7.10", "1.16.5-forge-36.2.39", "fabric-loader-0.14.0-1.18.2"] {

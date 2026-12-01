@@ -14,7 +14,7 @@ use core_lib::manifest::{build_manifest, pack_pin_hash, ManifestOptions};
 use core_lib::types::{
     HearthCard, HearthDetail, HearthExport, HearthHostPrompt, HearthInvite, HearthRamWarning, HearthWorld, Instance,
 };
-use p2p_lib::hearth::model::{GroupOp, GroupId, PackPin};
+use p2p_lib::hearth::model::{GroupId, GroupOp, PackPin};
 use p2p_lib::hearth::version::{VersionId, VersionKind};
 use p2p_lib::presence::PeerKey;
 use serde::Serialize;
@@ -22,7 +22,8 @@ use tauri::State;
 
 use crate::error::{sanitize, user_msg};
 use crate::hearth::{
-    key_hex, parse_key, Begin, HearthRuntime, HostParams, LeaveError, Play, StopMode, EULA_REQUIRED, HOST_STEPS, JOIN_STEPS, LEAVE_FLUSH_WAIT,
+    key_hex, parse_key, Begin, HearthRuntime, HostParams, LeaveError, Play, StopMode, EULA_REQUIRED, HOST_STEPS,
+    JOIN_STEPS, LEAVE_FLUSH_WAIT,
 };
 use crate::state::AppState;
 
@@ -56,7 +57,9 @@ impl AppState {
     pub async fn hearth_detail(&self, id: &str) -> Result<HearthDetail, String> {
         let g = gid(id)?;
         let rt = self.hearth.clone();
-        tokio::task::spawn_blocking(move || rt.detail(&g)).await.map_err(|_| "lecture du groupe interrompue".to_string())?
+        tokio::task::spawn_blocking(move || rt.detail(&g))
+            .await
+            .map_err(|_| "lecture du groupe interrompue".to_string())?
     }
 
     /// Mondes d'une instance, avec leur taille, pour la création d'un groupe.
@@ -167,7 +170,8 @@ impl AppState {
                 let dest = rt.server_dir(&g).join("world");
                 let (src_dir, save2, dest2) = (game_dir.clone(), save, dest.clone());
                 tokio::task::spawn_blocking(move || {
-                    std::fs::create_dir_all(dest2.parent().unwrap_or(&dest2)).map_err(|_| "impossible de créer le dossier du groupe".to_string())?;
+                    std::fs::create_dir_all(dest2.parent().unwrap_or(&dest2))
+                        .map_err(|_| "impossible de créer le dossier du groupe".to_string())?;
                     world::copy_instance_save(&src_dir, &save2, &dest2).map_err(|e| user_msg(&e)).map(|_| ())
                 })
                 .await
@@ -281,7 +285,10 @@ impl AppState {
     pub async fn hearth_vote(&self, id: &str, proposal_id: &str) -> Result<(), String> {
         self.hearth.require_enabled()?;
         let g = gid(id)?;
-        let p: [u8; 32] = hex::decode(proposal_id).ok().and_then(|b| b.try_into().ok()).ok_or("identifiant de proposition invalide")?;
+        let p: [u8; 32] = hex::decode(proposal_id)
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .ok_or("identifiant de proposition invalide")?;
         self.hearth.vote(g, p).await
     }
 
@@ -357,13 +364,19 @@ impl AppState {
     /// « Exporter en monde solo » (docs/hearth.md § 8) : copie une version complète du monde du groupe dans les mondes de
     /// l'instance liée, sous « <groupe> (export du groupe) », avec ton joueur remis dedans. Sans `version_id` : la version
     /// actuelle, ou la dernière complète sur ce PC.
-    pub async fn hearth_export_solo(self: &Arc<Self>, id: &str, version_id: Option<&str>) -> Result<HearthExport, String> {
+    pub async fn hearth_export_solo(
+        self: &Arc<Self>,
+        id: &str,
+        version_id: Option<&str>,
+    ) -> Result<HearthExport, String> {
         self.hearth.require_enabled()?;
         let g = gid(id)?;
         let rt = self.hearth.clone();
         rt.require_state(&g)?;
-        let version = version_id.map(|v| VersionId::from_hex(v).ok_or("identifiant de version invalide")).transpose()?;
-        let instance = rt.instance_of(&g).ok_or("Choisis d'abord l'instance de ce groupe : l'export s'écrit dans ses mondes.")?;
+        let version =
+            version_id.map(|v| VersionId::from_hex(v).ok_or("identifiant de version invalide")).transpose()?;
+        let instance =
+            rt.instance_of(&g).ok_or("Choisis d'abord l'instance de ce groupe : l'export s'écrit dans ses mondes.")?;
         let saves = self.instances.game_dir(&instance).map_err(|e| user_msg(&e))?.join("saves");
         let uuid = self.auth_status().map(|p| core_lib::auth::accounts::profile_uuid(&p).to_string());
         rt.export_solo(g, version, &saves, uuid).await
@@ -382,7 +395,12 @@ impl AppState {
     }
 
     /// Rejoint la partie de `holder` : tunnel vers son serveur, puis le jeu en `--quickPlayMultiplayer`.
-    pub(crate) async fn hearth_join(self: &Arc<Self>, g: GroupId, instance: &str, holder: PeerKey) -> Result<(), String> {
+    pub(crate) async fn hearth_join(
+        self: &Arc<Self>,
+        g: GroupId,
+        instance: &str,
+        holder: PeerKey,
+    ) -> Result<(), String> {
         let rt = self.hearth.clone();
         rt.set_play(&g, Some(Play::Launching { steps: JOIN_STEPS, index: 0 }));
         self.hearth_check_pack(&g, instance).await?;
@@ -412,7 +430,12 @@ impl AppState {
 
     /// Démarre le serveur sur ce PC et y connecte le jeu. `base` : version de départ imposée (reprise après une partie
     /// mal terminée), sinon la tête.
-    pub(crate) async fn hearth_host(self: &Arc<Self>, g: GroupId, instance: &str, base: Option<VersionId>) -> Result<(), String> {
+    pub(crate) async fn hearth_host(
+        self: &Arc<Self>,
+        g: GroupId,
+        instance: &str,
+        base: Option<VersionId>,
+    ) -> Result<(), String> {
         let rt = self.hearth.clone();
         if !rt.eula_accepted() {
             return Err(EULA_REQUIRED.into());
@@ -525,7 +548,13 @@ impl AppState {
     }
 
     /// Ouvre mon jeu sur mon propre serveur (qui tourne déjà).
-    pub(crate) async fn hearth_launch_client(self: &Arc<Self>, g: GroupId, instance: &str, port: u16, hosting: bool) -> Result<(), String> {
+    pub(crate) async fn hearth_launch_client(
+        self: &Arc<Self>,
+        g: GroupId,
+        instance: &str,
+        port: u16,
+        hosting: bool,
+    ) -> Result<(), String> {
         self.hearth.launcher().launch(self, instance, port).await?;
         self.hearth_watch(g, instance.to_string(), hosting);
         Ok(())
@@ -607,7 +636,10 @@ impl AppState {
                 }
                 let all = async { while stops.join_next().await.is_some() {} };
                 if tokio::time::timeout(SHUTDOWN_BUDGET, all).await.is_err() {
-                    tracing::warn!("l'arrêt des serveurs de groupe a dépassé {} s : la machine s'éteint", SHUTDOWN_BUDGET.as_secs());
+                    tracing::warn!(
+                        "l'arrêt des serveurs de groupe a dépassé {} s : la machine s'éteint",
+                        SHUTDOWN_BUDGET.as_secs()
+                    );
                 }
             }
         }
@@ -631,7 +663,6 @@ impl AppState {
         self.access.close_group(&g);
         self.hearth.set_play(&g, None);
     }
-
 }
 
 fn dir_bytes(root: &std::path::Path) -> u64 {

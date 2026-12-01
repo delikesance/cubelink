@@ -83,7 +83,9 @@ pub fn is_valid_icon(bytes: &[u8]) -> bool {
     if bytes.len() > MAX_ICON_BYTES * 2 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return false;
     }
-    let Ok(reader) = ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png).into_dimensions() else { return false };
+    let Ok(reader) = ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png).into_dimensions() else {
+        return false;
+    };
     let (w, h) = reader;
     w > 0 && h > 0 && w <= MAX_ICON_PX && h <= MAX_ICON_PX
 }
@@ -94,9 +96,13 @@ mod tests {
     use std::time::Duration;
 
     fn png(w: u32, h: u32) -> Vec<u8> {
-        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x * 7) as u8, (y * 5) as u8, ((x ^ y) * 3) as u8, 255]));
+        let img = image::RgbaImage::from_fn(w, h, |x, y| {
+            image::Rgba([(x * 7) as u8, (y * 5) as u8, ((x ^ y) * 3) as u8, 255])
+        });
         let mut out = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut out).write_image(img.as_raw(), w, h, image::ExtendedColorType::Rgba8).unwrap();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(img.as_raw(), w, h, image::ExtendedColorType::Rgba8)
+            .unwrap();
         out
     }
 

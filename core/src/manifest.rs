@@ -121,7 +121,14 @@ pub fn build_manifest_with(
             // Fichier verrouillé par le jeu (partage 32, verrou d'octets 33) ou disparu : jamais bloquant pour le partage.
             Err(Error::Io(e)) if is_locked_or_gone(&e) => {
                 report.skipped.push((rel.clone(), format!("illisible pour l'instant ({e})")));
-                on_progress(&ManifestProgress { path: rel, file_bytes: 0, total_bytes: base, files_done: i + 1, files_total, file_done: true });
+                on_progress(&ManifestProgress {
+                    path: rel,
+                    file_bytes: 0,
+                    total_bytes: base,
+                    files_done: i + 1,
+                    files_total,
+                    file_done: true,
+                });
                 continue;
             }
             Err(e) => return Err(e),
@@ -574,7 +581,17 @@ mod tests {
         };
         let m = build_manifest(&inst(), d.path(), &opts).unwrap();
         for f in &m.files {
-            for bad in ["saves", "logs", "crash-reports", "screenshots", ".cubelink", "options.txt", "servers.dat", "token", ".hidden"] {
+            for bad in [
+                "saves",
+                "logs",
+                "crash-reports",
+                "screenshots",
+                ".cubelink",
+                "options.txt",
+                "servers.dat",
+                "token",
+                ".hidden",
+            ] {
                 assert!(!f.path.contains(bad), "{} ne doit pas être partagé", f.path);
             }
         }
@@ -590,11 +607,16 @@ mod tests {
         let held = fs::File::open(d.path().join("config/utilise.dat")).unwrap();
         let locked = held.try_lock().is_ok();
         let opts = ManifestOptions { include_config: true, ..Default::default() };
-        let (m, report) = build_manifest_with(&inst(), d.path(), &opts, &mut |_| {}).expect("un verrou ne doit pas faire échouer le manifeste");
+        let (m, report) = build_manifest_with(&inst(), d.path(), &opts, &mut |_| {})
+            .expect("un verrou ne doit pas faire échouer le manifeste");
         let p = paths(&m);
         assert!(p.contains(&"config/ok.toml") && p.contains(&"config/c.toml"), "{p:?}");
         assert!(!p.contains(&"config/controlify/profile-1.lock"), "{p:?}");
-        assert!(report.skipped.iter().any(|(f, why)| f.ends_with("profile-1.lock") && why.contains("verrou")), "{:?}", report.skipped);
+        assert!(
+            report.skipped.iter().any(|(f, why)| f.ends_with("profile-1.lock") && why.contains("verrou")),
+            "{:?}",
+            report.skipped
+        );
         if cfg!(windows) && locked {
             assert!(!p.contains(&"config/utilise.dat"), "{p:?}");
             assert!(report.skipped.iter().any(|(f, _)| f == "config/utilise.dat"), "{:?}", report.skipped);
@@ -677,10 +699,31 @@ mod tests {
     fn rejects_hostile_manifests() {
         validate_manifest(&mf(vec![file("mods/a.jar"), file("config/x/y.toml")])).unwrap();
         for p in [
-            "../x", "C:\\x", "C:/x", "mods/../../x", "/etc/passwd", "mods\\a.jar", "mods/a\0.jar", "mods//a.jar",
-            "saves/w/level.dat", "options.txt", "a.jar", "mods/CON", "mods/nul.txt", "mods/COM1.jar", "mods/aux",
-            "mods/a.jar.", "mods/./a.jar", "", "mods/a:b.jar", "config/x.exe", "kubejs/run.BAT", "defaultconfigs/a.ps1",
-            "config/sub/lib.dll", "resourcepacks/s.sh", "mods/a.exe",
+            "../x",
+            "C:\\x",
+            "C:/x",
+            "mods/../../x",
+            "/etc/passwd",
+            "mods\\a.jar",
+            "mods/a\0.jar",
+            "mods//a.jar",
+            "saves/w/level.dat",
+            "options.txt",
+            "a.jar",
+            "mods/CON",
+            "mods/nul.txt",
+            "mods/COM1.jar",
+            "mods/aux",
+            "mods/a.jar.",
+            "mods/./a.jar",
+            "",
+            "mods/a:b.jar",
+            "config/x.exe",
+            "kubejs/run.BAT",
+            "defaultconfigs/a.ps1",
+            "config/sub/lib.dll",
+            "resourcepacks/s.sh",
+            "mods/a.exe",
         ] {
             assert!(validate_manifest(&mf(vec![file(p)])).is_err(), "{p:?} aurait dû être refusé");
         }

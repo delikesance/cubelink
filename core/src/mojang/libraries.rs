@@ -123,10 +123,7 @@ fn rules_allow(rules: Option<&Value>, os: Os, arch: Arch) -> Result<bool> {
     }
     let mut allowed = false;
     for rule in rules {
-        let action = rule
-            .get("action")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid("règle sans `action`"))?;
+        let action = rule.get("action").and_then(Value::as_str).ok_or_else(|| invalid("règle sans `action`"))?;
         let value = match action {
             "allow" => true,
             "deny" | "disallow" => false,
@@ -167,10 +164,7 @@ fn resolve_one(entry: &Value, os: Os, arch: Arch) -> Result<Option<Library>> {
     if !entry.is_object() {
         return Err(invalid("entrée non objet"));
     }
-    let name = entry
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or_else(|| invalid("champ `name` manquant"))?;
+    let name = entry.get("name").and_then(Value::as_str).ok_or_else(|| invalid("champ `name` manquant"))?;
     if !rules_allow(entry.get("rules"), os, arch)? {
         return Ok(None);
     }
@@ -309,7 +303,8 @@ mod tests {
         let arm = json!({"name": "a:b:1", "rules": [{"action": "allow", "os": {"name": "osx", "arch": "arm64"}}]});
         let x86 = json!({"name": "a:c:1", "rules": [{"action": "allow", "os": {"arch": "x86"}}]});
         let feat = json!({"name": "a:d:1", "rules": [{"action": "allow", "features": {"is_demo_user": true}}]});
-        let ver = json!({"name": "a:e:1", "rules": [{"action": "allow", "os": {"name": "windows", "version": "^10\\."}}]});
+        let ver =
+            json!({"name": "a:e:1", "rules": [{"action": "allow", "os": {"name": "windows", "version": "^10\\."}}]});
         let libs = [arm, x86, feat, ver];
         assert_eq!(names(&resolve(&libs, Os::Osx, Arch::Arm64).unwrap()), ["a:b:1"]);
         assert_eq!(names(&resolve(&libs, Os::Windows, Arch::X86).unwrap()), ["a:c:1", "a:e:1"]);
@@ -374,10 +369,7 @@ mod tests {
         let r = resolve(&[lib, plain], Os::Linux, Arch::X86_64).unwrap();
         assert_eq!(r[0].path, "net/fabricmc/fabric-loader/0.16.0/fabric-loader-0.16.0.jar");
         assert_eq!(r[0].url, "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.0/fabric-loader-0.16.0.jar");
-        assert_eq!(
-            r[1].url,
-            "https://libraries.minecraft.net/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar"
-        );
+        assert_eq!(r[1].url, "https://libraries.minecraft.net/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar");
         assert_eq!(r[1].sha1, None);
     }
 

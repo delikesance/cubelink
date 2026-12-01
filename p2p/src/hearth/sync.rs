@@ -40,7 +40,9 @@ use iroh_blobs::api::blobs::{AddPathOptions, BlobStatus, ImportMode};
 use iroh_blobs::format::collection::Collection;
 use iroh_blobs::hashseq::HashSeq;
 use iroh_blobs::protocol::{ChunkRanges, GetRequest};
-use iroh_blobs::provider::events::{AbortReason, ConnectMode, EventMask, EventSender, ObserveMode, ProviderMessage, RequestMode, ThrottleMode};
+use iroh_blobs::provider::events::{
+    AbortReason, ConnectMode, EventMask, EventSender, ObserveMode, ProviderMessage, RequestMode, ThrottleMode,
+};
 use iroh_blobs::store::fs::options::Options as FsOptions;
 use iroh_blobs::store::fs::FsStore;
 use iroh_blobs::store::GcConfig;
@@ -150,7 +152,9 @@ fn check_segment(seg: &str) -> Result<(), String> {
     }
     let stem = seg.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'));
     if reserved {
         return Err("nom réservé Windows".into());
     }
@@ -296,7 +300,11 @@ async fn gate_loop(
     while let Some(msg) = rx.recv().await {
         match msg {
             ProviderMessage::ClientConnected(m) => {
-                let ok = m.inner.endpoint_id.map(|id| *id.as_bytes()).filter(|key| index.groups().iter().any(|g| members.is_member(g, key)));
+                let ok = m
+                    .inner
+                    .endpoint_id
+                    .map(|id| *id.as_bytes())
+                    .filter(|key| index.groups().iter().any(|g| members.is_member(g, key)));
                 let res = match ok {
                     Some(key) => {
                         peers.insert(m.inner.connection_id, key);
@@ -311,9 +319,9 @@ async fn gate_loop(
             }
             ProviderMessage::GetRequestReceived(m) => {
                 let hash = m.inner.request.hash;
-                let allowed = peers
-                    .get(&m.inner.connection_id)
-                    .is_some_and(|key| index.groups().iter().any(|g| index.contains(g, &hash) && members.is_member(g, key)));
+                let allowed = peers.get(&m.inner.connection_id).is_some_and(|key| {
+                    index.groups().iter().any(|g| index.contains(g, &hash) && members.is_member(g, key))
+                });
                 m.tx.send(if allowed { Ok(()) } else { deny }).await.ok();
             }
             ProviderMessage::GetManyRequestReceived(m) => {
@@ -414,7 +422,13 @@ pub struct FetchOptions {
 
 impl Default for FetchOptions {
     fn default() -> Self {
-        Self { max_total: DEFAULT_MAX_TOTAL, on_progress: None, previous_total: None, confirmed: false, free_bytes: None }
+        Self {
+            max_total: DEFAULT_MAX_TOTAL,
+            on_progress: None,
+            previous_total: None,
+            confirmed: false,
+            free_bytes: None,
+        }
     }
 }
 
@@ -498,7 +512,13 @@ impl WorldStore {
         let (events, rx) = EventSender::channel(64, mask);
         let gate = tokio::spawn(gate_loop(rx, index.clone(), members));
         Ok(Self {
-            inner: Arc::new(Inner { store, index, stamps: Mutex::new(HashMap::new()), gate: Mutex::new(Some(gate)), events }),
+            inner: Arc::new(Inner {
+                store,
+                index,
+                stamps: Mutex::new(HashMap::new()),
+                gate: Mutex::new(Some(gate)),
+                events,
+            }),
         })
     }
 
@@ -557,23 +577,21 @@ impl WorldStore {
         let collection: Collection = entries.into_iter().map(|(n, h, _)| (n, h)).collect();
         let root_tag = collection.store(self.store()).await.map_err(store_err)?;
         let root = root_tag.hash();
-        self.store()
-            .tags()
-            .set(tag_name(group, &root), HashAndFormat::hash_seq(root))
-            .await
-            .map_err(store_err)?;
+        self.store().tags().set(tag_name(group, &root), HashAndFormat::hash_seq(root)).await.map_err(store_err)?;
         self.inner.index.register(*group, root);
         drop(keep);
         drop(root_tag);
-        Ok(PublishedWorld { collection: *root.as_bytes(), total_size, files, imported, skipped_unsafe: scanned.skipped_unsafe })
+        Ok(PublishedWorld {
+            collection: *root.as_bytes(),
+            total_size,
+            files,
+            imported,
+            skipped_unsafe: scanned.skipped_unsafe,
+        })
     }
 
     /// Importe un fichier (ou réutilise le blob déjà importé d'un fichier inchangé).
-    async fn import_file(
-        &self,
-        f: ScannedFile,
-        started: SystemTime,
-    ) -> Result<ImportedFile, SyncError> {
+    async fn import_file(&self, f: ScannedFile, started: SystemTime) -> Result<ImportedFile, SyncError> {
         let cached = lock(&self.inner.stamps).get(&f.path).cloned();
         if let Some(s) = cached.filter(|s| s.size == f.size && s.mtime == f.mtime) {
             if let Ok(BlobStatus::Complete { size }) = self.store().blobs().status(s.hash).await {
@@ -586,7 +604,11 @@ impl WorldStore {
         let tag = self
             .store()
             .blobs()
-            .add_path_with_opts(AddPathOptions { path: f.path.clone(), format: BlobFormat::Raw, mode: ImportMode::Copy })
+            .add_path_with_opts(AddPathOptions {
+                path: f.path.clone(),
+                format: BlobFormat::Raw,
+                mode: ImportMode::Copy,
+            })
             .temp_tag()
             .await
             .map_err(|e| SyncError::Store(format!("import de {} : {e}", f.rel)))?;
@@ -694,7 +716,13 @@ impl WorldStore {
                 }
                 // Un monde qui ment (noms, taille) est refusé net : inutile d'essayer un autre pair avec le même
                 // en-tête signé.
-                Err(e @ (SyncError::Invalid(_) | SyncError::SizeMismatch { .. } | SyncError::TooLarge(_) | SyncError::Oversize { .. } | SyncError::NoSpace { .. })) => return Err(e),
+                Err(
+                    e @ (SyncError::Invalid(_)
+                    | SyncError::SizeMismatch { .. }
+                    | SyncError::TooLarge(_)
+                    | SyncError::Oversize { .. }
+                    | SyncError::NoSpace { .. }),
+                ) => return Err(e),
                 Err(e) => {
                     tracing::debug!(pair = %addr.id, recu = downloaded_total - before, "rapatriement échoué : {e}");
                     last_err = e;
@@ -743,7 +771,9 @@ impl WorldStore {
             match item {
                 iroh_blobs::api::remote::GetProgressItem::Progress(n) => {
                     if n > limit {
-                        return Err(SyncError::Invalid(format!("le pair envoie plus que prévu ({n} > {limit} octets)")));
+                        return Err(SyncError::Invalid(format!(
+                            "le pair envoie plus que prévu ({n} > {limit} octets)"
+                        )));
                     }
                     *downloaded += n.saturating_sub(last);
                     last = n;
@@ -786,7 +816,9 @@ impl WorldStore {
         // 2) les noms (premier enfant), puis validation avant de rapatrier le moindre fichier.
         let meta_req = GetRequest::builder().root(ChunkRanges::all()).child(0, ChunkRanges::all()).build(root);
         self.run_request(conn, meta_req, limit_list + MAX_META_BYTES, 0, opts, downloaded).await?;
-        let coll = Collection::load(root, self.store()).await.map_err(|e| SyncError::Invalid(format!("collection illisible : {e}")))?;
+        let coll = Collection::load(root, self.store())
+            .await
+            .map_err(|e| SyncError::Invalid(format!("collection illisible : {e}")))?;
         let files = check_names(coll.iter().map(|(n, _)| n.as_str()))?;
         // Ce qu'il manquait avant le gros du transfert (mesuré sur les fichiers).
         let mut missing_files = 0usize;
@@ -820,11 +852,17 @@ impl WorldStore {
     /// fichiers sont des **copies** : jamais de lien dur vers le magasin, le jeu écrit dans les siens.
     pub async fn materialize(&self, collection: &BlobHash, dest: &Path) -> Result<usize, SyncError> {
         let root = Hash::from_bytes(*collection);
-        let coll = Collection::load(root, self.store()).await.map_err(|e| SyncError::Invalid(format!("collection illisible : {e}")))?;
+        let coll = Collection::load(root, self.store())
+            .await
+            .map_err(|e| SyncError::Invalid(format!("collection illisible : {e}")))?;
         let files = check_names(coll.iter().map(|(n, _)| n.as_str()))?;
         let parent = dest.parent().ok_or_else(|| SyncError::Invalid("dossier de destination sans parent".into()))?;
         std::fs::create_dir_all(parent).map_err(io_err(format!("création de {}", parent.display())))?;
-        let base = dest.file_name().and_then(|n| n.to_str()).ok_or_else(|| SyncError::Invalid("nom de destination invalide".into()))?.to_string();
+        let base = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| SyncError::Invalid("nom de destination invalide".into()))?
+            .to_string();
         cleanup_stale(parent, &base);
         let nonce = format!("{:016x}", rand::rand_core::UnwrapErr(rand::rngs::SysRng).next_u64());
         let tmp = parent.join(format!("{base}.hearth-tmp-{nonce}"));
@@ -836,7 +874,11 @@ impl WorldStore {
                 if let Some(dir) = target.parent() {
                     std::fs::create_dir_all(dir).map_err(io_err(format!("création de {}", dir.display())))?;
                 }
-                self.store().blobs().export(*hash, &target).await.map_err(|e| SyncError::Store(format!("export de {name} : {e}")))?;
+                self.store()
+                    .blobs()
+                    .export(*hash, &target)
+                    .await
+                    .map_err(|e| SyncError::Store(format!("export de {name} : {e}")))?;
             }
             Ok::<(), SyncError>(())
         }
@@ -1017,7 +1059,13 @@ mod tests {
 
     #[test]
     fn world_paths_are_validated() {
-        for ok in ["level.dat", "region/r.0.0.mca", "DIM-1/data/raids.dat", "playerdata/0123-abcd.dat", "datapacks/a b/pack.mcmeta"] {
+        for ok in [
+            "level.dat",
+            "region/r.0.0.mca",
+            "DIM-1/data/raids.dat",
+            "playerdata/0123-abcd.dat",
+            "datapacks/a b/pack.mcmeta",
+        ] {
             assert!(check_world_path(ok).is_ok(), "{ok}");
         }
         for bad in [
@@ -1063,7 +1111,9 @@ mod tests {
 
     #[test]
     fn noms_reserves_et_caracteres_windows() {
-        for bad in ["CON.txt", "a/nul", "a/Com1.x", "lpt9.dat", "a/b:c", "a/b*", "a/b<", "a/b|c", "a/\"b", "D:/x", "a/b."] {
+        for bad in
+            ["CON.txt", "a/nul", "a/Com1.x", "lpt9.dat", "a/b:c", "a/b*", "a/b<", "a/b|c", "a/\"b", "D:/x", "a/b."]
+        {
             assert!(check_world_path(bad).is_err(), "{bad:?}");
         }
         assert!(check_world_path("a/COM0.dat").is_ok());
@@ -1142,7 +1192,10 @@ mod tests {
         assert!(s.skipped_unsafe.contains(&"e\u{301}.dat".to_string()), "{:?}", s.skipped_unsafe);
         assert_eq!(s.files.iter().filter(|f| f.rel.to_lowercase() == "data.txt").count(), 1);
         // Sous Windows et macOS (casse ignorée), « data.txt » écrase « Data.txt » : pas de collision.
-        let same = std::fs::read_dir(w).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().to_lowercase() == "data.txt").count();
+        let same = std::fs::read_dir(w)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().to_lowercase() == "data.txt")
+            .count();
         assert_eq!(s.skipped_unsafe.len(), if same == 2 { 2 } else { 1 }, "{:?}", s.skipped_unsafe);
     }
 

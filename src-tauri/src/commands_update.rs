@@ -113,7 +113,10 @@ fn appimage_writable(appimage: &str) -> bool {
 
 /// Nom (sans dossier) du paquet en cache pour `version` : seuls les caractères sûrs sont gardés.
 fn package_name(version: &str, ext: &str) -> String {
-    let v: String = version.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+') { c } else { '_' }).collect();
+    let v: String = version
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+') { c } else { '_' })
+        .collect();
     format!("cubelink-{v}.{ext}")
 }
 
@@ -184,12 +187,24 @@ pub struct UpdateState {
 
 impl UpdateState {
     fn new(current: String, phase: UpdatePhase) -> Self {
-        Self { phase, current, version: None, notes: None, downloaded: 0, total: None, message: None, url: None, last_checked: None }
+        Self {
+            phase,
+            current,
+            version: None,
+            notes: None,
+            downloaded: 0,
+            total: None,
+            message: None,
+            url: None,
+            last_checked: None,
+        }
     }
 }
 
 fn now_secs() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
 /// Pure : verdict de `check` quand les contrôles sont désactivés. Le mode test garde `up_to_date` (E2E sans réseau) ;
@@ -242,7 +257,17 @@ pub struct UpdateCtl {
 impl UpdateCtl {
     pub fn new(current: String, disabled: bool, store: bool, packaged: Option<Packager>, cache_dir: PathBuf) -> Self {
         let phase = if store { UpdatePhase::ManagedByStore } else { UpdatePhase::Idle };
-        Self { state: Mutex::new(UpdateState::new(current, phase)), update: Mutex::new(None), pkg: Mutex::new(None), cache_dir, busy: AtomicBool::new(false), installing: AtomicBool::new(false), disabled: disabled || store, store, packaged }
+        Self {
+            state: Mutex::new(UpdateState::new(current, phase)),
+            update: Mutex::new(None),
+            pkg: Mutex::new(None),
+            cache_dir,
+            busy: AtomicBool::new(false),
+            installing: AtomicBool::new(false),
+            disabled: disabled || store,
+            store,
+            packaged,
+        }
     }
 
     fn snapshot(&self) -> UpdateState {
@@ -275,7 +300,18 @@ fn classify(raw: &str) -> FailureKind {
     let has = |pats: &[&str]| pats.iter().any(|p| raw.contains(p));
     if raw.contains("signature") {
         FailureKind::Signature
-    } else if has(&["release json", "was not found in the response", "fallback platforms", "unsupported os", "unsupported application architecture", "404", "expected value at line", "invalid type", "missing field", "eof while parsing"]) {
+    } else if has(&[
+        "release json",
+        "was not found in the response",
+        "fallback platforms",
+        "unsupported os",
+        "unsupported application architecture",
+        "404",
+        "expected value at line",
+        "invalid type",
+        "missing field",
+        "eof while parsing",
+    ]) {
         FailureKind::NoRelease
     } else if has(&["error sending request", "dns", "connect", "timed out", "timeout", "network is unreachable"]) {
         FailureKind::Network
@@ -329,7 +365,11 @@ async fn check(app: &AppHandle, ctl: &Arc<UpdateCtl>, manual: bool) -> UpdateSta
                 // après son installation, jamais téléchargée d'office ni à sa place.
                 ctl.busy.store(false, Ordering::SeqCst);
                 let snap = ctl.snapshot();
-                return if snap.phase == UpdatePhase::Ready { ctl.set(app, |s| s.last_checked = Some(now_secs())) } else { snap };
+                return if snap.phase == UpdatePhase::Ready {
+                    ctl.set(app, |s| s.last_checked = Some(now_secs()))
+                } else {
+                    snap
+                };
             }
             if let Some(p) = ctl.packaged {
                 ctl.busy.store(false, Ordering::SeqCst);
@@ -416,7 +456,9 @@ async fn download(app: &AppHandle, ctl: &Arc<UpdateCtl>) {
                     purge_cache(&ctl.cache_dir, None);
                     ctl.set(app, |s| {
                         s.phase = UpdatePhase::Error;
-                        s.message = Some("Impossible d'enregistrer la mise à jour sur le disque (espace insuffisant ?).".into());
+                        s.message = Some(
+                            "Impossible d'enregistrer la mise à jour sur le disque (espace insuffisant ?).".into(),
+                        );
                     });
                 }
             }
@@ -527,7 +569,11 @@ impl AppState {
 /// cours ; arrête proprement les serveurs de groupe actifs avant le redémarrage.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn update_install(app: AppHandle, ctl: State<'_, Arc<UpdateCtl>>, st: State<'_, Arc<AppState>>) -> Result<(), String> {
+pub async fn update_install(
+    app: AppHandle,
+    ctl: State<'_, Arc<UpdateCtl>>,
+    st: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
     if lock(&ctl.update).is_none() || lock(&ctl.pkg).is_none() {
         return Err("Aucune mise à jour prête à installer.".into());
     }
@@ -584,7 +630,13 @@ pub fn setup(app: &tauri::App, test_mode: bool) {
     let kind = install_kind(cfg!(target_os = "linux"), appimage.as_deref(), &exe, writable);
     let packaged = if let InstallKind::Packaged(p) = kind { Some(p) } else { None };
     let cache_dir = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir()).join("update");
-    let ctl = Arc::new(UpdateCtl::new(app.package_info().version.to_string(), test_mode, kind == InstallKind::Store, packaged, cache_dir));
+    let ctl = Arc::new(UpdateCtl::new(
+        app.package_info().version.to_string(),
+        test_mode,
+        kind == InstallKind::Store,
+        packaged,
+        cache_dir,
+    ));
     app.manage(ctl.clone());
     start_background_checks(app.handle(), ctl);
 }
@@ -604,7 +656,16 @@ mod tests {
     fn download_only_starts_from_an_offered_version() {
         use super::UpdatePhase as P;
         assert!(super::may_start_download(P::Available));
-        for p in [P::Idle, P::Checking, P::UpToDate, P::Downloading, P::Ready, P::AvailableManual, P::Error, P::ManagedByStore] {
+        for p in [
+            P::Idle,
+            P::Checking,
+            P::UpToDate,
+            P::Downloading,
+            P::Ready,
+            P::AvailableManual,
+            P::Error,
+            P::ManagedByStore,
+        ] {
             assert!(!super::may_start_download(p), "{p:?}");
         }
     }
@@ -614,7 +675,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn appimage_running_is_still_writable() {
-        let Some(sleep) = ["/bin/sleep", "/usr/bin/sleep", "/run/current-system/sw/bin/sleep"].into_iter().find(|p| std::path::Path::new(p).is_file()) else {
+        let Some(sleep) = ["/bin/sleep", "/usr/bin/sleep", "/run/current-system/sw/bin/sleep"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).is_file())
+        else {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
@@ -622,7 +686,13 @@ mod tests {
         std::fs::copy(sleep, &exe).unwrap();
         // Un fork d'un autre test peut tenir brièvement le fichier ouvert en écriture (ETXTBSY au lancement) : on réessaie.
         let mut child = (0..20)
-            .find_map(|_| std::process::Command::new(&exe).arg("30").spawn().map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50))).ok())
+            .find_map(|_| {
+                std::process::Command::new(&exe)
+                    .arg("30")
+                    .spawn()
+                    .map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50)))
+                    .ok()
+            })
             .expect("lancement du faux binaire");
         let writable = super::appimage_writable(exe.to_str().unwrap());
         child.kill().unwrap();
@@ -655,24 +725,36 @@ mod tests {
     #[test]
     fn windows_inchange() {
         assert_eq!(install_kind(false, None, "C:\\Program Files\\Cubelink\\cubelink.exe", true), InstallKind::Standard);
-        assert_eq!(install_kind(false, None, "C:\\Program Files\\WindowsApps\\X\\cubelink.exe", true), InstallKind::Store);
+        assert_eq!(
+            install_kind(false, None, "C:\\Program Files\\WindowsApps\\X\\cubelink.exe", true),
+            InstallKind::Store
+        );
     }
 
     #[test]
     fn appimage_inscriptible() {
-        assert_eq!(install_kind(true, Some("/home/u/Cubelink.AppImage"), "/tmp/.mount_x/usr/bin/cubelink", true), InstallKind::AppImage);
+        assert_eq!(
+            install_kind(true, Some("/home/u/Cubelink.AppImage"), "/tmp/.mount_x/usr/bin/cubelink", true),
+            InstallKind::AppImage
+        );
     }
 
     #[test]
     fn appimage_lecture_seule_ou_absente() {
-        assert_eq!(install_kind(true, Some("/opt/Cubelink.AppImage"), "/tmp/.mount_x/cubelink", false), InstallKind::Packaged(Packager::Autre));
+        assert_eq!(
+            install_kind(true, Some("/opt/Cubelink.AppImage"), "/tmp/.mount_x/cubelink", false),
+            InstallKind::Packaged(Packager::Autre)
+        );
         assert_eq!(install_kind(true, None, "/usr/bin/cubelink", true), InstallKind::Packaged(Packager::Autre));
     }
 
     #[test]
     fn paquet_nix() {
         assert_eq!(install_kind(true, None, NIX, false), InstallKind::Packaged(Packager::Nix));
-        assert_eq!(install_kind(true, Some("/nix/store/x.AppImage"), "/tmp/y", true), InstallKind::Packaged(Packager::Nix));
+        assert_eq!(
+            install_kind(true, Some("/nix/store/x.AppImage"), "/tmp/y", true),
+            InstallKind::Packaged(Packager::Nix)
+        );
     }
 
     #[test]
@@ -706,11 +788,13 @@ mod tests {
     fn purge_ne_touche_que_les_paquets() {
         let tmp = tempfile::tempdir().unwrap();
         let d = tmp.path();
-        for n in ["cubelink-1.0.0.pkg", "cubelink-1.1.0.pkg", "cubelink-1.1.0.part", "autre.pkg", "cubelink-notes.txt"] {
+        for n in ["cubelink-1.0.0.pkg", "cubelink-1.1.0.pkg", "cubelink-1.1.0.part", "autre.pkg", "cubelink-notes.txt"]
+        {
             std::fs::write(d.join(n), b"x").unwrap();
         }
         purge_cache(d, Some(&d.join("cubelink-1.1.0.pkg")));
-        let mut restants: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut restants: Vec<String> =
+            std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         restants.sort();
         assert_eq!(restants, ["autre.pkg", "cubelink-1.1.0.pkg", "cubelink-notes.txt"]);
         purge_cache(d, None);
@@ -732,7 +816,11 @@ mod tests {
         // UpdateCtl ne porte plus que le chemin du paquet (aucun Vec<u8> en mémoire).
         let ctl = UpdateCtl::new("0.1.0".into(), false, false, None, std::env::temp_dir().join("cubelink-test-update"));
         assert!(lock(&ctl.pkg).is_none());
-        *lock(&ctl.state) = UpdateState { phase: UpdatePhase::Ready, version: Some("0.2.0".into()), ..UpdateState::new("0.1.0".into(), UpdatePhase::Idle) };
+        *lock(&ctl.state) = UpdateState {
+            phase: UpdatePhase::Ready,
+            version: Some("0.2.0".into()),
+            ..UpdateState::new("0.1.0".into(), UpdatePhase::Idle)
+        };
         assert_eq!(ctl.snapshot().phase, UpdatePhase::Ready);
     }
 
@@ -742,7 +830,12 @@ mod tests {
         assert!(packaged_message(Packager::Nix).contains("flake"));
         // .rpm = asset de la release, pas de dépôt dnf : aucune promesse de mise à jour par le gestionnaire de paquets.
         let autre = packaged_message(Packager::Autre);
-        assert!(autre.contains("release") && autre.contains(".rpm") && !autre.contains("dnf") && !autre.contains("mets à jour ton paquet"));
+        assert!(
+            autre.contains("release")
+                && autre.contains(".rpm")
+                && !autre.contains("dnf")
+                && !autre.contains("mets à jour ton paquet")
+        );
         assert!(install_failed_message(true).contains(RELEASE_URL));
         assert!(!install_failed_message(false).contains("http"));
     }

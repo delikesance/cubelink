@@ -74,7 +74,8 @@ fn modrinth_project_from_url(urls: &[String]) -> Option<Provenance> {
         let mut seg = url.path_segments()?;
         let (data, id, versions) = (seg.next()?, seg.next()?, seg.next()?);
         let valid = (1..=16).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric());
-        (data == "data" && versions == "versions" && valid).then(|| Provenance { source: "modrinth".into(), id: id.to_string() })
+        (data == "data" && versions == "versions" && valid)
+            .then(|| Provenance { source: "modrinth".into(), id: id.to_string() })
     })
 }
 
@@ -217,7 +218,10 @@ pub(crate) fn validate_rel(path: &str) -> Result<&str> {
 pub(crate) fn validate_file_path(path: &str) -> Result<()> {
     let first = validate_rel(path)?;
     if !path.contains('/') || !FILE_DIRS.contains(&first) {
-        return Err(invalid(format!("chemin du pack hors des dossiers autorisés ({}) : {path:?}", FILE_DIRS.join(", "))));
+        return Err(invalid(format!(
+            "chemin du pack hors des dossiers autorisés ({}) : {path:?}",
+            FILE_DIRS.join(", ")
+        )));
     }
     Ok(())
 }
@@ -244,7 +248,10 @@ fn read_index_json(archive: &mut ZipArchive<File>) -> Result<Vec<u8>> {
         return Err(invalid(format!("{INDEX_NAME} trop gros")));
     }
     let mut buf = Vec::new();
-    entry.take(MAX_INDEX_BYTES + 1).read_to_end(&mut buf).map_err(|e| invalid(format!("{INDEX_NAME} illisible : {e}")))?;
+    entry
+        .take(MAX_INDEX_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| invalid(format!("{INDEX_NAME} illisible : {e}")))?;
     if buf.len() as u64 > MAX_INDEX_BYTES {
         return Err(invalid(format!("{INDEX_NAME} trop gros")));
     }
@@ -262,9 +269,12 @@ pub(crate) fn open_zip(zip_path: &Path) -> Result<ZipArchive<File>> {
 
 fn loader_from(deps: &BTreeMap<String, String>) -> Result<LoaderSpec> {
     let mut found = Vec::new();
-    for (key, loader) in
-        [("fabric-loader", Loader::Fabric), ("quilt-loader", Loader::Quilt), ("neoforge", Loader::NeoForge), ("forge", Loader::Forge)]
-    {
+    for (key, loader) in [
+        ("fabric-loader", Loader::Fabric),
+        ("quilt-loader", Loader::Quilt),
+        ("neoforge", Loader::NeoForge),
+        ("forge", Loader::Forge),
+    ] {
         if let Some(v) = deps.get(key) {
             found.push(LoaderSpec { loader, version: v.trim().to_string() });
         }
@@ -352,7 +362,11 @@ pub(crate) struct OverrideEntry {
 
 /// Valide toutes les entrées d'overrides (zip-slip, extensions, bombe) sans rien écrire.
 /// Retourne les entrées dans l'ordre d'application (`overrides/` puis `client-overrides/`).
-pub(crate) fn plan_overrides(archive: &mut ZipArchive<File>, opts: &ImportOptions, layout: &Layout) -> Result<Vec<OverrideEntry>> {
+pub(crate) fn plan_overrides(
+    archive: &mut ZipArchive<File>,
+    opts: &ImportOptions,
+    layout: &Layout,
+) -> Result<Vec<OverrideEntry>> {
     let mut common = Vec::new();
     let mut client = Vec::new();
     let mut total: u64 = 0;
@@ -446,7 +460,8 @@ pub(crate) fn extract_overrides(
 // ---------- Import ----------
 
 pub(crate) fn sanitize_name(name: &str) -> String {
-    let cleaned: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
+    let cleaned: String =
+        name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
     let cleaned: String = cleaned.trim().chars().take(64).collect();
     let cleaned = cleaned.trim().trim_end_matches('.').trim().to_string();
     if cleaned.is_empty() {
@@ -468,10 +483,19 @@ fn with_file_ctx(path: &str, e: Error) -> Error {
     }
 }
 
-pub(crate) async fn fetch_file(file: &MrpackFile, store_root: &Path, index: &StoreIndex, dl: &DlOptions) -> Result<StoredObject> {
+pub(crate) async fn fetch_file(
+    file: &MrpackFile,
+    store_root: &Path,
+    index: &StoreIndex,
+    dl: &DlOptions,
+) -> Result<StoredObject> {
     if file.unverified {
-        let Some(url) = file.downloads.first() else { return Err(with_file_ctx(&file.path, Error::Network("aucune URL".into()))) };
-        return fetch_into_store_unverified(url, MAX_FILE_BYTES, store_root, index, dl).await.map_err(|e| with_file_ctx(&file.path, e));
+        let Some(url) = file.downloads.first() else {
+            return Err(with_file_ctx(&file.path, Error::Network("aucune URL".into())));
+        };
+        return fetch_into_store_unverified(url, MAX_FILE_BYTES, store_root, index, dl)
+            .await
+            .map_err(|e| with_file_ctx(&file.path, e));
     }
     let filename = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
     let mut last = Error::Network("aucune URL".into());
@@ -511,7 +535,9 @@ pub async fn import(
             check_url(u, opts)?;
         }
     }
-    import_pack(pack, archive, &Layout::mrpack(), instances, store_root, index, opts, progress, cancel).await.map(|(i, _)| i)
+    import_pack(pack, archive, &Layout::mrpack(), instances, store_root, index, opts, progress, cancel)
+        .await
+        .map(|(i, _)| i)
 }
 
 /// Crée l'instance décrite par `pack`, installe ses fichiers puis extrait les overrides de `layout`.
@@ -539,7 +565,21 @@ async fn import_pack(
     };
     let mut installed: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    let res = run_import(&instance, &pack, &mut archive, &plan, instances, store_root, index, opts, &progress, &cancel, &mut installed, &mut missing).await;
+    let res = run_import(
+        &instance,
+        &pack,
+        &mut archive,
+        &plan,
+        instances,
+        store_root,
+        index,
+        opts,
+        &progress,
+        &cancel,
+        &mut installed,
+        &mut missing,
+    )
+    .await;
     match res {
         Ok(()) => instances.get(&instance.id).map(|i| (i, missing)),
         Err(e) => {
@@ -571,8 +611,11 @@ async fn run_import(
     let dl = DlOptions { cancel: cancel.clone(), progress: None, ..opts.dl.clone() };
     // Un fichier sans hash déjà fourni par les overrides au même chemin n'est pas retéléchargé.
     let in_overrides: HashSet<String> = plan.iter().map(|o| o.rel.to_ascii_lowercase()).collect();
-    let files: Vec<&MrpackFile> =
-        pack.files.iter().filter(|f| !f.client_unsupported() && !(f.tolerant && in_overrides.contains(&f.path.to_ascii_lowercase()))).collect();
+    let files: Vec<&MrpackFile> = pack
+        .files
+        .iter()
+        .filter(|f| !f.client_unsupported() && !(f.tolerant && in_overrides.contains(&f.path.to_ascii_lowercase())))
+        .collect();
     let total = files.len() as u32;
     let mut done = 0u32;
     // Provenance des jars posés, écrite en une fois après la boucle (l'ordre d'arrivée est aléatoire).
@@ -691,7 +734,8 @@ pub async fn import_curseforge(
     let pack = crate::cf_pack::read(&mut archive, cf, opts, &cancel).await?;
     let mut missing = pack.missing;
     let (instance, dl_missing) =
-        import_pack(pack.index, archive, &pack.layout, instances, store_root, index, &pack.opts, progress, cancel).await?;
+        import_pack(pack.index, archive, &pack.layout, instances, store_root, index, &pack.opts, progress, cancel)
+            .await?;
     missing.extend(dl_missing);
     Ok(CfImportResult { instance, missing })
 }
@@ -818,7 +862,11 @@ mod tests {
         let idx = StoreIndex::open(store.join("index.db")).unwrap();
         let server = MockServer::start().await;
         for (p, c) in [("/a.jar", A), ("/b.jar", B)] {
-            Mock::given(method("GET")).and(path(p)).respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec())).mount(&server).await;
+            Mock::given(method("GET"))
+                .and(path(p))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec()))
+                .mount(&server)
+                .await;
         }
         let instances = InstanceStore::new(tmp.path().join("instances"));
         Env { tmp, instances, store, idx, server }
@@ -848,11 +896,16 @@ mod tests {
     async fn imports_fabric_pack_with_override() {
         let e = env().await;
         let idxj = index_json(serde_json::json!({"minecraft": "1.21.1", "fabric-loader": "0.16.5"}), std_files(&e));
-        let pack = build_zip(e.tmp.path(), &[(INDEX_NAME, &idxj), ("overrides/config/x.toml", b"a=1"), ("client-overrides/options.txt", b"fov:70")]);
+        let pack = build_zip(
+            e.tmp.path(),
+            &[(INDEX_NAME, &idxj), ("overrides/config/x.toml", b"a=1"), ("client-overrides/options.txt", b"fov:70")],
+        );
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let s2 = seen.clone();
         let prog: FilesProgress = Arc::new(move |d, t| s2.lock().unwrap().push((d, t)));
-        let inst = import(&pack, &e.instances, &e.store, &e.idx, &opts(), Some(prog), Arc::new(AtomicBool::new(false))).await.unwrap();
+        let inst = import(&pack, &e.instances, &e.store, &e.idx, &opts(), Some(prog), Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
         assert_eq!(inst.name, "Mon Pack");
         assert_eq!(inst.minecraft, "1.21.1");
         assert_eq!(inst.loader, LoaderSpec { loader: Loader::Fabric, version: "0.16.5".into() });
@@ -924,7 +977,17 @@ mod tests {
     async fn bad_pack_paths_rejected() {
         let e = env().await;
         let url = format!("{}/a.jar", e.server.uri());
-        for bad in ["../evil.jar", "mods/../../evil.jar", "/etc/x.jar", "mods\\a.jar", "C:/x.jar", "mods/x.exe", "saves/x.dat", "a.jar", "mods//a.jar"] {
+        for bad in [
+            "../evil.jar",
+            "mods/../../evil.jar",
+            "/etc/x.jar",
+            "mods\\a.jar",
+            "C:/x.jar",
+            "mods/x.exe",
+            "saves/x.dat",
+            "a.jar",
+            "mods//a.jar",
+        ] {
             let idxj = index_json(serde_json::json!({"minecraft": "1.21.1"}), vec![file_json(bad, &url, A)]);
             let pack = build_zip(e.tmp.path(), &[(INDEX_NAME, &idxj)]);
             assert!(matches!(run(&e, &pack, &opts()).await, Err(Error::Invalid(_))), "{bad}");
@@ -937,7 +1000,18 @@ mod tests {
     async fn dangerous_and_slip_overrides_rejected() {
         let e = env().await;
         let idxj = index_json(serde_json::json!({"minecraft": "1.21.1"}), vec![]);
-        for bad in ["overrides/run.exe", "overrides/scripts/x.BAT", "overrides/a.dll", "overrides/p.ps1", "overrides/c.cmd", "overrides/../evil.txt", "overrides/a/../../evil.txt", "overrides/a\\..\\evil.txt", "overrides//abs.txt", "overrides/C:evil.txt"] {
+        for bad in [
+            "overrides/run.exe",
+            "overrides/scripts/x.BAT",
+            "overrides/a.dll",
+            "overrides/p.ps1",
+            "overrides/c.cmd",
+            "overrides/../evil.txt",
+            "overrides/a/../../evil.txt",
+            "overrides/a\\..\\evil.txt",
+            "overrides//abs.txt",
+            "overrides/C:evil.txt",
+        ] {
             let pack = build_zip(e.tmp.path(), &[(INDEX_NAME, &idxj), (bad, b"x")]);
             assert!(matches!(run(&e, &pack, &opts()).await, Err(Error::Invalid(_))), "{bad}");
         }
@@ -1010,11 +1084,16 @@ mod tests {
     }
 
     fn plain_spec() -> PlainSpec {
-        PlainSpec { name: "Zip Pack".into(), minecraft: "1.20.1".into(), loader: LoaderSpec { loader: Loader::Forge, version: "47.2.0".into() } }
+        PlainSpec {
+            name: "Zip Pack".into(),
+            minecraft: "1.20.1".into(),
+            loader: LoaderSpec { loader: Loader::Forge, version: "47.2.0".into() },
+        }
     }
 
     async fn run_plain(e: &Env, pack: &Path) -> Result<Instance> {
-        import_plain(pack, &plain_spec(), &e.instances, &e.store, &e.idx, &opts(), Arc::new(AtomicBool::new(false))).await
+        import_plain(pack, &plain_spec(), &e.instances, &e.store, &e.idx, &opts(), Arc::new(AtomicBool::new(false)))
+            .await
     }
 
     #[tokio::test]
@@ -1022,7 +1101,12 @@ mod tests {
         let e = env().await;
         let pack = build_zip(
             e.tmp.path(),
-            &[("MyPack/.minecraft/mods/a.jar", A), ("MyPack/.minecraft/config/x.toml", b"a=1"), ("MyPack/readme.txt", b"x"), ("__MACOSX/junk", b"j")],
+            &[
+                ("MyPack/.minecraft/mods/a.jar", A),
+                ("MyPack/.minecraft/config/x.toml", b"a=1"),
+                ("MyPack/readme.txt", b"x"),
+                ("__MACOSX/junk", b"j"),
+            ],
         );
         assert_eq!(detect(&pack).unwrap(), PackKind::Plain);
         let inst = run_plain(&e, &pack).await.unwrap();
@@ -1058,20 +1142,27 @@ mod tests {
     async fn cf_redirect(e: &Env, project: u64, file: u64, cdn_path: &str) {
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/mods/{project}/files/{file}/download")))
-            .respond_with(ResponseTemplate::new(307).insert_header("Location", format!("{}{cdn_path}", e.server.uri()).as_str()))
+            .respond_with(
+                ResponseTemplate::new(307).insert_header("Location", format!("{}{cdn_path}", e.server.uri()).as_str()),
+            )
             .mount(&e.server)
             .await;
     }
 
     async fn run_cf(e: &Env, pack: &Path) -> Result<CfImportResult> {
         let cf = CfResolver::with_base_url(e.server.uri());
-        import_curseforge(pack, &cf, &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false))).await
+        import_curseforge(pack, &cf, &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false)))
+            .await
     }
 
     #[tokio::test]
     async fn curseforge_pack_end_to_end_without_key() {
         let e = env().await;
-        Mock::given(method("GET")).and(path("/files/0/77/abc%20d.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"abc".to_vec())).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/77/abc%20d.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"abc".to_vec()))
+            .mount(&e.server)
+            .await;
         cf_redirect(&e, 1, 77, "/files/0/77/abc%20d.jar?api-key=zz").await;
         let manifest = cf_manifest(serde_json::json!([{"projectID": 1, "fileID": 77, "required": true}]));
         let pack = build_zip(e.tmp.path(), &[("manifest.json", &manifest), ("overrides/config/y.toml", b"b=2")]);
@@ -1089,13 +1180,27 @@ mod tests {
     async fn curseforge_missing_mod_does_not_fail_import() {
         let e = env().await;
         // 1 : OK ; 2 : 404 ; 3 : redirection vers un hôte non autorisé ; 4 : CDN qui répond 404.
-        Mock::given(method("GET")).and(path("/files/0/1/ok.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec())).mount(&e.server).await;
-        Mock::given(method("GET")).and(path("/files/0/4/gone.jar")).respond_with(ResponseTemplate::new(404)).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/1/ok.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec()))
+            .mount(&e.server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/4/gone.jar"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&e.server)
+            .await;
         cf_redirect(&e, 1, 1, "/files/0/1/ok.jar").await;
-        Mock::given(method("GET")).and(path("/api/v1/mods/2/files/2/download")).respond_with(ResponseTemplate::new(404)).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mods/2/files/2/download"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&e.server)
+            .await;
         Mock::given(method("GET"))
             .and(path("/api/v1/mods/3/files/3/download"))
-            .respond_with(ResponseTemplate::new(307).insert_header("Location", "https://evil.example.com/files/0/3/x.jar"))
+            .respond_with(
+                ResponseTemplate::new(307).insert_header("Location", "https://evil.example.com/files/0/3/x.jar"),
+            )
             .mount(&e.server)
             .await;
         cf_redirect(&e, 4, 4, "/files/0/4/gone.jar").await;
@@ -1116,7 +1221,12 @@ mod tests {
     async fn curseforge_skips_mod_already_in_overrides() {
         let e = env().await;
         // Le CDN ne doit jamais être appelé : le jar est dans les overrides.
-        Mock::given(method("GET")).and(path("/files/0/9/in.jar")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/9/in.jar"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&e.server)
+            .await;
         cf_redirect(&e, 9, 9, "/files/0/9/in.jar").await;
         let manifest = cf_manifest(serde_json::json!([{"projectID": 9, "fileID": 9}]));
         let pack = build_zip(e.tmp.path(), &[("manifest.json", &manifest), ("overrides/mods/in.jar", b"embarque")]);
@@ -1129,12 +1239,26 @@ mod tests {
     #[tokio::test]
     async fn curseforge_cancel_rolls_back() {
         let e = env().await;
-        Mock::given(method("GET")).and(path("/files/0/1/ok.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec())).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/1/ok.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec()))
+            .mount(&e.server)
+            .await;
         cf_redirect(&e, 1, 1, "/files/0/1/ok.jar").await;
         let manifest = cf_manifest(serde_json::json!([{"projectID": 1, "fileID": 1}]));
         let pack = build_zip(e.tmp.path(), &[("manifest.json", &manifest)]);
         let cf = CfResolver::with_base_url(e.server.uri());
-        let r = import_curseforge(&pack, &cf, &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(true))).await;
+        let r = import_curseforge(
+            &pack,
+            &cf,
+            &e.instances,
+            &e.store,
+            &e.idx,
+            &opts(),
+            None,
+            Arc::new(AtomicBool::new(true)),
+        )
+        .await;
         assert!(matches!(r, Err(Error::Cancelled)));
         assert!(e.instances.list().is_empty());
     }
@@ -1178,7 +1302,11 @@ mod tests {
     fn index_files_carry_modrinth_provenance_only_for_the_official_cdn() {
         let content: &[u8] = b"x";
         let files = vec![
-            file_json("mods/fabric-api.jar", "https://cdn.modrinth.com/data/P7dR8mSH/versions/v1/fabric-api.jar", content),
+            file_json(
+                "mods/fabric-api.jar",
+                "https://cdn.modrinth.com/data/P7dR8mSH/versions/v1/fabric-api.jar",
+                content,
+            ),
             file_json("mods/gh.jar", "https://github.com/x/y/releases/download/1/gh.jar", content),
         ];
         let idx = parse_index_bytes(&index_json(serde_json::json!({"minecraft": "1.21.1"}), files)).unwrap();
@@ -1198,7 +1326,12 @@ mod tests {
 
     /// Import d'un index construit à la main (les URL loopback ne sont pas celles du CDN Modrinth) :
     /// exerce vraiment `run_import` (téléchargement, magasin, écriture de `.cubelink-mods.json`).
-    async fn import_with_provenance(e: &Env, files: Vec<(&str, &str, Option<Provenance>)>, zip_entries: &[(&str, &[u8])], cancel: bool) -> Result<(Instance, Vec<String>)> {
+    async fn import_with_provenance(
+        e: &Env,
+        files: Vec<(&str, &str, Option<Provenance>)>,
+        zip_entries: &[(&str, &[u8])],
+        cancel: bool,
+    ) -> Result<(Instance, Vec<String>)> {
         let mut entries: Vec<(&str, &[u8])> = vec![(INDEX_NAME, b"{}")];
         entries.extend_from_slice(zip_entries);
         let zip = build_zip(e.tmp.path(), &entries);
@@ -1219,9 +1352,26 @@ mod tests {
                 }
             })
             .collect();
-        let pack = MrpackIndex { name: "Mon Pack".into(), version_id: String::new(), minecraft: "1.20.1".into(), loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.5".into() }, files };
+        let pack = MrpackIndex {
+            name: "Mon Pack".into(),
+            version_id: String::new(),
+            minecraft: "1.20.1".into(),
+            loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.5".into() },
+            files,
+        };
         let archive = open_zip(&zip)?;
-        import_pack(pack, archive, &Layout::mrpack(), &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(cancel))).await
+        import_pack(
+            pack,
+            archive,
+            &Layout::mrpack(),
+            &e.instances,
+            &e.store,
+            &e.idx,
+            &opts(),
+            None,
+            Arc::new(AtomicBool::new(cancel)),
+        )
+        .await
     }
 
     #[tokio::test]
@@ -1256,8 +1406,12 @@ mod tests {
     #[tokio::test]
     async fn import_drops_provenance_of_jar_replaced_by_override() {
         let e = env().await;
-        let files = vec![("mods/a.jar", "a.jar", Some(prov("modrinth", "AAAAAAAA"))), ("mods/b.jar", "b.jar", Some(prov("modrinth", "BBBBBBBB")))];
-        let (inst, _) = import_with_provenance(&e, files, &[("overrides/mods/a.jar", b"autre contenu")], false).await.unwrap();
+        let files = vec![
+            ("mods/a.jar", "a.jar", Some(prov("modrinth", "AAAAAAAA"))),
+            ("mods/b.jar", "b.jar", Some(prov("modrinth", "BBBBBBBB"))),
+        ];
+        let (inst, _) =
+            import_with_provenance(&e, files, &[("overrides/mods/a.jar", b"autre contenu")], false).await.unwrap();
         let g = e.instances.game_dir(&inst.id).unwrap();
         assert_eq!(std::fs::read(g.join("mods/a.jar")).unwrap(), b"autre contenu");
         let map = mods::read_provenance(&g);
@@ -1267,7 +1421,9 @@ mod tests {
     #[tokio::test]
     async fn cancelled_import_leaves_no_instance_nor_provenance() {
         let e = env().await;
-        let r = import_with_provenance(&e, vec![("mods/a.jar", "a.jar", Some(prov("modrinth", "P7dR8mSH")))], &[], true).await;
+        let r =
+            import_with_provenance(&e, vec![("mods/a.jar", "a.jar", Some(prov("modrinth", "P7dR8mSH")))], &[], true)
+                .await;
         assert!(matches!(r, Err(Error::Cancelled)));
         assert!(e.instances.list().is_empty());
     }
@@ -1275,13 +1431,27 @@ mod tests {
     #[tokio::test]
     async fn curseforge_import_records_project_id_without_network_lookup() {
         let e = env().await;
-        Mock::given(method("GET")).and(path("/files/0/1/ok.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec())).mount(&e.server).await;
-        Mock::given(method("GET")).and(path("/files/0/2/pack.zip")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"rp".to_vec())).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/1/ok.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"ok".to_vec()))
+            .mount(&e.server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/files/0/2/pack.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"rp".to_vec()))
+            .mount(&e.server)
+            .await;
         cf_redirect(&e, 9, 1, "/files/0/1/ok.jar").await;
         cf_redirect(&e, 10, 2, "/files/0/2/pack.zip").await;
         // Projet 11 : introuvable, donc manquant et sans provenance.
-        Mock::given(method("GET")).and(path("/api/v1/mods/11/files/3/download")).respond_with(ResponseTemplate::new(404)).mount(&e.server).await;
-        let manifest = cf_manifest(serde_json::json!([{"projectID": 9, "fileID": 1}, {"projectID": 10, "fileID": 2}, {"projectID": 11, "fileID": 3}]));
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mods/11/files/3/download"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&e.server)
+            .await;
+        let manifest = cf_manifest(
+            serde_json::json!([{"projectID": 9, "fileID": 1}, {"projectID": 10, "fileID": 2}, {"projectID": 11, "fileID": 3}]),
+        );
         let pack = build_zip(e.tmp.path(), &[("manifest.json", &manifest)]);
         let r = run_cf(&e, &pack).await.unwrap();
         let g = e.instances.game_dir(&r.instance.id).unwrap();

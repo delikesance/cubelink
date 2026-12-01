@@ -303,10 +303,22 @@ impl InstanceStore {
         // Une valeur déjà enregistrée et renvoyée telle quelle (le tiroir renvoie toujours tous les champs) n'est pas
         // revalidée : un ancien guillemet mal fermé ne doit pas empêcher de changer le nom ou la mémoire.
         let jvm_args = jvm_args
-            .map(|a| if a.trim() == stored.instance.jvm_args { Ok(stored.instance.jvm_args.clone()) } else { validate_jvm_args(a) })
+            .map(|a| {
+                if a.trim() == stored.instance.jvm_args {
+                    Ok(stored.instance.jvm_args.clone())
+                } else {
+                    validate_jvm_args(a)
+                }
+            })
             .transpose()?;
         let wrapper = wrapper
-            .map(|w| if w.trim() == stored.instance.wrapper { Ok(stored.instance.wrapper.clone()) } else { validate_wrapper(w) })
+            .map(|w| {
+                if w.trim() == stored.instance.wrapper {
+                    Ok(stored.instance.wrapper.clone())
+                } else {
+                    validate_wrapper(w)
+                }
+            })
             .transpose()?;
         if let Some(n) = name {
             stored.instance.name = n;
@@ -532,9 +544,9 @@ fn count_jars(mods: &Path) -> u32 {
 fn is_reserved(stem: &str) -> bool {
     let s = stem.trim_end().to_ascii_uppercase();
     matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|p| {
-            s.strip_prefix(p).is_some_and(|d| d.len() == 1 && matches!(d.as_bytes()[0], b'1'..=b'9'))
-        })
+        || ["COM", "LPT"]
+            .iter()
+            .any(|p| s.strip_prefix(p).is_some_and(|d| d.len() == 1 && matches!(d.as_bytes()[0], b'1'..=b'9')))
 }
 
 /// Valide et normalise (trim) un nom d'instance.
@@ -611,7 +623,10 @@ mod tests {
         // Réglages existants : seule la ligne d'accueil change, le reste est gardé.
         fs::write(gd.join("options.txt"), "fov:90\nonboardAccessibility:true\nlang:fr_fr\n").unwrap();
         skip_accessibility_onboarding(&gd).unwrap();
-        assert_eq!(fs::read_to_string(gd.join("options.txt")).unwrap(), "fov:90\nonboardAccessibility:false\nlang:fr_fr\n");
+        assert_eq!(
+            fs::read_to_string(gd.join("options.txt")).unwrap(),
+            "fov:90\nonboardAccessibility:false\nlang:fr_fr\n"
+        );
         fs::write(gd.join("options.txt"), "fov:90\n").unwrap();
         skip_accessibility_onboarding(&gd).unwrap();
         assert_eq!(fs::read_to_string(gd.join("options.txt")).unwrap(), "fov:90\nonboardAccessibility:false\n");
@@ -650,7 +665,26 @@ mod tests {
     fn invalid_names() {
         let (_t, s) = store();
         let long = "a".repeat(65);
-        for bad in ["", "   ", long.as_str(), "a/b", "a\\b", "a:b", "a*b", "a?b", "a<b", "a|b", "a\"b", "a\u{0}b", "nom.", "CON", "nul", "Com1", "lpt9", "con.txt"] {
+        for bad in [
+            "",
+            "   ",
+            long.as_str(),
+            "a/b",
+            "a\\b",
+            "a:b",
+            "a*b",
+            "a?b",
+            "a<b",
+            "a|b",
+            "a\"b",
+            "a\u{0}b",
+            "nom.",
+            "CON",
+            "nul",
+            "Com1",
+            "lpt9",
+            "con.txt",
+        ] {
             assert!(matches!(s.create(bad, "1.21.1", spec(), 2048), Err(Error::Invalid(_))), "{bad:?}");
         }
         assert!(s.create(&"a".repeat(64), "1.21.1", spec(), 2048).is_ok());
@@ -726,7 +760,9 @@ mod tests {
     fn ram_par_defaut_suit_la_valeur_globale() {
         let d = tempfile::tempdir().unwrap();
         let s = InstanceStore::new(d.path().to_path_buf());
-        let i = s.create("Défaut", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, RAM_DEFAULT).unwrap();
+        let i = s
+            .create("Défaut", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, RAM_DEFAULT)
+            .unwrap();
         assert_eq!(i.ram_mb, RAM_DEFAULT);
         assert_eq!(effective_ram_mb(i.ram_mb, 10240, 0, Some(32768)), 10240);
         // Valeur propre à l'instance, puis retour au défaut.
@@ -808,7 +844,16 @@ mod tests {
     fn update_fields() {
         let (_t, s) = store();
         let i = s.create("Avant", "1.21.1", spec(), 2048).unwrap();
-        let u = s.update(&i.id, Some("  Après "), Some(4096), Some(" /opt/java/bin/java "), Some(" -Xss1M  -Dfoo=bar "), None).unwrap();
+        let u = s
+            .update(
+                &i.id,
+                Some("  Après "),
+                Some(4096),
+                Some(" /opt/java/bin/java "),
+                Some(" -Xss1M  -Dfoo=bar "),
+                None,
+            )
+            .unwrap();
         assert_eq!((u.name.as_str(), u.ram_mb, u.id.as_str()), ("Après", 4096, i.id.as_str()));
         assert_eq!(u.java_path.as_deref(), Some("/opt/java/bin/java"));
         assert_eq!(split_jvm_args(&u.jvm_args), vec!["-Xss1M", "-Dfoo=bar"]);
@@ -831,8 +876,19 @@ mod tests {
         assert!(matches!(s.update(&i.id, Some(""), None, None, None, None), Err(Error::Invalid(_))));
         // Nom valide mais RAM invalide : rien ne doit être écrit.
         assert!(s.update(&i.id, Some("Autre"), Some(100), None, None, None).is_err());
-        assert!(s.update(&i.id, None, None, None, Some("-Da
-b"), None).is_err());
+        assert!(s
+            .update(
+                &i.id,
+                None,
+                None,
+                None,
+                Some(
+                    "-Da
+b"
+                ),
+                None
+            )
+            .is_err());
         assert!(s.update(&i.id, None, None, None, None, Some("prime-run\u{7}")).is_err());
         assert!(s.update(&i.id, None, None, None, Some(&"x".repeat(3000)), None).is_err());
         assert!(s.update(&i.id, None, None, Some("a b"), None, None).is_err());
@@ -998,7 +1054,10 @@ b"), None).is_err());
         s.write_meta(&i.id, &stored).unwrap();
         // Même valeur renvoyée avec un autre champ : accepté, la valeur est conservée.
         let u = s.update(&i.id, Some("B"), None, None, Some("-Dname=O'Brien"), Some("gamemoderun \"x")).unwrap();
-        assert_eq!((u.name.as_str(), u.jvm_args.as_str(), u.wrapper.as_str()), ("B", "-Dname=O'Brien", "gamemoderun \"x"));
+        assert_eq!(
+            (u.name.as_str(), u.jvm_args.as_str(), u.wrapper.as_str()),
+            ("B", "-Dname=O'Brien", "gamemoderun \"x")
+        );
         // Une autre valeur mal fermée reste refusée.
         assert!(s.update(&i.id, None, None, None, Some("-Dk=\"a"), None).is_err());
     }

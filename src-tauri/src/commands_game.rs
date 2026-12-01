@@ -10,9 +10,9 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::commands_instances::valid_id;
-use core_lib::launch_run::LaunchPhase;
 use crate::error::user_msg;
 use crate::state::{lock, AppState};
+use core_lib::launch_run::LaunchPhase;
 
 /// Taille max renvoyée par `instances_logs`.
 pub const MAX_LOG_BYTES: u64 = 512 * 1024;
@@ -39,7 +39,11 @@ impl LogBatcher {
         if self.lines.len() >= MAX_BATCH_LINES {
             self.lines.remove(0);
         }
-        let l = if line.chars().count() > MAX_LINE_CHARS { line.chars().take(MAX_LINE_CHARS).collect() } else { line.to_string() };
+        let l = if line.chars().count() > MAX_LINE_CHARS {
+            line.chars().take(MAX_LINE_CHARS).collect()
+        } else {
+            line.to_string()
+        };
         self.lines.push(l);
     }
 
@@ -246,7 +250,10 @@ impl AppState {
                 if curtain {
                     self.stage.cancel_close();
                 }
-                return Err("le jeu ne s'est pas fermé à temps (il n'a pas été forcé) : fermez-le depuis le jeu puis réessayez".into());
+                return Err(
+                    "le jeu ne s'est pas fermé à temps (il n'a pas été forcé) : fermez-le depuis le jeu puis réessayez"
+                        .into(),
+                );
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -260,7 +267,10 @@ impl AppState {
             return false;
         }
         let Some((id, game)) = lock(&self.game_handle).clone() else { return false };
-        self.stage.note(&format!("{why} : jeu {id} arrete tout de suite (processus {}, jamais revele, aucun monde ouvert)", game.pid));
+        self.stage.note(&format!(
+            "{why} : jeu {id} arrete tout de suite (processus {}, jamais revele, aucun monde ouvert)",
+            game.pid
+        ));
         game.kill_now().await;
         true
     }
@@ -504,8 +514,13 @@ mod tests {
         assert!(st.instances_update(&i.id, Some("a/b".into()), None, None, None, None).is_err());
         assert!(st.instances_update(&i.id, None, Some(10), None, None, None).is_err());
         assert!(st.instances_update("../x", None, None, None, None, None).is_err());
-        let u = st.instances_update(&i.id, Some("Neuf".into()), Some(3072), Some("java".into()), Some("-Xss2M".into()), None).unwrap();
-        assert_eq!((u.name.as_str(), u.ram_mb, u.java_path.as_deref(), u.jvm_args.as_str()), ("Neuf", 3072, Some("java"), "-Xss2M"));
+        let u = st
+            .instances_update(&i.id, Some("Neuf".into()), Some(3072), Some("java".into()), Some("-Xss2M".into()), None)
+            .unwrap();
+        assert_eq!(
+            (u.name.as_str(), u.ram_mb, u.java_path.as_deref(), u.jvm_args.as_str()),
+            ("Neuf", 3072, Some("java"), "-Xss2M")
+        );
     }
 
     #[test]
@@ -513,7 +528,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
         let i = st.instances.create("Java", "1.21.1", vanilla(), 2048).unwrap();
-        let u = st.instances_update(&i.id, None, None, Some("/usr/lib/jvm/java-17/bin/java".into()), None, None).unwrap();
+        let u =
+            st.instances_update(&i.id, None, None, Some("/usr/lib/jvm/java-17/bin/java".into()), None, None).unwrap();
         assert_eq!(u.java_path.as_deref(), Some("/usr/lib/jvm/java-17/bin/java"));
         // None = champ inchangé (c'est ce que le front envoyait à tort pour « vider »).
         let u = st.instances_update(&i.id, Some("Java 2".into()), None, None, None, None).unwrap();
@@ -683,12 +699,19 @@ mod tests {
             assert!(st.quit_requested(), "un jeu charge : la fenetre attend son arret");
             let t = std::time::Instant::now();
             st.quit_game(Duration::from_secs(60)).await;
-            assert!(t.elapsed() < Duration::from_secs(8), "arret immediat, pas l'echeance de fermeture propre : {:?}", t.elapsed());
+            assert!(
+                t.elapsed() < Duration::from_secs(8),
+                "arret immediat, pas l'echeance de fermeture propre : {:?}",
+                t.elapsed()
+            );
             assert!(lock(&st.game).is_none(), "le processus est termine");
             assert_eq!(fake.count("request_close"), 0, "aucune demande de fermeture a un jeu sans fenetre");
             assert_eq!(fake.count("reveal"), 0);
             let text = log(&st, dir.path());
-            assert!(text.contains("fermeture du launcher pendant le chargement du jeu : jeu jeu arrete tout de suite"), "{text}");
+            assert!(
+                text.contains("fermeture du launcher pendant le chargement du jeu : jeu jeu arrete tout de suite"),
+                "{text}"
+            );
         }
 
         #[tokio::test(flavor = "multi_thread")]
@@ -826,7 +849,12 @@ mod tests {
         let key = "d".repeat(64);
         assert!(st.game_join_friend("zz", None).await.unwrap_err().contains("inconnu"));
         st.friends
-            .add_friend(&core_lib::types::Friend { public_key: key.clone(), name: "Bob".into(), trust: core_lib::types::TrustLevel::Ask, added_at: 1 })
+            .add_friend(&core_lib::types::Friend {
+                public_key: key.clone(),
+                name: "Bob".into(),
+                trust: core_lib::types::TrustLevel::Ask,
+                added_at: 1,
+            })
             .unwrap();
         assert!(st.game_join_friend(&key, Some("../x")).await.is_err());
         assert!(st.game_join_friend(&key, Some("inconnue")).await.is_err());
@@ -847,7 +875,14 @@ mod tests {
         login(&st);
         let (ask, always) = ("d".repeat(64), "e".repeat(64));
         for (key, trust) in [(&ask, TrustLevel::Ask), (&always, TrustLevel::Always)] {
-            st.friends.add_friend(&core_lib::types::Friend { public_key: key.clone(), name: "Bob".into(), trust, added_at: 1 }).unwrap();
+            st.friends
+                .add_friend(&core_lib::types::Friend {
+                    public_key: key.clone(),
+                    name: "Bob".into(),
+                    trust,
+                    added_at: 1,
+                })
+                .unwrap();
         }
         let mut jar_only = consent_manifest();
         jar_only.files.retain(|f| !f.path.starts_with("kubejs/"));

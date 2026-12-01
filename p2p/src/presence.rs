@@ -176,7 +176,8 @@ impl Inner {
     fn record(&self, key: PeerKey, reply: Option<bool>) -> Presence {
         let (now, in_game, changed) = {
             let mut states = self.lock();
-            let st = states.entry(key).or_insert(PeerState { presence: Presence::Offline, in_game: false, failures: 0 });
+            let st =
+                states.entry(key).or_insert(PeerState { presence: Presence::Offline, in_game: false, failures: 0 });
             let (before, game_before) = (st.presence, st.in_game);
             match reply {
                 Some(in_game) => {
@@ -294,7 +295,15 @@ impl PresenceService {
                 }
             }
         });
-        Self { inner, addrs, sink: sink_slot, in_game: Arc::default(), stop, task: Mutex::new(Some(task)), stopped: AtomicBool::new(false) }
+        Self {
+            inner,
+            addrs,
+            sink: sink_slot,
+            in_game: Arc::default(),
+            stop,
+            task: Mutex::new(Some(task)),
+            stopped: AtomicBool::new(false),
+        }
     }
 
     /// Indique comment joindre un ami (sans découverte réseau, p. ex. adresses directes).
@@ -319,7 +328,11 @@ impl PresenceService {
 
     /// Serveur : à enregistrer dans le `Router` sous `PRESENCE_ALPN`.
     pub fn handler(&self) -> PresenceHandler {
-        PresenceHandler { friends: Arc::clone(&self.inner.friends), sink: Arc::clone(&self.sink), in_game: Arc::clone(&self.in_game) }
+        PresenceHandler {
+            friends: Arc::clone(&self.inner.friends),
+            sink: Arc::clone(&self.sink),
+            in_game: Arc::clone(&self.in_game),
+        }
     }
 
     /// Présence de chaque ami (hors ligne tant qu'aucune sonde n'a réussi).
@@ -382,7 +395,11 @@ pub async fn ping_reach(endpoint: &Endpoint, key: PeerKey, hint: Option<Endpoint
 }
 
 /// Comme [`ping_reach`], avec en plus « un jeu tourne chez l'ami » (faux pour une ancienne version, qui n'envoie pas l'octet).
-pub async fn ping_status(endpoint: &Endpoint, key: PeerKey, hint: Option<EndpointAddr>) -> Result<(EndpointAddr, bool), Reach> {
+pub async fn ping_status(
+    endpoint: &Endpoint,
+    key: PeerKey,
+    hint: Option<EndpointAddr>,
+) -> Result<(EndpointAddr, bool), Reach> {
     let addr = match hint {
         Some(a) => a,
         None => match EndpointId::from_bytes(&key) {
@@ -816,7 +833,13 @@ mod tests {
         let ep_a = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled).bind().await.unwrap();
         let (ep_b, _) = node(None).await;
         let (key_a, key_b) = (*ep_a.id().as_bytes(), *ep_b.id().as_bytes());
-        db.add_friend(&Friend { public_key: hex::encode(key_b), name: "B".into(), trust: TrustLevel::Ask, added_at: 1 }).unwrap();
+        db.add_friend(&Friend {
+            public_key: hex::encode(key_b),
+            name: "B".into(),
+            trust: TrustLevel::Ask,
+            added_at: 1,
+        })
+        .unwrap();
 
         let svc_a = PresenceService::start_with_config(
             ep_a.clone(),

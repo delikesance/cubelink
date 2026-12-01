@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
 use crate::reach::Reach;
+use anyhow::{anyhow, Result};
 use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler};
 use iroh::{Endpoint, EndpointAddr};
@@ -258,11 +258,7 @@ pub struct HostTunnel {
 }
 
 impl HostTunnel {
-    pub fn start(
-        endpoint: Endpoint,
-        world_port: u16,
-        authorizer: Arc<dyn TunnelAuthorizer>,
-    ) -> Result<Self> {
+    pub fn start(endpoint: Endpoint, world_port: u16, authorizer: Arc<dyn TunnelAuthorizer>) -> Result<Self> {
         Self::start_with_config(endpoint, world_port, authorizer, TunnelConfig::default())
     }
 
@@ -785,7 +781,6 @@ mod tests {
         s
     }
 
-
     #[tokio::test]
     async fn guest_reconnects_after_the_connection_is_cut_and_keeps_its_port() {
         let (host, guest, _h, _g) = setup(true, TunnelConfig::default()).await;
@@ -803,13 +798,20 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
         // Deuxième coupure : ça recommence.
         guest.force_drop_connection();
-        assert_eq!(timeout(Duration::from_secs(15), mc_session(port, b"encore")).await.expect("2e reconnexion"), b"encore");
+        assert_eq!(
+            timeout(Duration::from_secs(15), mc_session(port, b"encore")).await.expect("2e reconnexion"),
+            b"encore"
+        );
         assert!(host.stats().total_connections >= 3);
     }
 
     #[tokio::test]
     async fn guest_gives_up_cleanly_when_the_host_is_really_gone() {
-        let cfg = TunnelConfig { reconnect_budget: Duration::from_secs(2), connect_timeout: Duration::from_secs(1), ..TunnelConfig::default() };
+        let cfg = TunnelConfig {
+            reconnect_budget: Duration::from_secs(2),
+            connect_timeout: Duration::from_secs(1),
+            ..TunnelConfig::default()
+        };
         let (_host, guest, h, _g) = setup(true, cfg).await;
         let port = guest.local_port;
         assert_eq!(mc_session(port, b"ok").await, b"ok");
@@ -865,7 +867,8 @@ mod tests {
     async fn tunnel_unauthorized_peer_refused() {
         let port = world().await;
         let (h, g) = (ep(true).await, ep(false).await);
-        let host = HostTunnel::start_with_config(h.clone(), port, Arc::new(AllowKeys(vec![])), TunnelConfig::default()).unwrap();
+        let host = HostTunnel::start_with_config(h.clone(), port, Arc::new(AllowKeys(vec![])), TunnelConfig::default())
+            .unwrap();
         let err = GuestTunnel::connect(g.clone(), h.addr()).await.err().expect("refusé");
         assert_eq!(reach_of(err), Reach::NotFriend);
         assert_eq!(host.stats().total_connections, 0);
@@ -909,34 +912,29 @@ mod tests {
     #[tokio::test]
     async fn tunnel_host_stop_closes_guest_cleanly() {
         // L'hôte s'arrête : l'invité tente de se reconnecter (budget court ici) puis déclare le tunnel perdu.
-        let cfg = TunnelConfig { reconnect_budget: Duration::from_secs(2), connect_timeout: Duration::from_secs(1), ..TunnelConfig::default() };
+        let cfg = TunnelConfig {
+            reconnect_budget: Duration::from_secs(2),
+            connect_timeout: Duration::from_secs(1),
+            ..TunnelConfig::default()
+        };
         let (host, guest, _h, _g) = setup(true, cfg).await;
         let mut s = open_session(guest.local_port).await;
         host.stop().await;
         let mut rest = Vec::new();
-        let _ = timeout(Duration::from_secs(5), s.read_to_end(&mut rest))
-            .await
-            .expect("pas de blocage");
+        let _ = timeout(Duration::from_secs(5), s.read_to_end(&mut rest)).await.expect("pas de blocage");
         assert!(rest.is_empty());
-        timeout(Duration::from_secs(10), guest.closed())
-            .await
-            .expect("invité notifié");
+        timeout(Duration::from_secs(10), guest.closed()).await.expect("invité notifié");
     }
 
     #[tokio::test]
     async fn tunnel_connection_limit() {
         let cfg = TunnelConfig { max_connections: 2, ..TunnelConfig::default() };
         let (host, guest, _h, _g) = setup(true, cfg).await;
-        let held = vec![
-            open_session(guest.local_port).await,
-            open_session(guest.local_port).await,
-        ];
+        let held = vec![open_session(guest.local_port).await, open_session(guest.local_port).await];
         let mut third = TcpStream::connect(("127.0.0.1", guest.local_port)).await.unwrap();
         let _ = third.write_all(b"MCHS\x00\x00\x00\x00").await;
         let mut b = [0u8; 3];
-        let r = timeout(Duration::from_secs(5), third.read(&mut b))
-            .await
-            .expect("fermée vite");
+        let r = timeout(Duration::from_secs(5), third.read(&mut b)).await.expect("fermée vite");
         assert!(!matches!(r, Ok(n) if n > 0));
         assert_eq!(host.stats().active_connections, 2);
         drop(held);
@@ -945,7 +943,11 @@ mod tests {
     }
 
     /// Un hôte et `n` invités autorisés ; chaque invité a `guest_cfg` (sa propre limite locale).
-    async fn setup_many(n: usize, host_cfg: TunnelConfig, guest_cfg: TunnelConfig) -> (HostTunnel, Vec<GuestTunnel>, Endpoint, Vec<Endpoint>) {
+    async fn setup_many(
+        n: usize,
+        host_cfg: TunnelConfig,
+        guest_cfg: TunnelConfig,
+    ) -> (HostTunnel, Vec<GuestTunnel>, Endpoint, Vec<Endpoint>) {
         let port = world().await;
         let h = ep(true).await;
         let mut eps = Vec::new();
@@ -1061,12 +1063,8 @@ mod tests {
     #[tokio::test]
     async fn tunnel_large_transfer_10mb() {
         let (host, guest, _h, _g) = setup(true, TunnelConfig::default()).await;
-        let data: Vec<u8> = (0..10 * 1024 * 1024u32)
-            .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
-            .collect();
-        let out = timeout(Duration::from_secs(60), mc_session(guest.local_port, &data))
-            .await
-            .unwrap();
+        let data: Vec<u8> = (0..10 * 1024 * 1024u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let out = timeout(Duration::from_secs(60), mc_session(guest.local_port, &data)).await.unwrap();
         assert!(out == data, "10 Mo corrompus");
         guest.stop().await;
         host.stop().await;

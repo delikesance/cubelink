@@ -32,7 +32,13 @@ async fn env() -> Env {
     let store = tmp.path().join("store");
     std::fs::create_dir_all(&store).unwrap();
     let idx = StoreIndex::open(store.join("index.db")).unwrap();
-    Env { instances: InstanceStore::new(tmp.path().join("instances")), tmp, store, idx, server: MockServer::start().await }
+    Env {
+        instances: InstanceStore::new(tmp.path().join("instances")),
+        tmp,
+        store,
+        idx,
+        server: MockServer::start().await,
+    }
 }
 
 fn opts() -> ImportOptions {
@@ -79,15 +85,24 @@ async fn mount_mods(e: &Env, mods: &[&CfMod]) {
             serde_json::json!({"id": m.id, "fileName": m.name, "downloadUrl": url, "fileLength": m.content.len(), "hashes": hashes})
         })
         .collect();
-    Mock::given(method("POST")).and(path("/v1/mods/files")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": data }))).mount(&e.server).await;
+    Mock::given(method("POST"))
+        .and(path("/v1/mods/files"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": data })))
+        .mount(&e.server)
+        .await;
     for m in mods.iter().filter(|m| m.has_url) {
-        Mock::given(method("GET")).and(path(format!("/files/{}/{}", m.id, m.name))).respond_with(ResponseTemplate::new(200).set_body_bytes(m.content.to_vec())).mount(&e.server).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/files/{}/{}", m.id, m.name)))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(m.content.to_vec()))
+            .mount(&e.server)
+            .await;
     }
 }
 
 /// Zip CurseForge : `manifest.json` (Minecraft `mc`, Fabric 0.16.5) et overrides.
 fn cf_zip(e: &Env, name: &str, mc: &str, mods: &[&CfMod], overrides: &[(&str, &[u8])]) -> PathBuf {
-    let files: Vec<serde_json::Value> = mods.iter().map(|m| serde_json::json!({"projectID": m.project, "fileID": m.id, "required": true})).collect();
+    let files: Vec<serde_json::Value> =
+        mods.iter().map(|m| serde_json::json!({"projectID": m.project, "fileID": m.id, "required": true})).collect();
     let manifest = serde_json::to_vec(&serde_json::json!({
         "minecraft": {"version": mc, "modLoaders": [{"id": "fabric-0.16.5", "primary": true}]},
         "manifestType": "minecraftModpack", "name": "CF Pack", "overrides": "overrides", "files": files
@@ -107,20 +122,49 @@ fn cf_zip(e: &Env, name: &str, mc: &str, mods: &[&CfMod], overrides: &[(&str, &[
 
 /// Installe `v1` comme « Parcourir » : import CurseForge, puis origine enregistrée.
 async fn install(e: &Env, v1: &Path) -> (Instance, PathBuf) {
-    let r = mrpack::import_curseforge(v1, &resolver(e), &e.instances, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false))).await.unwrap();
+    let r = mrpack::import_curseforge(
+        v1,
+        &resolver(e),
+        &e.instances,
+        &e.store,
+        &e.idx,
+        &opts(),
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
     let inst = e.instances.set_pack(&r.instance.id, Some(origin("1"))).unwrap();
     let g = e.instances.game_dir(&inst.id).unwrap();
     (inst, g)
 }
 
-async fn update_with(e: &Env, cf: &CfResolver, id: &str, old: Option<&Path>, new: &Path) -> Result<ModpackUpdateResult> {
-    apply(&e.instances, id, old, new, origin("2"), cf, &e.store, &e.idx, &opts(), None, Arc::new(AtomicBool::new(false))).await
+async fn update_with(
+    e: &Env,
+    cf: &CfResolver,
+    id: &str,
+    old: Option<&Path>,
+    new: &Path,
+) -> Result<ModpackUpdateResult> {
+    apply(
+        &e.instances,
+        id,
+        old,
+        new,
+        origin("2"),
+        cf,
+        &e.store,
+        &e.idx,
+        &opts(),
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
 }
 
 async fn update(e: &Env, id: &str, v1: &Path, v2: &Path) -> Result<ModpackUpdateResult> {
     update_with(e, &resolver(e), id, Some(v1), v2).await
 }
-
 
 fn err_text(r: Result<ModpackUpdateResult>) -> String {
     r.expect_err("la mise à jour aurait dû être refusée").to_string()
@@ -131,7 +175,8 @@ fn err_text(r: Result<ModpackUpdateResult>) -> String {
 #[tokio::test]
 async fn update_replaces_adds_and_removes_and_keeps_player_files() {
     let e = env().await;
-    let (a1, a2, b, d) = (cf_mod(1, "a-1.jar", A1), cf_mod(2, "a-2.jar", A2), cf_mod(3, "b.jar", B1), cf_mod(4, "d.jar", D1));
+    let (a1, a2, b, d) =
+        (cf_mod(1, "a-1.jar", A1), cf_mod(2, "a-2.jar", A2), cf_mod(3, "b.jar", B1), cf_mod(4, "d.jar", D1));
     mount_mods(&e, &[&a1, &a2, &b, &d]).await;
     let v1 = cf_zip(&e, "v1", "1.21.1", &[&a1, &d], &[("overrides/config/x.toml", CFG1)]);
     let v2 = cf_zip(&e, "v2", "1.21.1", &[&a2, &b], &[("overrides/config/x.toml", CFG2)]);
@@ -212,7 +257,17 @@ async fn unknown_fingerprint_jar_on_disk_that_the_new_pack_drops_blocks_the_upda
 
 /// Ce que `apply` fait avant de planifier : préparation CurseForge puis garde anti-doublon.
 async fn guard(e: &Env, inst: &Instance, game_dir: &Path, old: &Path, new: &Path) -> Result<()> {
-    let prepared = curseforge::prepare(inst, None, Some(old), new, &origin("2"), &resolver(e), &opts(), &Arc::new(AtomicBool::new(false))).await?;
+    let prepared = curseforge::prepare(
+        inst,
+        None,
+        Some(old),
+        new,
+        &origin("2"),
+        &resolver(e),
+        &opts(),
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .await?;
     curseforge::refuse_duplicates(&prepared, game_dir)
 }
 
@@ -271,16 +326,34 @@ async fn recorded_state_is_used_without_reading_the_old_pack() {
     let v1 = cf_zip(&e, "v1", "1.21.1", &[&a1], &[]);
     let v2 = cf_zip(&e, "v2", "1.21.1", &[&a2], &[]);
     let (inst, _) = install(&e, &v1).await;
-    let batch_calls = || async { e.server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/v1/mods/files").count() };
+    let batch_calls = || async {
+        e.server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/v1/mods/files").count()
+    };
     let before = batch_calls().await;
     let recorded = State {
         items: BTreeMap::from([(
             "mods/a-1.jar".to_string(),
-            Item { path: "mods/a-1.jar".into(), digest: Digest { alg: Alg::Sha1, hex: crate::unknown_mods::sha1_hex(A1) }, source: Source::Index(0), provenance: None },
+            Item {
+                path: "mods/a-1.jar".into(),
+                digest: Digest { alg: Alg::Sha1, hex: crate::unknown_mods::sha1_hex(A1) },
+                source: Source::Index(0),
+                provenance: None,
+            },
         )]),
     };
 
-    let p = curseforge::prepare(&inst, Some(recorded), Some(&v1), &v2, &origin("2"), &resolver(&e), &opts(), &Arc::new(AtomicBool::new(false))).await.unwrap();
+    let p = curseforge::prepare(
+        &inst,
+        Some(recorded),
+        Some(&v1),
+        &v2,
+        &origin("2"),
+        &resolver(&e),
+        &opts(),
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(p.old_state.items.len(), 1);
     assert_eq!(batch_calls().await - before, 1, "seul le nouveau pack doit être résolu");
@@ -297,13 +370,25 @@ pub(super) fn cf_file(id: u64, date: &str, release_type: u32, server_pack: bool,
 
 pub(super) async fn mount_files(s: &MockServer, files: Vec<serde_json::Value>) {
     for f in &files {
-        Mock::given(method("GET")).and(path(format!("/v1/mods/100/files/{}", f["id"]))).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": f }))).mount(s).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/mods/100/files/{}", f["id"])))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": f })))
+            .mount(s)
+            .await;
     }
-    Mock::given(method("GET")).and(path("/v1/mods/100/files")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": files }))).mount(s).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/mods/100/files"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "data": files })))
+        .mount(s)
+        .await;
 }
 
 pub(super) fn cf_providers(s: &MockServer, key: &str) -> Providers {
-    Providers { modrinth: ModrinthClient::with_base_url("http://127.0.0.1:1/v2", "test"), cf: CfApi::with_base(s.uri(), key), allow_loopback: true }
+    Providers {
+        modrinth: ModrinthClient::with_base_url("http://127.0.0.1:1/v2", "test"),
+        cf: CfApi::with_base(s.uri(), key),
+        allow_loopback: true,
+    }
 }
 
 pub(super) fn installed(file_id: &str) -> Instance {
@@ -346,7 +431,14 @@ async fn check_proposes_the_newest_compatible_non_server_release() {
 #[tokio::test]
 async fn check_proposes_a_beta_only_when_the_installed_one_is_a_beta() {
     let s = MockServer::start().await;
-    mount_files(&s, vec![cf_file(1, "2024-01-01T00:00:00Z", 2, false, "1.21.1"), cf_file(3, "2024-04-01T00:00:00Z", 3, false, "1.21.1")]).await;
+    mount_files(
+        &s,
+        vec![
+            cf_file(1, "2024-01-01T00:00:00Z", 2, false, "1.21.1"),
+            cf_file(3, "2024-04-01T00:00:00Z", 3, false, "1.21.1"),
+        ],
+    )
+    .await;
 
     let u = check(&cf_providers(&s, "k"), &installed("1")).await.unwrap().unwrap();
 
@@ -356,7 +448,15 @@ async fn check_proposes_a_beta_only_when_the_installed_one_is_a_beta() {
 #[tokio::test]
 async fn check_is_none_when_up_to_date_or_the_newest_is_a_server_pack() {
     let s = MockServer::start().await;
-    mount_files(&s, vec![cf_file(1, "2024-01-01T00:00:00Z", 1, false, "1.21.1"), cf_file(3, "2024-04-01T00:00:00Z", 2, false, "1.21.1"), cf_file(4, "2024-05-01T00:00:00Z", 1, true, "1.21.1")]).await;
+    mount_files(
+        &s,
+        vec![
+            cf_file(1, "2024-01-01T00:00:00Z", 1, false, "1.21.1"),
+            cf_file(3, "2024-04-01T00:00:00Z", 2, false, "1.21.1"),
+            cf_file(4, "2024-05-01T00:00:00Z", 1, true, "1.21.1"),
+        ],
+    )
+    .await;
     let p = cf_providers(&s, "k");
 
     assert_eq!(check(&p, &installed("1")).await.unwrap(), None);
@@ -366,7 +466,14 @@ async fn check_is_none_when_up_to_date_or_the_newest_is_a_server_pack() {
 #[tokio::test]
 async fn check_is_none_without_api_key_and_never_calls_the_api() {
     let s = MockServer::start().await;
-    mount_files(&s, vec![cf_file(1, "2024-01-01T00:00:00Z", 1, false, "1.21.1"), cf_file(2, "2024-03-01T00:00:00Z", 1, false, "1.21.1")]).await;
+    mount_files(
+        &s,
+        vec![
+            cf_file(1, "2024-01-01T00:00:00Z", 1, false, "1.21.1"),
+            cf_file(2, "2024-03-01T00:00:00Z", 1, false, "1.21.1"),
+        ],
+    )
+    .await;
 
     assert_eq!(check(&cf_providers(&s, ""), &installed("1")).await.unwrap(), None);
     assert!(s.received_requests().await.unwrap().is_empty());

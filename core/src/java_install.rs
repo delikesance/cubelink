@@ -150,17 +150,10 @@ pub async fn resolve_package_from(base_url: &str, major: u32, os: &str, arch: &s
         return Err(Error::Network(format!("Adoptium : HTTP {status}")));
     }
     let assets: Vec<Asset> = resp.json().await.map_err(net)?;
-    let p = assets
-        .into_iter()
-        .next()
-        .ok_or_else(|| Error::NotFound(format!("JRE {major} {os}/{arch}")))?
-        .binary
-        .package;
-    let filename = p
-        .name
-        .filter(|n| !n.is_empty())
-        .or_else(|| p.link.rsplit('/').next().map(str::to_owned))
-        .unwrap_or_default();
+    let p =
+        assets.into_iter().next().ok_or_else(|| Error::NotFound(format!("JRE {major} {os}/{arch}")))?.binary.package;
+    let filename =
+        p.name.filter(|n| !n.is_empty()).or_else(|| p.link.rsplit('/').next().map(str::to_owned)).unwrap_or_default();
     Ok(JrePackage { url: p.link, size: p.size, sha256: p.checksum.to_ascii_lowercase(), filename, major })
 }
 
@@ -226,7 +219,8 @@ where
     if final_exe.is_file() {
         let p = probe.clone();
         let exe = final_exe.clone();
-        let found = tokio::task::spawn_blocking(move || p.probe(&exe)).await.map_err(|e| Error::Other(e.to_string()))?;
+        let found =
+            tokio::task::spawn_blocking(move || p.probe(&exe)).await.map_err(|e| Error::Other(e.to_string()))?;
         if found == Some(major) {
             return Ok(InstalledJava { home: final_dir, java_exe: final_exe, major });
         }
@@ -242,9 +236,15 @@ where
     download(&crate::http::client(), package, &part, &progress, &cancel).await?;
 
     let (zip_path, stage, c2) = (part.clone(), staging.clone(), cancel.clone());
-    let home_in_stage = tokio::task::spawn_blocking(move || if targz { extract_tar_gz(&zip_path, &stage, &c2) } else { extract_zip(&zip_path, &stage, &c2) })
-        .await
-        .map_err(|e| Error::Other(e.to_string()))??;
+    let home_in_stage = tokio::task::spawn_blocking(move || {
+        if targz {
+            extract_tar_gz(&zip_path, &stage, &c2)
+        } else {
+            extract_zip(&zip_path, &stage, &c2)
+        }
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))??;
     check(&cancel)?;
 
     let exe_in_stage = home_in_stage.join(java_exe_rel());
@@ -263,7 +263,9 @@ where
     let found = tokio::task::spawn_blocking(move || p.probe(&exe)).await.map_err(|e| Error::Other(e.to_string()))?;
     if found != Some(major) {
         let _ = tokio::fs::remove_dir_all(&final_dir).await;
-        return Err(Error::Invalid(format!("`java -version` inattendu après installation (attendu {major}, obtenu {found:?})")));
+        return Err(Error::Invalid(format!(
+            "`java -version` inattendu après installation (attendu {major}, obtenu {found:?})"
+        )));
     }
     Ok(InstalledJava { home: final_dir, java_exe: final_exe, major })
 }
@@ -280,7 +282,13 @@ async fn abortable<T>(cancel: &AtomicBool, fut: impl std::future::Future<Output 
     }
 }
 
-async fn download<F>(client: &reqwest::Client, package: &JrePackage, part: &Path, progress: &F, cancel: &AtomicBool) -> Result<()>
+async fn download<F>(
+    client: &reqwest::Client,
+    package: &JrePackage,
+    part: &Path,
+    progress: &F,
+    cancel: &AtomicBool,
+) -> Result<()>
 where
     F: Fn(u64, u64) + Send + Sync,
 {
@@ -305,7 +313,10 @@ where
         let chunk = chunk.map_err(net)?;
         done += chunk.len() as u64;
         if done > package.size.max(1) {
-            return Err(Error::Integrity { expected: format!("{} octets", package.size), actual: format!(">{} octets", package.size) });
+            return Err(Error::Integrity {
+                expected: format!("{} octets", package.size),
+                actual: format!(">{} octets", package.size),
+            });
         }
         hasher.update(&chunk);
         tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
@@ -315,7 +326,10 @@ where
     drop(file);
     check(cancel)?;
     if done != package.size {
-        return Err(Error::Integrity { expected: format!("{} octets", package.size), actual: format!("{done} octets") });
+        return Err(Error::Integrity {
+            expected: format!("{} octets", package.size),
+            actual: format!("{done} octets"),
+        });
     }
     let actual = hex::encode(hasher.finalize());
     if !actual.eq_ignore_ascii_case(&package.sha256) {
@@ -337,15 +351,21 @@ fn extract_zip(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<PathB
     for i in 0..zip.len() {
         check(cancel)?;
         let mut entry = zip.by_index(i).map_err(|e| Error::Invalid(format!("zip invalide : {e}")))?;
-        let rel = entry
-            .enclosed_name()
-            .ok_or_else(|| Error::Invalid(format!("chemin dangereux dans l'archive : {}", String::from_utf8_lossy(entry.name_raw()))))?;
+        let rel = entry.enclosed_name().ok_or_else(|| {
+            Error::Invalid(format!("chemin dangereux dans l'archive : {}", String::from_utf8_lossy(entry.name_raw())))
+        })?;
         if rel.is_absolute() || rel.has_root() {
-            return Err(Error::Invalid(format!("chemin absolu dans l'archive : {}", String::from_utf8_lossy(entry.name_raw()))));
+            return Err(Error::Invalid(format!(
+                "chemin absolu dans l'archive : {}",
+                String::from_utf8_lossy(entry.name_raw())
+            )));
         }
         if let Some(mode) = entry.unix_mode() {
             if mode & 0o170000 == 0o120000 {
-                return Err(Error::Invalid(format!("lien symbolique refusé : {}", String::from_utf8_lossy(entry.name_raw()))));
+                return Err(Error::Invalid(format!(
+                    "lien symbolique refusé : {}",
+                    String::from_utf8_lossy(entry.name_raw())
+                )));
             }
         }
         let out = dest.join(&rel);
@@ -395,7 +415,8 @@ fn extract_tar_gz(archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<Pa
             continue;
         }
         let rel = entry.path().map_err(bad)?.into_owned();
-        if rel.is_absolute() || rel.has_root() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        if rel.is_absolute() || rel.has_root() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        {
             return Err(Error::Invalid(format!("chemin dangereux dans l'archive : {}", rel.display())));
         }
         let size = entry.header().size().map_err(bad)?;
@@ -416,7 +437,8 @@ fn find_home(dest: &Path) -> Result<PathBuf> {
     if dest.join(java_exe_rel()).is_file() {
         return Ok(dest.to_path_buf());
     }
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dest)?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut dirs: Vec<PathBuf> =
+        std::fs::read_dir(dest)?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
     dirs.retain(|d| d.join(java_exe_rel()).is_file());
     match dirs.len() {
         1 => Ok(dirs.remove(0)),
@@ -464,7 +486,11 @@ mod tests {
     }
 
     async fn serve(server: &MockServer, data: Vec<u8>) {
-        Mock::given(method("GET")).and(path("/dl/jre.zip")).respond_with(ResponseTemplate::new(200).set_body_bytes(data)).mount(server).await;
+        Mock::given(method("GET"))
+            .and(path("/dl/jre.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(data))
+            .mount(server)
+            .await;
     }
 
     fn leftovers(root: &Path) -> Vec<String> {
@@ -485,7 +511,10 @@ mod tests {
             .mount(&server)
             .await;
         let p = resolve_package_from(&server.uri(), 21, "windows", "x64").await.unwrap();
-        assert_eq!((p.url.as_str(), p.size, p.sha256.as_str(), p.filename.as_str()), ("https://x/jre.zip", 42, "abcd", "jre.zip"));
+        assert_eq!(
+            (p.url.as_str(), p.size, p.sha256.as_str(), p.filename.as_str()),
+            ("https://x/jre.zip", 42, "abcd", "jre.zip")
+        );
         // 17 non mocké : 404 de wiremock.
         assert!(matches!(resolve_package_from(&server.uri(), 17, "windows", "x64").await, Err(Error::NotFound(_))));
         assert!(matches!(resolve_package_from(&server.uri(), 11, "windows", "x64").await, Err(Error::Invalid(_))));
@@ -516,13 +545,21 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("GET")).and(path("/v3/assets/latest/16/hotspot")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/v3/assets/latest/16/hotspot"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
         serve(&server, data).await;
 
         let p = resolve_package_from(&server.uri(), 16, "linux", "x64").await.unwrap();
         assert_eq!(p.major, 17);
         let root = tempfile::tempdir().unwrap();
-        let inst = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(17)))).await.unwrap();
+        let inst =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(17))))
+                .await
+                .unwrap();
         assert_eq!(inst.major, 17);
         assert_eq!(inst.home, root.path().join("jre-17"));
         assert!(inst.java_exe.is_file());
@@ -547,7 +584,12 @@ mod tests {
         let body = serde_json::json!([{ "binary": { "package": {
             "link": format!("{}/dl/jre.zip", server.uri()), "size": data.len(),
             "checksum": hex::encode(Sha256::digest(&data)), "name": "jre.zip" } } }]);
-        Mock::given(method("GET")).and(path("/v3/assets/latest/8/hotspot")).respond_with(ResponseTemplate::new(200).set_body_json(body)).expect(1).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/v3/assets/latest/8/hotspot"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
         serve(&server, data).await;
 
         let root = tempfile::tempdir().unwrap();
@@ -561,7 +603,10 @@ mod tests {
 
         let p = resolve_package_from(&server.uri(), 8, "linux", "x64").await.unwrap();
         let managed = root.path().join("managed");
-        let inst = install_with(&p, &managed, |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(8)))).await.unwrap();
+        let inst =
+            install_with(&p, &managed, |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(8))))
+                .await
+                .unwrap();
         assert_eq!(inst.major, 8);
 
         let mut found = crate::java::find_installed(&[root.path().join("x86"), managed]);
@@ -577,21 +622,37 @@ mod tests {
     async fn installation_nominale_puis_idempotente() {
         let server = MockServer::start().await;
         let data = jre_zip();
-        Mock::given(method("GET")).and(path("/dl/jre.zip")).respond_with(ResponseTemplate::new(200).set_body_bytes(data.clone())).expect(1).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/dl/jre.zip"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(data.clone()))
+            .expect(1)
+            .mount(&server)
+            .await;
         let root = tempfile::tempdir().unwrap();
         let p = pkg(&server, &data);
         let calls = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let c = calls.clone();
-        let inst = install_with(&p, root.path(), move |_, _| { c.fetch_add(1, Ordering::SeqCst); }, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
-            .await
-            .unwrap();
+        let inst = install_with(
+            &p,
+            root.path(),
+            move |_, _| {
+                c.fetch_add(1, Ordering::SeqCst);
+            },
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(FakeProbe(Some(21))),
+        )
+        .await
+        .unwrap();
         assert!(calls.load(Ordering::SeqCst) > 0);
         assert_eq!(inst.major, 21);
         assert_eq!(inst.home, root.path().join("jre-21"));
         assert!(inst.java_exe.is_file());
         assert_eq!(leftovers(root.path()), vec!["jre-21".to_string()]);
         // Deuxième appel : le mock n'admet qu'une requête (expect(1) vérifié à la fermeture).
-        let again = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await.unwrap();
+        let again =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
+                .await
+                .unwrap();
         assert_eq!(again, inst);
     }
 
@@ -604,7 +665,10 @@ mod tests {
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, b"x").unwrap();
         let p = pkg(&server, b"abc");
-        let inst = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await.unwrap();
+        let inst =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
+                .await
+                .unwrap();
         assert_eq!(inst.java_exe, exe);
     }
 
@@ -616,7 +680,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut p = pkg(&server, &data);
         p.sha256 = "0".repeat(64);
-        let r = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await;
+        let r =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
+                .await;
         assert!(matches!(r, Err(Error::Integrity { .. })));
         assert!(leftovers(root.path()).is_empty());
     }
@@ -629,7 +695,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let jroot = root.path().join("java");
         let p = pkg(&server, &data);
-        let r = install_with(&p, &jroot, |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await;
+        let r =
+            install_with(&p, &jroot, |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await;
         assert!(matches!(r, Err(Error::Invalid(_))), "{r:?}");
         assert!(!root.path().join("evil.txt").exists());
         assert!(leftovers(&jroot).is_empty());
@@ -642,7 +709,9 @@ mod tests {
         serve(&server, data.clone()).await;
         let root = tempfile::tempdir().unwrap();
         let p = pkg(&server, &data);
-        let r = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(true)), Arc::new(FakeProbe(Some(21)))).await;
+        let r =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(true)), Arc::new(FakeProbe(Some(21))))
+                .await;
         assert!(matches!(r, Err(Error::Cancelled)));
         assert!(leftovers(root.path()).is_empty());
     }
@@ -656,7 +725,14 @@ mod tests {
         let p = pkg(&server, &data);
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
-        let r = install_with(&p, root.path(), move |_, _| c.store(true, Ordering::SeqCst), cancel, Arc::new(FakeProbe(Some(21)))).await;
+        let r = install_with(
+            &p,
+            root.path(),
+            move |_, _| c.store(true, Ordering::SeqCst),
+            cancel,
+            Arc::new(FakeProbe(Some(21))),
+        )
+        .await;
         assert!(matches!(r, Err(Error::Cancelled)));
         assert!(leftovers(root.path()).is_empty());
     }
@@ -673,7 +749,13 @@ mod tests {
             }
         });
         let root = tempfile::tempdir().unwrap();
-        let p = JrePackage { url: format!("http://{addr}/dl/jre.zip"), size: 10, sha256: "0".repeat(64), filename: "jre.zip".into(), major: 21 };
+        let p = JrePackage {
+            url: format!("http://{addr}/dl/jre.zip"),
+            size: 10,
+            sha256: "0".repeat(64),
+            filename: "jre.zip".into(),
+            major: 21,
+        };
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
         tokio::spawn(async move {
@@ -692,7 +774,9 @@ mod tests {
         let server = MockServer::start().await;
         let root = tempfile::tempdir().unwrap();
         let p = pkg(&server, b"abc");
-        let r = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await;
+        let r =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
+                .await;
         assert!(matches!(r, Err(Error::NotFound(_))));
         assert!(leftovers(root.path()).is_empty());
     }
@@ -700,12 +784,22 @@ mod tests {
     #[tokio::test]
     async fn version_non_supportee_et_format_inconnu() {
         let root = tempfile::tempdir().unwrap();
-        let mut p = JrePackage { url: "http://127.0.0.1:1/x".into(), size: 1, sha256: "0".repeat(64), filename: "jre.zip".into(), major: 11 };
-        let r = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(11)))).await;
+        let mut p = JrePackage {
+            url: "http://127.0.0.1:1/x".into(),
+            size: 1,
+            sha256: "0".repeat(64),
+            filename: "jre.zip".into(),
+            major: 11,
+        };
+        let r =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(11))))
+                .await;
         assert!(matches!(r, Err(Error::Invalid(_))));
         p.major = 21;
         p.filename = "jre.7z".into();
-        let r = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await;
+        let r =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
+                .await;
         assert!(matches!(r, Err(Error::Invalid(_))));
     }
 
@@ -736,7 +830,11 @@ mod tests {
     async fn installe_un_tar_gz_linux() {
         let server = MockServer::start().await;
         let data = jre_tar_gz(None);
-        Mock::given(method("GET")).and(path("/dl/jre.tar.gz")).respond_with(ResponseTemplate::new(200).set_body_bytes(data.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/dl/jre.tar.gz"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(data.clone()))
+            .mount(&server)
+            .await;
         let root = tempfile::tempdir().unwrap();
         let p = JrePackage {
             url: format!("{}/dl/jre.tar.gz", server.uri()),
@@ -745,7 +843,10 @@ mod tests {
             filename: "OpenJDK21U-jre_x64_linux_hotspot_21.0.5_11.tar.gz".into(),
             major: 21,
         };
-        let j = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21)))).await.unwrap();
+        let j =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(Some(21))))
+                .await
+                .unwrap();
         assert_eq!(j.home, root.path().join("jre-21"));
         assert_eq!(std::fs::read(&j.java_exe).unwrap(), b"fake java");
         // Lien ignoré, pas suivi.
@@ -784,7 +885,8 @@ mod tests {
         serve(&server, data.clone()).await;
         let root = tempfile::tempdir().unwrap();
         let p = pkg(&server, &data);
-        let r = install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(None))).await;
+        let r =
+            install_with(&p, root.path(), |_, _| {}, Arc::new(AtomicBool::new(false)), Arc::new(FakeProbe(None))).await;
         assert!(matches!(r, Err(Error::Invalid(_))));
         assert!(leftovers(root.path()).is_empty());
     }
@@ -802,7 +904,8 @@ mod tests {
         let part = dir.path().join("jre.part");
         let client = crate::http::builder_with(Duration::from_secs(5), Duration::from_millis(200)).build().unwrap();
         let t = std::time::Instant::now();
-        let err = download(&client, &pkg(&server, &data), &part, &|_, _| {}, &AtomicBool::new(false)).await.unwrap_err();
+        let err =
+            download(&client, &pkg(&server, &data), &part, &|_, _| {}, &AtomicBool::new(false)).await.unwrap_err();
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
         assert!(matches!(&err, Error::Network(m) if m.contains("délai dépassé")), "{err:?}");
         assert!(!part.exists(), "pas de .part laissé par un téléchargement qui n'a rien reçu");

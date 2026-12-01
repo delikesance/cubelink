@@ -93,7 +93,8 @@ impl AppState {
 
     pub fn profile_name(&self) -> Option<String> {
         match lock(&self.profile).clone() {
-            Some(core_lib::types::Profile::Online { name, .. }) | Some(core_lib::types::Profile::Offline { name, .. }) => Some(name),
+            Some(core_lib::types::Profile::Online { name, .. })
+            | Some(core_lib::types::Profile::Offline { name, .. }) => Some(name),
             None => None,
         }
     }
@@ -108,7 +109,8 @@ impl AppState {
         // écraser le fichier avec un autre jeton que celui de la mémoire.
         let mut cur = lock(&self.code_token);
         // Écrit d'abord : si le disque refuse, ni le code affiché ni le jeton accepté ne changent.
-        write_token(&self.paths.code_token_file, &next).map_err(|_| "impossible d'enregistrer le nouveau code".to_string())?;
+        write_token(&self.paths.code_token_file, &next)
+            .map_err(|_| "impossible d'enregistrer le nouveau code".to_string())?;
         let _ = std::fs::remove_file(&self.paths.legacy_epoch_file);
         *cur = Some(next);
         drop(cur);
@@ -182,7 +184,13 @@ impl AppState {
         if let Some(name) = self.profile_name() {
             self.backend().set_display_name(&name);
         }
-        if self.backend().accept_request(public_key.to_string()).await.map_err(|e| crate::error::sanitize(&e))?.is_some() {
+        if self
+            .backend()
+            .accept_request(public_key.to_string())
+            .await
+            .map_err(|e| crate::error::sanitize(&e))?
+            .is_some()
+        {
             return Ok(());
         }
         self.friends.accept_request(public_key).map_err(|e| user_msg(&e))?;
@@ -193,7 +201,8 @@ impl AppState {
     /// lui. Idempotent (rien en cours, ou déjà décidée : `Ok`). Pas de vérification « déjà ami » ici : on peut annuler
     /// juste après une acceptation.
     pub fn friend_cancel_request(&self, code: &str) -> Result<(), String> {
-        let payload = friend_code::parse(code).map_err(|_| "code ami invalide : vérifiez qu'il commence par mcl2-".to_string())?;
+        let payload = friend_code::parse(code)
+            .map_err(|_| "code ami invalide : vérifiez qu'il commence par mcl2-".to_string())?;
         let key = hex::encode(payload.public_key);
         self.backend().cancel_request(&key);
         Ok(())
@@ -344,7 +353,11 @@ pub async fn friend_refuse_all(state: State<'_, Arc<AppState>>) -> Result<usize,
 /// Règle la confiance envers un ami : `always` = « Installer ses mods sans me demander » (ses jars inconnus ne demandent plus l'accord ; les scripts KubeJS et les exécutables restent bloqués ou demandés). Idempotent ; ami inconnu refusé.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub fn friend_set_trust(state: State<'_, Arc<AppState>>, public_key: String, trust: core_lib::types::TrustLevel) -> Result<(), String> {
+pub fn friend_set_trust(
+    state: State<'_, Arc<AppState>>,
+    public_key: String,
+    trust: core_lib::types::TrustLevel,
+) -> Result<(), String> {
     state.friend_set_trust(&public_key, trust)
 }
 
@@ -489,10 +502,17 @@ mod tests {
             fn set_code_token(&self, t: Token) {
                 lock(&self.0).push(t);
             }
-            fn send_request(&self, _t: FriendCodePayload, _n: String) -> crate::p2p_backend::BoxFuture<'_, Result<VerifyCode, String>> {
+            fn send_request(
+                &self,
+                _t: FriendCodePayload,
+                _n: String,
+            ) -> crate::p2p_backend::BoxFuture<'_, Result<VerifyCode, String>> {
                 Box::pin(async { Err("non".to_string()) })
             }
-            fn fetch_manifest(&self, _k: String) -> crate::p2p_backend::BoxFuture<'_, Result<crate::p2p_backend::HostManifest, String>> {
+            fn fetch_manifest(
+                &self,
+                _k: String,
+            ) -> crate::p2p_backend::BoxFuture<'_, Result<crate::p2p_backend::HostManifest, String>> {
                 Box::pin(async { Err("non".to_string()) })
             }
             fn receive_files(
@@ -587,7 +607,12 @@ mod tests {
     fn add_friend(st: &AppState, c: char) -> String {
         let key = c.to_string().repeat(64);
         st.friends
-            .add_friend(&Friend { public_key: key.clone(), name: format!("Ami-{c}"), trust: core_lib::types::TrustLevel::Ask, added_at: 1 })
+            .add_friend(&Friend {
+                public_key: key.clone(),
+                name: format!("Ami-{c}"),
+                trust: core_lib::types::TrustLevel::Ask,
+                added_at: 1,
+            })
             .unwrap();
         key
     }
@@ -598,17 +623,37 @@ mod tests {
         let (st, events) = test_state(dir.path());
         let (a, b) = (add_friend(&st, 'a'), add_friend(&st, 'b'));
         let bytes = |c: u8| [c; 32];
-        st.friends.set_friend_addr(&a, &p2p_lib::friends_db::PeerAddr { relay: None, addrs: vec!["1.2.3.4:5".into()] }).unwrap();
+        st.friends
+            .set_friend_addr(&a, &p2p_lib::friends_db::PeerAddr { relay: None, addrs: vec!["1.2.3.4:5".into()] })
+            .unwrap();
         st.access.allow_friend(&bytes(0xaa), crate::guest_pass::PassOrigin::Invite);
         st.access.allow_friend(&bytes(0xbb), crate::guest_pass::PassOrigin::Invite);
         st.last_seen.touch(&a, 5000);
         st.last_seen.touch(&b, 5000);
         for k in [&a, &b] {
-            st.invite_received(k, p2p_lib::invite::InviteMessage { world_name: "M".into(), minecraft: "1.21.1".into(), expires_at: now_secs() + 60, revoke: false, pack: None, icon: None });
+            st.invite_received(
+                k,
+                p2p_lib::invite::InviteMessage {
+                    world_name: "M".into(),
+                    minecraft: "1.21.1".into(),
+                    expires_at: now_secs() + 60,
+                    revoke: false,
+                    pack: None,
+                    icon: None,
+                },
+            );
             st.join_request_received(k);
         }
         st.friends
-            .upsert_request(&FriendRequest { public_key: a.clone(), name: "Ami-a".into(), verify_code: Vc("3F9A · C21B · 77D0 · 5E14".into()), received_at: 1 }, Direction::In)
+            .upsert_request(
+                &FriendRequest {
+                    public_key: a.clone(),
+                    name: "Ami-a".into(),
+                    verify_code: Vc("3F9A · C21B · 77D0 · 5E14".into()),
+                    received_at: 1,
+                },
+                Direction::In,
+            )
             .unwrap();
 
         st.friend_remove(&a).unwrap();
@@ -619,8 +664,14 @@ mod tests {
         assert!(st.access.contains(&bytes(0xbb)), "l'autre ami n'est pas touché");
         assert_eq!(st.last_seen.get(&a), None);
         assert_eq!(st.last_seen.get(&b), Some(5000));
-        assert_eq!(st.friend_invites().iter().map(|i| i.public_key.clone()).collect::<Vec<_>>(), std::slice::from_ref(&b));
-        assert_eq!(st.friend_join_requests().iter().map(|r| r.public_key.clone()).collect::<Vec<_>>(), std::slice::from_ref(&b));
+        assert_eq!(
+            st.friend_invites().iter().map(|i| i.public_key.clone()).collect::<Vec<_>>(),
+            std::slice::from_ref(&b)
+        );
+        assert_eq!(
+            st.friend_join_requests().iter().map(|r| r.public_key.clone()).collect::<Vec<_>>(),
+            std::slice::from_ref(&b)
+        );
         assert_eq!(st.friend_requests(0, 10, None).unwrap().total, 0);
         let list = st.friend_list().unwrap();
         assert_eq!(list.len(), 1);

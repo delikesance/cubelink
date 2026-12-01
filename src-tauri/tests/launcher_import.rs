@@ -37,7 +37,8 @@ fn jar(path: &Path, id: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
     w.start_file("fabric.mod.json", SimpleFileOptions::default()).unwrap();
-    w.write_all(format!("{{\"schemaVersion\":1,\"id\":\"{id}\",\"version\":\"1.0.0\",\"name\":\"{id}\"}}").as_bytes()).unwrap();
+    w.write_all(format!("{{\"schemaVersion\":1,\"id\":\"{id}\",\"version\":\"1.0.0\",\"name\":\"{id}\"}}").as_bytes())
+        .unwrap();
     w.finish().unwrap();
 }
 
@@ -121,7 +122,10 @@ async fn import_depuis_prism_curseforge_et_modrinth_jusqu_au_lancement() {
     put(&prism.join(".minecraft/options.txt"), b"renderDistance:12\n");
     // --- CurseForge App : vanilla 1.20.4-test.
     let cf = home.join("curseforge/minecraft/Instances/Vanille CF");
-    put(&cf.join("minecraftinstance.json"), br#"{"name":"Vanille CF","gameVersion":"1.20.4-test","baseModLoader":null}"#);
+    put(
+        &cf.join("minecraftinstance.json"),
+        br#"{"name":"Vanille CF","gameVersion":"1.20.4-test","baseModLoader":null}"#,
+    );
     put(&cf.join("saves/Monde/level.dat"), &[2u8; 1000]);
     // --- Modrinth App : Fabric sans version dans la base (la recommandée du miroir : 0.16.5).
     let mr = home.join(".local/share/ModrinthApp");
@@ -129,7 +133,8 @@ async fn import_depuis_prism_curseforge_et_modrinth_jusqu_au_lancement() {
     {
         let c = rusqlite::Connection::open(mr.join("app.db")).unwrap();
         c.execute_batch("CREATE TABLE profiles (path TEXT PRIMARY KEY, name TEXT, game_version TEXT, mod_loader TEXT, mod_loader_version TEXT)").unwrap();
-        c.execute("INSERT INTO profiles VALUES ('Profil Mr', 'Profil Modrinth', '1.21.1-test', 'fabric', NULL)", []).unwrap();
+        c.execute("INSERT INTO profiles VALUES ('Profil Mr', 'Profil Modrinth', '1.21.1-test', 'fabric', NULL)", [])
+            .unwrap();
     }
     jar(&mr.join("profiles/Profil Mr/mods/beta.jar"), "beta");
     let (before_prism, before_cf, before_mr_db) = (tree(&prism), tree(&cf), fs::read(mr.join("app.db")).unwrap());
@@ -162,9 +167,15 @@ async fn import_depuis_prism_curseforge_et_modrinth_jusqu_au_lancement() {
     assert!(st.instances_list().is_empty());
 
     let a = st.launcher_import_run(&by(Launcher::Prism).path, Launcher::Prism, None, None).await.unwrap();
-    let b = st.launcher_import_run(&by(Launcher::Curseforge).path, Launcher::Curseforge, Some("Mon CF".into()), None).await.unwrap();
+    let b = st
+        .launcher_import_run(&by(Launcher::Curseforge).path, Launcher::Curseforge, Some("Mon CF".into()), None)
+        .await
+        .unwrap();
     let c = st.launcher_import_run(&by(Launcher::Modrinth).path, Launcher::Modrinth, None, Some(3072)).await.unwrap();
-    assert_eq!((a.name.as_str(), a.minecraft.as_str(), a.loader.loader, a.loader.version.as_str()), ("Aventure entre amis", "1.21.1-test", Loader::Fabric, "0.16.5"));
+    assert_eq!(
+        (a.name.as_str(), a.minecraft.as_str(), a.loader.loader, a.loader.version.as_str()),
+        ("Aventure entre amis", "1.21.1-test", Loader::Fabric, "0.16.5")
+    );
     assert_eq!((b.name.as_str(), b.loader.loader), ("Mon CF", Loader::Vanilla));
     assert_eq!((c.loader.loader, c.loader.version.as_str(), c.ram_mb), (Loader::Fabric, "0.16.5", 3072));
     assert_eq!(st.instances_list().len(), 3);
@@ -174,7 +185,10 @@ async fn import_depuis_prism_curseforge_et_modrinth_jusqu_au_lancement() {
     assert_eq!(fs::read(ga.join("config/alpha.toml")).unwrap(), b"volume = 3\n");
     assert_eq!(fs::read(ga.join("saves/Survie/level.dat")).unwrap(), vec![1u8; 4000]);
     assert_eq!(fs::read(ga.join("options.txt")).unwrap(), b"renderDistance:12\n");
-    let obj = st.paths.store.join(core_lib::store::index::object_rel_path(&sha256_file(&ga.join("mods/alpha.jar")).unwrap()).unwrap());
+    let obj = st
+        .paths
+        .store
+        .join(core_lib::store::index::object_rel_path(&sha256_file(&ga.join("mods/alpha.jar")).unwrap()).unwrap());
     assert!(same_file(&obj, &ga.join("mods/alpha.jar")));
     assert!(!same_file(&prism.join(".minecraft/mods/alpha.jar"), &ga.join("mods/alpha.jar")));
     assert!(st.instances.game_dir(&c.id).unwrap().join("mods/beta.jar").is_file());
@@ -190,7 +204,10 @@ async fn import_depuis_prism_curseforge_et_modrinth_jusqu_au_lancement() {
     // L'instance importée se lance (faux java) : le classpath préparé par ensure_game est complet et les mods sont là.
     st.instances_launch(&a.id).await.unwrap();
     let witness = ga.join(".cubelink-fake-launch.json");
-    wait_for("témoin de lancement", 60, || witness.is_file() && fs::read_to_string(&witness).map(|s| s.contains("\"done\"")).unwrap_or(false)).await;
+    wait_for("témoin de lancement", 60, || {
+        witness.is_file() && fs::read_to_string(&witness).map(|s| s.contains("\"done\"")).unwrap_or(false)
+    })
+    .await;
     let w: serde_json::Value = serde_json::from_str(&fs::read_to_string(&witness).unwrap()).unwrap();
     assert_eq!(w["classpath_missing"], serde_json::json!([]), "{w}");
     assert!(ga.join("mods/alpha.jar").is_file());

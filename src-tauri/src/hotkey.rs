@@ -56,7 +56,10 @@ pub fn validate_hotkey(h: &str) -> Result<(), String> {
         k.len() >= 2 && k.starts_with('F') && k[1..].chars().all(|c| c.is_ascii_digit())
     };
     if sc.mods.is_empty() && !is_fkey {
-        return Err("le raccourci doit contenir au moins une touche Ctrl, Alt, Maj ou Windows (ou être une touche F1 à F24)".into());
+        return Err(
+            "le raccourci doit contenir au moins une touche Ctrl, Alt, Maj ou Windows (ou être une touche F1 à F24)"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -97,8 +100,12 @@ const TUNNEL_LOST_TITLE: &str = "Connexion perdue";
 /// Pur : notification d'une liaison perdue avec l'hôte (`tunnel://state` `lost`) ; `None` pour les autres états. Avec la
 /// Scène, le jeu recouvre le bandeau du launcher : sans notification système, l'invité ne le voit pas.
 pub fn tunnel_lost_notification(payload: &Value) -> Option<(String, String)> {
-    (payload.get("state")?.as_str()? == "lost")
-        .then(|| (TUNNEL_LOST_TITLE.into(), "La liaison avec ton ami est perdue : il a fermé son monde ou sa connexion a coupé. Ouvre Cubelink.".into()))
+    (payload.get("state")?.as_str()? == "lost").then(|| {
+        (
+            TUNNEL_LOST_TITLE.into(),
+            "La liaison avec ton ami est perdue : il a fermé son monde ou sa connexion a coupé. Ouvre Cubelink.".into(),
+        )
+    })
 }
 
 /// Les sortes de notification d'un ami.
@@ -180,7 +187,11 @@ fn plan_notification(
     now: Instant,
 ) -> Option<(String, String)> {
     let notif = kind.build(payload, hotkey)?;
-    let key = payload.get("public_key").or_else(|| payload.get("friend_public_key")).and_then(Value::as_str).unwrap_or_default();
+    let key = payload
+        .get("public_key")
+        .or_else(|| payload.get("friend_public_key"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     limiter.allow(kind, key, now).then_some(notif)
 }
 
@@ -359,7 +370,8 @@ pub fn setup(app: &AppHandle, test_mode: bool) {
         let limiter = limiter.clone();
         app.listen(kind.event(), move |ev| {
             let Ok(v) = serde_json::from_str::<Value>(ev.payload()) else { return };
-            let Some((title, body)) = plan_notification(&limiter, kind, &v, hotkey_now(&h).as_deref(), Instant::now()) else {
+            let Some((title, body)) = plan_notification(&limiter, kind, &v, hotkey_now(&h).as_deref(), Instant::now())
+            else {
                 return;
             };
             if let Err(e) = h.notification().builder().title(title).body(body).show() {
@@ -462,7 +474,10 @@ mod tests {
         assert!(friend_request_notification(&serde_json::json!({"public_key": "ab"})).is_none());
         assert!(friend_request_notification(&serde_json::json!({"name": " \n "})).is_none());
         let sale = serde_json::json!({"name": "Al\u{0007}ex\n"});
-        assert_eq!(friend_request_notification(&sale).unwrap().1, "Alex veut t'ajouter en ami. Ouvre Cubelink pour répondre.");
+        assert_eq!(
+            friend_request_notification(&sale).unwrap().1,
+            "Alex veut t'ajouter en ami. Ouvre Cubelink pour répondre."
+        );
         let long = serde_json::json!({"name": "a".repeat(500)});
         assert!(friend_request_notification(&long).unwrap().1.len() < 120);
     }

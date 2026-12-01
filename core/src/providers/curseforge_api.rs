@@ -286,7 +286,9 @@ impl CfApi {
             200..=299 => {}
             404 => return Err(Error::NotFound("projet ou fichier CurseForge introuvable".into())),
             401 | 403 => return Err(Error::Network("CurseForge a refusé la clé API (HTTP 403)".into())),
-            429 => return Err(Error::Network("CurseForge limite le débit (HTTP 429), réessaie dans un instant".into())),
+            429 => {
+                return Err(Error::Network("CurseForge limite le débit (HTTP 429), réessaie dans un instant".into()))
+            }
             c => return Err(Error::Network(format!("API CurseForge : HTTP {c}"))),
         }
         let bytes = resp.bytes().await.map_err(|e| Error::Network(e.without_url().to_string()))?;
@@ -310,7 +312,9 @@ impl CfApi {
             200..=299 => {}
             404 => return Err(Error::NotFound("projet ou fichier CurseForge introuvable".into())),
             401 | 403 => return Err(Error::Network("CurseForge a refusé la clé API (HTTP 403)".into())),
-            429 => return Err(Error::Network("CurseForge limite le débit (HTTP 429), réessaie dans un instant".into())),
+            429 => {
+                return Err(Error::Network("CurseForge limite le débit (HTTP 429), réessaie dans un instant".into()))
+            }
             c => return Err(Error::Network(format!("API CurseForge : HTTP {c}"))),
         }
         let bytes = resp.bytes().await.map_err(|e| Error::Network(e.without_url().to_string()))?;
@@ -322,7 +326,8 @@ impl CfApi {
         if fps.is_empty() {
             return Ok(Vec::new());
         }
-        let r: Data<CfFingerprints> = self.post(&format!("/v1/fingerprints/{GAME_ID}"), &serde_json::json!({ "fingerprints": fps })).await?;
+        let r: Data<CfFingerprints> =
+            self.post(&format!("/v1/fingerprints/{GAME_ID}"), &serde_json::json!({ "fingerprints": fps })).await?;
         Ok(r.data.exact_matches)
     }
 
@@ -428,7 +433,8 @@ mod tests {
             .mount(&s)
             .await;
         let c = CfApi::with_base(s.uri(), "k");
-        let r = c.search(CLASS_MOD, "jei", Some("1.20.1"), Some(4), sort_field(Some("downloads")), 20, 10).await.unwrap();
+        let r =
+            c.search(CLASS_MOD, "jei", Some("1.20.1"), Some(4), sort_field(Some("downloads")), 20, 10).await.unwrap();
         assert_eq!(r.data[0].id, 5);
         assert_eq!(r.data[0].authors[0].name, "mezz");
         assert_eq!(r.data[0].allow_mod_distribution, Some(false));
@@ -464,8 +470,16 @@ mod tests {
     #[tokio::test]
     async fn errors_without_key_or_on_status() {
         let s = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/v1/mods/1/files/2")).respond_with(ResponseTemplate::new(404)).mount(&s).await;
-        Mock::given(method("GET")).and(path("/v1/mods/search")).respond_with(ResponseTemplate::new(403)).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/v1/mods/1/files/2"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/mods/search"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&s)
+            .await;
         let nokey = CfApi::with_base(s.uri(), "");
         assert!(!nokey.has_key());
         match nokey.search(CLASS_MOD, "", None, None, 1, 0, 5).await.unwrap_err() {

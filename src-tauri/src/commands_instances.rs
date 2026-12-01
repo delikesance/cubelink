@@ -66,7 +66,11 @@ pub fn validate_mrpack_path(path: &str) -> Result<PathBuf, String> {
 fn launcher_roots() -> Roots {
     let h = crate::test_hooks::hooks();
     match (&h.launcher_home, h.test_mode) {
-        (Some(home), true) => Roots { appdata: Some(home.join("AppData")), home: Some(home.clone()), data_home: Some(home.join(".local/share")) },
+        (Some(home), true) => Roots {
+            appdata: Some(home.join("AppData")),
+            home: Some(home.clone()),
+            data_home: Some(home.join(".local/share")),
+        },
         _ => Roots::from_env(),
     }
 }
@@ -116,7 +120,9 @@ fn lan_agent_jar(st: &AppState, own: bool, join: Option<&(String, u16)>) -> Opti
     if crate::test_hooks::hooks().test_mode && env.is_none() {
         return None;
     }
-    if st.lan_agent_off.load(std::sync::atomic::Ordering::SeqCst) || (join.is_none() && (!own || !st.settings_get().lan_auto)) {
+    if st.lan_agent_off.load(std::sync::atomic::Ordering::SeqCst)
+        || (join.is_none() && (!own || !st.settings_get().lan_auto))
+    {
         return None;
     }
     let p = env.or_else(|| lock(&st.lan_agent).clone())?;
@@ -187,7 +193,6 @@ pub(crate) fn with_join(arg: String, host: &str, port: u16) -> String {
     format!("{arg}=join={host}:{port}")
 }
 
-
 pub(crate) fn with_test_noauth(arg: String, enabled: bool) -> String {
     if !enabled {
         return arg;
@@ -215,7 +220,9 @@ pub(crate) fn ascii_safe_path(p: &std::path::Path) -> std::path::PathBuf {
     if p.to_string_lossy().is_ascii() {
         return p.to_path_buf();
     }
-    let Some(name) = p.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| n.is_ascii()) else { return p.to_path_buf() };
+    let Some(name) = p.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| n.is_ascii()) else {
+        return p.to_path_buf();
+    };
     let mut bases = vec![std::env::temp_dir()];
     bases.extend(["PUBLIC", "ProgramData"].iter().filter_map(|k| std::env::var_os(k).map(std::path::PathBuf::from)));
     for b in bases {
@@ -250,7 +257,12 @@ pub(crate) fn plain_windows_path(p: &std::path::Path) -> std::path::PathBuf {
 /// Fichier de correspondance de noms pour l'agent LAN (`core_lib::lan_map`), ou `None` quand les noms Mojang
 /// suffisent (NeoForge, Minecraft 26.x) ou ne sont pas gérés (Forge : non vérifié). Toute erreur est journalisée
 /// et rend `None` : l'agent signale alors lui-même dans `latest.log` qu'il ne trouve pas les noms.
-async fn lan_map_path(st: &AppState, inst: &Instance, version: &LaunchVersion, libs_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+async fn lan_map_path(
+    st: &AppState,
+    inst: &Instance,
+    version: &LaunchVersion,
+    libs_dir: &std::path::Path,
+) -> Option<std::path::PathBuf> {
     use core_lib::lan_map::{ensure_lanmap, ensure_srg_map, pick_runtime, Runtime};
     let (downloads, libs) = match version {
         LaunchVersion::Vanilla(v) => (&v.downloads, &v.libraries),
@@ -272,7 +284,10 @@ async fn lan_map_path(st: &AppState, inst: &Instance, version: &LaunchVersion, l
     let (runtime, inter) = match inst.loader.loader {
         Loader::Vanilla => (Runtime::Official, None),
         Loader::Fabric | Loader::Quilt => {
-            let jar = libs.iter().filter_map(|l| l.get("name")?.as_str()).find(|n| n.starts_with("net.fabricmc:intermediary:"))
+            let jar = libs
+                .iter()
+                .filter_map(|l| l.get("name")?.as_str())
+                .find(|n| n.starts_with("net.fabricmc:intermediary:"))
                 .and_then(|n| core_lib::mojang::libraries::maven_path(n).ok())
                 .map(|rel| libs_dir.join(rel));
             match jar {
@@ -329,14 +344,25 @@ impl AppState {
     /// comptés sur le disque à l'instant du lancement : ceux d'un monde d'ami viennent d'être synchronisés.
     pub(crate) fn launch_ram_mb(&self, inst: &Instance) -> u32 {
         let mods = self.instances.mod_count(&inst.id).unwrap_or(inst.mod_count);
-        core_lib::instance::effective_ram_mb(inst.ram_mb, self.settings_get().default_ram_mb, mods, core_lib::sysmem::physical_ram_mb())
+        core_lib::instance::effective_ram_mb(
+            inst.ram_mb,
+            self.settings_get().default_ram_mb,
+            mods,
+            core_lib::sysmem::physical_ram_mb(),
+        )
     }
 
     pub fn instances_list(&self) -> Vec<Instance> {
         self.instances.list()
     }
 
-    pub async fn instances_create(&self, name: String, minecraft: String, loader: LoaderSpec, ram_mb: u32) -> Result<Instance, String> {
+    pub async fn instances_create(
+        &self,
+        name: String,
+        minecraft: String,
+        loader: LoaderSpec,
+        ram_mb: u32,
+    ) -> Result<Instance, String> {
         validate_create(&name, &minecraft, &loader, ram_mb)?;
         let version = resolve_loader_version(&minecraft, &loader).await.map_err(|e| user_msg(&e))?;
         let spec = LoaderSpec { loader: loader.loader, version };
@@ -351,7 +377,8 @@ impl AppState {
     /// premier lancement. La progression passe par `import://progress`, l'échec par `import://deferred`. Renvoie `true` si le jeu est prêt.
     async fn prepare_game_best_effort(&self, inst: &Instance) -> bool {
         let emit = self.emit.clone();
-        let progress: Progress = Arc::new(move |message| emit("import://progress", serde_json::json!({ "message": message })));
+        let progress: Progress =
+            Arc::new(move |message| emit("import://progress", serde_json::json!({ "message": message })));
         let java = JavaSetting::global(self.settings_get().java_path);
         let r = ensure_game(&self.paths, inst, java, progress).await;
         self.note_prepare_result(inst, r.map(|_| ()))
@@ -364,7 +391,10 @@ impl AppState {
             Err(e) => {
                 let message = user_msg(&e);
                 eprintln!("[Cubelink] préparation du jeu différée pour l'instance {} : {message}", inst.id);
-                self.emit_event("import://deferred", &serde_json::json!({ "instance_id": inst.id, "message": message }));
+                self.emit_event(
+                    "import://deferred",
+                    &serde_json::json!({ "instance_id": inst.id, "message": message }),
+                );
                 false
             }
         }
@@ -429,14 +459,25 @@ impl AppState {
         let handle = tokio::runtime::Handle::current();
         let mut missing: Vec<String> = Vec::new();
         let result = match kind {
-            PackKind::Modrinth => tokio::task::spawn_blocking(move || {
-                handle.block_on(mrpack::import(&file, &instances, &store_root, &index, &opts, progress, cancel))
-            })
-            .await,
+            PackKind::Modrinth => {
+                tokio::task::spawn_blocking(move || {
+                    handle.block_on(mrpack::import(&file, &instances, &store_root, &index, &opts, progress, cancel))
+                })
+                .await
+            }
             PackKind::CurseForge => {
                 let r = tokio::task::spawn_blocking(move || {
                     let cf = crate::commands_browse::cf_resolver();
-                    handle.block_on(mrpack::import_curseforge(&file, &cf, &instances, &store_root, &index, &opts, progress, cancel))
+                    handle.block_on(mrpack::import_curseforge(
+                        &file,
+                        &cf,
+                        &instances,
+                        &store_root,
+                        &index,
+                        &opts,
+                        progress,
+                        cancel,
+                    ))
                 })
                 .await;
                 r.map(|res| {
@@ -448,7 +489,9 @@ impl AppState {
             }
             PackKind::Plain => {
                 let (Some(minecraft), Some(loader)) = (minecraft, loader) else {
-                    return Err("ce zip ne contient pas de métadonnées : choisis la version de Minecraft et le loader".into());
+                    return Err(
+                        "ce zip ne contient pas de métadonnées : choisis la version de Minecraft et le loader".into()
+                    );
                 };
                 let default_name = file.file_stem().and_then(|s| s.to_str()).unwrap_or("Modpack").to_string();
                 let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(default_name);
@@ -471,7 +514,13 @@ impl AppState {
     /// Enregistre l'origine du modpack sur l'instance importée : celle de l'appelant si elle est connue, sinon
     /// (`.mrpack` local) celle que Modrinth reconnaît à l'empreinte du fichier. Meilleur effort : sans origine ou en cas
     /// d'échec, l'instance est rendue telle quelle.
-    async fn attach_pack_origin(&self, p: &core_lib::browse::Providers, inst: Instance, origin: Option<PackOrigin>, hash_target: Option<PathBuf>) -> Instance {
+    async fn attach_pack_origin(
+        &self,
+        p: &core_lib::browse::Providers,
+        inst: Instance,
+        origin: Option<PackOrigin>,
+        hash_target: Option<PathBuf>,
+    ) -> Instance {
         let origin = match (origin, hash_target) {
             (Some(o), _) => Some(o),
             (None, Some(f)) => core_lib::browse::resolve_pack_origin(p, &f).await,
@@ -481,7 +530,9 @@ impl AppState {
         match self.instances.set_pack(&inst.id, Some(o.clone())) {
             Ok(updated) => {
                 // Le relevé écrit à l'import n'a pas d'origine : sans elle, la mise à jour retéléchargerait l'ancien pack.
-                if let Err(e) = self.instances.game_dir(&inst.id).and_then(|g| core_lib::modpack_update::stamp_origin(&g, &o)) {
+                if let Err(e) =
+                    self.instances.game_dir(&inst.id).and_then(|g| core_lib::modpack_update::stamp_origin(&g, &o))
+                {
                     eprintln!("[Cubelink] relevé du modpack non daté pour {} : {e}", inst.id);
                 }
                 updated
@@ -517,7 +568,13 @@ impl AppState {
 
     /// Importe l'instance du dossier `path`. Elle est relue sur le disque (aucune confiance dans ce que l'interface a reçu
     /// d'une recherche), copiée sans jamais modifier la source, puis le jeu est préparé comme pour une instance neuve.
-    pub async fn launcher_import_run(&self, path: &str, launcher: Launcher, name: Option<String>, ram_mb: Option<u32>) -> Result<Instance, String> {
+    pub async fn launcher_import_run(
+        &self,
+        path: &str,
+        launcher: Launcher,
+        name: Option<String>,
+        ram_mb: Option<u32>,
+    ) -> Result<Instance, String> {
         let ram_mb = ram_mb.unwrap_or(core_lib::instance::RAM_DEFAULT);
         if ram_mb != core_lib::instance::RAM_DEFAULT && !(MIN_RAM_MB..=MAX_RAM_MB).contains(&ram_mb) {
             return Err(format!("la mémoire doit être comprise entre {MIN_RAM_MB} et {MAX_RAM_MB} Mo"));
@@ -539,11 +596,20 @@ impl AppState {
         let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
         let (instances, index, store_root) = (self.instances.clone(), self.store.clone(), self.paths.store.clone());
         let emit = self.emit.clone();
-        let progress: core_lib::mrpack::FilesProgress =
-            Arc::new(move |d, t| emit("browse://progress", serde_json::json!({ "done": d, "total": t, "label": "Import de l'instance" })));
+        let progress: core_lib::mrpack::FilesProgress = Arc::new(move |d, t| {
+            emit("browse://progress", serde_json::json!({ "done": d, "total": t, "label": "Import de l'instance" }))
+        });
         let params = ImportParams { name, ram_mb, ..ImportParams::default() };
         let inst = tokio::task::spawn_blocking(move || {
-            import_launcher::import_instance(&det, &params, &instances, &store_root, &index, Some(progress), Arc::new(AtomicBool::new(false)))
+            import_launcher::import_instance(
+                &det,
+                &params,
+                &instances,
+                &store_root,
+                &index,
+                Some(progress),
+                Arc::new(AtomicBool::new(false)),
+            )
         })
         .await
         .map_err(|_| "import interrompu".to_string())?
@@ -555,7 +621,8 @@ impl AppState {
             return Err(user_msg(&e));
         }
         // Illustration : recherche silencieuse par nom, meilleur effort (hors ligne ou sans résultat, l'instance est rendue telle quelle).
-        let art = tokio::time::timeout(std::time::Duration::from_secs(20), self.instances_art_lookup(&inst.id, true)).await;
+        let art =
+            tokio::time::timeout(std::time::Duration::from_secs(20), self.instances_art_lookup(&inst.id, true)).await;
         Ok(art.ok().and_then(Result::ok).unwrap_or(inst))
     }
 
@@ -630,7 +697,11 @@ impl AppState {
                         tracing::warn!("fml.toml : {e}");
                     }
                 }
-                self.stage.begin(&inst.name, &dir.join("mods"), &self.paths.logs.join(&inst.id).join("launch-profile.json"));
+                self.stage.begin(
+                    &inst.name,
+                    &dir.join("mods"),
+                    &self.paths.logs.join(&inst.id).join("launch-profile.json"),
+                );
             }
         }
         // Ce lancement n'est pas entre dans la zone integree (reglage coupe, session coupee, dossier illisible) : un rideau
@@ -682,7 +753,10 @@ impl AppState {
         cancel: Arc<AtomicBool>,
     ) -> bool {
         let mut crashed = false;
-        if self.run_game_once(inst.clone(), profile.clone(), token.clone(), join_server.clone(), &mut crashed, &cancel).await {
+        if self
+            .run_game_once(inst.clone(), profile.clone(), token.clone(), join_server.clone(), &mut crashed, &cancel)
+            .await
+        {
             return true;
         }
         if crashed {
@@ -725,21 +799,37 @@ impl AppState {
             }
         }
         // Partage / agent LAN : seulement pour nos propres instances, jamais en rejoignant un ami.
-        let own = join_server.is_none() && self.instances.kind(&id).map(|k| k == core_lib::instance::InstanceKind::Own).unwrap_or(false);
+        let own = join_server.is_none()
+            && self.instances.kind(&id).map(|k| k == core_lib::instance::InstanceKind::Own).unwrap_or(false);
         let java_major = core_lib::java::probe_with(&prepared.java, core_lib::java::run_java_version).map(|i| i.major);
         let agent_arg = lan_agent_jar(self, own, join_server.as_ref()).and_then(|jar| {
             let java = java_major;
             let has_srg = core_lib::lan_map::srg_table(&inst.minecraft).is_some();
-            match agent_supported(java, core_lib::lan_map::jar_min_java(&jar), &inst.minecraft, inst.loader.loader, join_server.is_some(), has_srg) {
+            match agent_supported(
+                java,
+                core_lib::lan_map::jar_min_java(&jar),
+                &inst.minecraft,
+                inst.loader.loader,
+                join_server.is_some(),
+                has_srg,
+            ) {
                 Ok(()) => Some(lan_agent_arg(&jar, join_server.as_ref())),
                 Err(why) => {
-                    tracing::warn!("LAN: agent non injecté ({why}) : {} {:?}, Java {java:?}", inst.minecraft, inst.loader.loader);
+                    tracing::warn!(
+                        "LAN: agent non injecté ({why}) : {} {:?}, Java {java:?}",
+                        inst.minecraft,
+                        inst.loader.loader
+                    );
                     None
                 }
             }
         });
         let agent_on = agent_arg.is_some();
-        let lan_map = if agent_on && join_server.is_none() { lan_map_path(self, &inst, &prepared.version, &prepared.libs_dir).await } else { None };
+        let lan_map = if agent_on && join_server.is_none() {
+            lan_map_path(self, &inst, &prepared.version, &prepared.libs_dir).await
+        } else {
+            None
+        };
         let ram_mb_eff = self.launch_ram_mb(&inst);
         let spec = LaunchSpec {
             java_path: prepared.java,
@@ -769,7 +859,11 @@ impl AppState {
             },
             join_server: join_server.clone(),
             // Outil de test réel (e2e/14) : jamais hors mode test.
-            quick_play_world: if crate::test_hooks::hooks().test_mode { std::env::var("CUBELINK_QUICKPLAY_WORLD").ok().filter(|w| !w.trim().is_empty()) } else { None },
+            quick_play_world: if crate::test_hooks::hooks().test_mode {
+                std::env::var("CUBELINK_QUICKPLAY_WORLD").ok().filter(|w| !w.trim().is_empty())
+            } else {
+                None
+            },
         };
         let mut cmd = match build_command(&spec) {
             Ok(c) => c,
@@ -899,7 +993,11 @@ impl AppState {
 #[specta::specta(rename_all = "snake_case")]
 pub fn instances_list(state: State<'_, Arc<AppState>>) -> Result<Vec<Instance>, String> {
     // Les modpacks reçus d'un ami (instances d'invité) restent hors de la liste : ils ne sont lancés que via « Rejoindre ».
-    Ok(state.instances_list().into_iter().filter(|i| !core_lib::guest::is_guest_instance(&state.instances, &i.id)).collect())
+    Ok(state
+        .instances_list()
+        .into_iter()
+        .filter(|i| !core_lib::guest::is_guest_instance(&state.instances, &i.id))
+        .collect())
 }
 
 /// Crée une instance vide, puis prépare le jeu (progression `import://progress`). Si cette préparation échoue (réseau, Java), l'instance est conservée et `import://deferred` l'annonce : le jeu sera téléchargé au premier lancement.
@@ -932,14 +1030,23 @@ pub async fn instances_import_mrpack(
 /// Cherche les instances de Prism / MultiMC, de la Modrinth App et de la CurseForge App (dossiers habituels Windows et Linux, Flatpak compris) ou, avec `path`, dans le dossier choisi (une instance, un dossier d'instances ou la racine d'un lanceur). Lecture seule : rien n'est écrit chez l'autre lanceur. Une instance au loader inconnu de Cubelink est listée avec `unsupported` (raison) et n'est pas importable.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn launcher_import_scan(state: State<'_, Arc<AppState>>, path: Option<String>) -> Result<Vec<DetectedInstance>, String> {
+pub async fn launcher_import_scan(
+    state: State<'_, Arc<AppState>>,
+    path: Option<String>,
+) -> Result<Vec<DetectedInstance>, String> {
     state.launcher_import_scan(path).await
 }
 
 /// Importe l'instance du dossier `path` (relue sur le disque, jamais l'objet reçu d'une recherche) : version de Minecraft et loader repris (version du loader recommandée si le lanceur ne la donne pas), `mods/`, `config/`, `saves/`, `resourcepacks/`, `shaderpacks/`, `options.txt` et `servers.dat` placés dans une nouvelle instance. Les jars et zips de packs vont dans le magasin par hash puis sont liés (lien physique, repli copie), le reste est copié ; la source n'est jamais modifiée ni liée, les liens symboliques ne sont pas suivis. Échec : l'instance n'est pas créée. Progression par `browse://progress`, puis recherche silencieuse de l'illustration par nom (20 s au plus).
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn launcher_import_run(state: State<'_, Arc<AppState>>, path: String, launcher: Launcher, name: Option<String>, ram_mb: Option<u32>) -> Result<Instance, String> {
+pub async fn launcher_import_run(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    launcher: Launcher,
+    name: Option<String>,
+    ram_mb: Option<u32>,
+) -> Result<Instance, String> {
     state.launcher_import_run(&path, launcher, name, ram_mb).await
 }
 
@@ -981,10 +1088,14 @@ mod tests {
         assert!(st.launcher_import_scan(Some(nothing.display().to_string())).await.is_err());
         let e = st.launcher_import_run(&nothing.display().to_string(), Launcher::Prism, None, None).await.unwrap_err();
         assert!(e.contains("introuvable"), "{e}");
-        let e = st.launcher_import_run(&d.path().display().to_string(), Launcher::Prism, None, Some(12)).await.unwrap_err();
+        let e =
+            st.launcher_import_run(&d.path().display().to_string(), Launcher::Prism, None, Some(12)).await.unwrap_err();
         assert!(e.contains("mémoire"), "{e}");
         // Un dossier qui n'est pas une instance de ce lanceur : refusé, aucune instance créée.
-        let e = st.launcher_import_run(&d.path().display().to_string(), Launcher::Curseforge, None, None).await.unwrap_err();
+        let e = st
+            .launcher_import_run(&d.path().display().to_string(), Launcher::Curseforge, None, None)
+            .await
+            .unwrap_err();
         assert!(e.contains("instance"), "{e}");
         assert!(st.instances_list().is_empty());
     }
@@ -1000,7 +1111,11 @@ mod tests {
         let (state, _ev) = test_state(d.path());
         let mr = MockServer::start().await;
         let cf = MockServer::start().await;
-        let p = Providers { modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"), cf: CfApi::with_base(cf.uri(), "k"), allow_loopback: true };
+        let p = Providers {
+            modrinth: ModrinthClient::with_base_url(format!("{}/v2", mr.uri()), "test"),
+            cf: CfApi::with_base(cf.uri(), "k"),
+            allow_loopback: true,
+        };
         let spec = LoaderSpec { loader: Loader::Fabric, version: "0.1".into() };
         let file = d.path().join("pack.mrpack");
         std::fs::write(&file, b"un mrpack").unwrap();
@@ -1030,7 +1145,8 @@ mod tests {
         let given = PackOrigin { source: "curseforge".into(), project_id: "50".into(), version_id: "7".into() };
         // Relevé écrit à l'import, sans origine : l'origine posée le date, il devient utilisable pour la mise à jour.
         let g = state.instances.game_dir(&c.id).unwrap();
-        std::fs::write(g.join(core_lib::modpack_update::RECORD_FILE), br#"{"format":1,"origin":null,"files":{}}"#).unwrap();
+        std::fs::write(g.join(core_lib::modpack_update::RECORD_FILE), br#"{"format":1,"origin":null,"files":{}}"#)
+            .unwrap();
         assert!(core_lib::modpack_update::needs_old_pack(&state.instances, &c.id).unwrap());
         let c = state.attach_pack_origin(&p, c, Some(given.clone()), None).await;
         assert_eq!(c.pack, Some(given));
@@ -1095,7 +1211,9 @@ mod tests {
             }
         }
         c.push(std::path::PathBuf::from(exe));
-        c.into_iter().find(|p| std::process::Command::new(p).arg("-version").output().map(|o| o.status.success()).unwrap_or(false))
+        c.into_iter().find(|p| {
+            std::process::Command::new(p).arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
+        })
     }
 
     fn run_with_agent(java: &std::path::Path, arg: &str, jar: &std::path::Path) -> (Option<i32>, String) {
@@ -1187,7 +1305,10 @@ mod tests {
     fn chemin_agent_sans_prefixe_windows_etendu() {
         use std::path::Path;
         // Bug réel : « Unable to add \\?\C:\...\cubelink-lan-agent.jar to system class path » (la JVM plante).
-        assert_eq!(plain_windows_path(Path::new(r"\\?\C:\Users\x\AppData\Local\Cubelink\a.jar")), Path::new(r"C:\Users\x\AppData\Local\Cubelink\a.jar"));
+        assert_eq!(
+            plain_windows_path(Path::new(r"\\?\C:\Users\x\AppData\Local\Cubelink\a.jar")),
+            Path::new(r"C:\Users\x\AppData\Local\Cubelink\a.jar")
+        );
         assert_eq!(plain_windows_path(Path::new(r"\\?\UNC\srv\share\a.jar")), Path::new(r"\\srv\share\a.jar"));
         assert_eq!(plain_windows_path(Path::new(r"C:\a\b.jar")), Path::new(r"C:\a\b.jar"));
         assert_eq!(plain_windows_path(Path::new("/tmp/a.jar")), Path::new("/tmp/a.jar"));
@@ -1226,12 +1347,19 @@ mod tests {
         assert_eq!(st.launch_ram_mb(&inst), 2048);
 
         // Vrai java : le tas maximal obtenu est bien celui demandé.
-        let Ok(out) = std::process::Command::new("java").args([format!("-Xmx{auto}M"), "-XX:+PrintFlagsFinal".into(), "-version".into()]).output() else {
+        let Ok(out) = std::process::Command::new("java")
+            .args([format!("-Xmx{auto}M"), "-XX:+PrintFlagsFinal".into(), "-version".into()])
+            .output()
+        else {
             return; // pas de java sur cette machine
         };
         let text = String::from_utf8_lossy(&out.stdout);
-        let heap: u64 = text.lines().find(|l| l.contains(" MaxHeapSize "))
-            .and_then(|l| l.split('=').nth(1)).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse().ok())
+        let heap: u64 = text
+            .lines()
+            .find(|l| l.contains(" MaxHeapSize "))
+            .and_then(|l| l.split('=').nth(1))
+            .and_then(|v| v.split_whitespace().next())
+            .and_then(|v| v.parse().ok())
             .unwrap_or_else(|| panic!("MaxHeapSize introuvable : {text}"));
         let want = u64::from(auto) * 1024 * 1024;
         assert!(heap.abs_diff(want) <= want / 50, "java a pris {heap} octets au lieu de {want}");
@@ -1272,7 +1400,8 @@ mod tests {
         let java = dir.path().join("faux-java").join("java");
         std::fs::write(&java, b"#!/bin/sh\n").unwrap();
         lock(&st.settings).java_path = Some(java.display().to_string());
-        *lock(&st.profile) = Some(Profile::Offline { name: "Test".into(), uuid: "00000000-0000-0000-0000-000000000000".into() });
+        *lock(&st.profile) =
+            Some(Profile::Offline { name: "Test".into(), uuid: "00000000-0000-0000-0000-000000000000".into() });
 
         let states = |events: &crate::state::test_support::Events| -> Vec<(String, Option<String>)> {
             lock(events)
@@ -1298,7 +1427,10 @@ mod tests {
             let seq = states(&events)[before..].to_vec();
             assert!(seq.iter().all(|(s, _)| s != "failed"), "{seq:?}");
             assert_eq!(seq.last().unwrap(), &("exited".to_string(), None), "{seq:?}");
-            assert!(seq.iter().any(|(s, m)| s == "preparing" && m.as_deref() == Some("Annulation en cours…")), "{seq:?}");
+            assert!(
+                seq.iter().any(|(s, m)| s == "preparing" && m.as_deref() == Some("Annulation en cours…")),
+                "{seq:?}"
+            );
             // `exited` part après la libération : un nouveau clic sur « Jouer » passe tout de suite.
             assert!(lock(&st.game).is_none() && lock(&st.launch_cancel).is_none() && lock(&st.game_handle).is_none());
         }
@@ -1326,7 +1458,9 @@ mod tests {
         let txt = dir.path().join("a.txt");
         std::fs::write(&txt, b"x").unwrap();
         assert!(validate_mrpack_path(txt.to_str().unwrap()).unwrap_err().contains(".mrpack"));
-        assert!(validate_mrpack_path(dir.path().join("absent.mrpack").to_str().unwrap()).unwrap_err().contains("introuvable"));
+        assert!(validate_mrpack_path(dir.path().join("absent.mrpack").to_str().unwrap())
+            .unwrap_err()
+            .contains("introuvable"));
         let ok = dir.path().join("p.MRPACK");
         std::fs::write(&ok, b"x").unwrap();
         assert!(validate_mrpack_path(ok.to_str().unwrap()).is_ok());
@@ -1409,7 +1543,9 @@ mod tests {
         assert!(!fake.curtain_stuck(), "{:?}", fake.flow());
         assert_eq!(fake.flow(), Flow::Launcher);
         assert_eq!(fake.count("watch"), 1, "le nouveau jeu n'a jamais demarre");
-        let failed = lock(&events).iter().any(|(n, v)| n == "launch://state" && v["id"] == inst.id.as_str() && v["state"] == "failed" && v["message"].is_string());
+        let failed = lock(&events).iter().any(|(n, v)| {
+            n == "launch://state" && v["id"] == inst.id.as_str() && v["state"] == "failed" && v["message"].is_string()
+        });
         assert!(failed, "l'echec reste visible du joueur : {:?}", lock(&events));
     }
 
@@ -1466,7 +1602,8 @@ fn set_early_window(path: &std::path::Path, on: bool) -> std::io::Result<()> {
 /// Pur : texte du `fml.toml` avec `earlyWindowControl = <on>` (ligne remplacee, ou ajoutee en tete du fichier).
 fn early_window(toml: &str, on: bool) -> String {
     let line = format!("earlyWindowControl = {on}");
-    let is_key = |l: &str| l.trim_start().strip_prefix("earlyWindowControl").is_some_and(|r| r.trim_start().starts_with('='));
+    let is_key =
+        |l: &str| l.trim_start().strip_prefix("earlyWindowControl").is_some_and(|r| r.trim_start().starts_with('='));
     if toml.lines().any(is_key) {
         let mut out: Vec<String> = toml.lines().map(|l| if is_key(l) { line.clone() } else { l.to_string() }).collect();
         if toml.ends_with('\n') {

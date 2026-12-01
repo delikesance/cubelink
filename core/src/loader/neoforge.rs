@@ -52,14 +52,14 @@ pub fn filter_versions(all: &[String], minecraft: &str) -> Result<Vec<LoaderVers
         .filter(|v| v.starts_with(&prefix))
         .map(|v| LoaderVersion { version: v.clone(), stable: !v.contains('-') })
         .collect();
-    out.sort_by(|a, b| {
-        sort_key(&b.version).cmp(&sort_key(&a.version)).then(b.stable.cmp(&a.stable))
-    });
+    out.sort_by(|a, b| sort_key(&b.version).cmp(&sort_key(&a.version)).then(b.stable.cmp(&a.stable)));
     Ok(out)
 }
 
 fn check_version_chars(version: &str) -> Result<()> {
-    if version.is_empty() || !version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_')) {
+    if version.is_empty()
+        || !version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_'))
+    {
         return Err(Error::Invalid(format!("version NeoForge invalide « {version} »")));
     }
     Ok(())
@@ -116,17 +116,11 @@ impl NeoForgeClient {
     /// Télécharge l'installeur dans `dest` (atomique) après vérification du `.sha1` publié par Maven.
     pub async fn download_installer(&self, version: &str, dest: &Path) -> Result<()> {
         check_version_chars(version)?;
-        let url = format!(
-            "{}/releases/net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar",
-            self.maven_url
-        );
+        let url =
+            format!("{}/releases/net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar", self.maven_url);
         let bytes = self.get_bytes(&url).await?;
         let sha_text = self.get_bytes(&format!("{url}.sha1")).await?;
-        let expected = String::from_utf8_lossy(&sha_text)
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_lowercase();
+        let expected = String::from_utf8_lossy(&sha_text).split_whitespace().next().unwrap_or("").to_lowercase();
         let actual = sha1_hex(&bytes);
         if expected.is_empty() || actual != expected {
             return Err(Error::Integrity { expected, actual });
@@ -274,7 +268,10 @@ fn open_checked(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     for i in 0..ar.len() {
         let entry = ar.by_index(i).map_err(|e| Error::Invalid(format!("installeur corrompu : {e}")))?;
         if entry.enclosed_name().is_none() {
-            return Err(Error::Invalid(format!("installeur : entrée dangereuse « {} »", String::from_utf8_lossy(entry.name_raw()))));
+            return Err(Error::Invalid(format!(
+                "installeur : entrée dangereuse « {} »",
+                String::from_utf8_lossy(entry.name_raw())
+            )));
         }
     }
     Ok(ar)
@@ -388,7 +385,8 @@ pub struct JavaRunner {
 
 fn manifest_main_class(jar: &Path) -> Result<String> {
     let file = std::fs::File::open(jar).map_err(|e| Error::NotFound(format!("{} : {e}", jar.display())))?;
-    let mut ar = zip::ZipArchive::new(file).map_err(|e| Error::Invalid(format!("{} illisible : {e}", jar.display())))?;
+    let mut ar =
+        zip::ZipArchive::new(file).map_err(|e| Error::Invalid(format!("{} illisible : {e}", jar.display())))?;
     let mut text = String::new();
     ar.by_name("META-INF/MANIFEST.MF")
         .map_err(|_| Error::Invalid(format!("{} sans manifeste", jar.display())))?
@@ -417,7 +415,8 @@ impl ProcessRunner for JavaRunner {
             .map_err(|e| Error::Other(format!("lancement de Java impossible ({}) : {e}", self.java.display())))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
-            let tail: String = err.lines().rev().take(10).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+            let tail: String =
+                err.lines().rev().take(10).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
             return Err(Error::Other(format!("processeur {main} en échec ({}) : {tail}", out.status)));
         }
         Ok(())
@@ -465,7 +464,8 @@ impl Vars<'_> {
             let after = &rest[start + 1..];
             let end = after.find('}').ok_or_else(|| Error::Invalid(format!("accolade non fermée dans « {s} »")))?;
             let key = &after[..end];
-            let val = self.map.get(key).ok_or_else(|| Error::Invalid(format!("variable inconnue {{{key}}} dans « {s} »")))?;
+            let val =
+                self.map.get(key).ok_or_else(|| Error::Invalid(format!("variable inconnue {{{key}}} dans « {s} »")))?;
             out.push_str(val);
             rest = &after[end + 1..];
         }
@@ -522,10 +522,7 @@ fn extract_data_files(profile: &InstallerProfile, ctx: &ProcessContext) -> Resul
 
 /// Sorties attendues (chemin, sha1) du processeur.
 fn expected_outputs(p: &Processor, vars: &Vars) -> Result<Vec<(PathBuf, String)>> {
-    p.outputs
-        .iter()
-        .map(|(k, v)| Ok((PathBuf::from(vars.arg(k)?), vars.arg(v)?.to_lowercase())))
-        .collect()
+    p.outputs.iter().map(|(k, v)| Ok((PathBuf::from(vars.arg(k)?), vars.arg(v)?.to_lowercase()))).collect()
 }
 
 fn output_matches(path: &Path, sha1: &str) -> bool {
@@ -534,7 +531,11 @@ fn output_matches(path: &Path, sha1: &str) -> bool {
 
 /// Exécute les processeurs côté client. Un processeur dont toutes les sorties sont déjà valides est sauté ;
 /// après exécution, chaque sortie est vérifiée par sha1 (`Error::Integrity` sinon).
-pub fn run_processors(profile: &InstallerProfile, ctx: &ProcessContext, runner: &dyn ProcessRunner) -> Result<ProcessReport> {
+pub fn run_processors(
+    profile: &InstallerProfile,
+    ctx: &ProcessContext,
+    runner: &dyn ProcessRunner,
+) -> Result<ProcessReport> {
     let vars = build_vars(profile, ctx)?;
     let mut report = ProcessReport { ran: 0, skipped: 0 };
     let mut extracted = false;
@@ -557,8 +558,8 @@ pub fn run_processors(profile: &InstallerProfile, ctx: &ProcessContext, runner: 
             other => other,
         })?;
         for (path, sha) in &outputs {
-            let data = std::fs::read(path)
-                .map_err(|e| Error::Other(format!("sortie manquante {} : {e}", path.display())))?;
+            let data =
+                std::fs::read(path).map_err(|e| Error::Other(format!("sortie manquante {} : {e}", path.display())))?;
             let actual = sha1_hex(&data);
             if !actual.eq_ignore_ascii_case(sha) {
                 return Err(Error::Integrity { expected: sha.clone(), actual });
@@ -625,7 +626,11 @@ mod tests {
         let s = MockServer::start().await;
         let body = b"fake-installer".to_vec();
         let base = "/releases/net/neoforged/neoforge/21.1.77/neoforge-21.1.77-installer.jar";
-        Mock::given(method("GET")).and(path(base)).respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone())).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path(base))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+            .mount(&s)
+            .await;
         Mock::given(method("GET"))
             .and(path(format!("{base}.sha1")))
             .respond_with(ResponseTemplate::new(200).set_body_string(sha1_hex(&body)))
@@ -639,8 +644,16 @@ mod tests {
 
         // Hash publié différent : rejet, rien d'écrit.
         let s2 = MockServer::start().await;
-        Mock::given(method("GET")).and(path(base)).respond_with(ResponseTemplate::new(200).set_body_bytes(body)).mount(&s2).await;
-        Mock::given(method("GET")).and(path(format!("{base}.sha1"))).respond_with(ResponseTemplate::new(200).set_body_string("0".repeat(40))).mount(&s2).await;
+        Mock::given(method("GET"))
+            .and(path(base))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .mount(&s2)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("{base}.sha1")))
+            .respond_with(ResponseTemplate::new(200).set_body_string("0".repeat(40)))
+            .mount(&s2)
+            .await;
         let dest2 = tmp.path().join("bad.jar");
         let err = NeoForgeClient::with_maven_url(s2.uri()).download_installer("21.1.77", &dest2).await.unwrap_err();
         assert!(matches!(err, Error::Integrity { .. }), "{err:?}");
@@ -753,7 +766,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let p = installer(tmp.path());
         let c = ctx(tmp.path());
-        let fake = Fake { calls: RefCell::new(vec![]), write: Some((patched_path(&c), OUT_BYTES.to_vec())), fail: false };
+        let fake =
+            Fake { calls: RefCell::new(vec![]), write: Some((patched_path(&c), OUT_BYTES.to_vec())), fail: false };
         let r = run_processors(&p, &c, &fake).unwrap();
         assert_eq!(r, ProcessReport { ran: 1, skipped: 0 });
         let calls = fake.calls.borrow();
@@ -789,7 +803,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let p = installer(tmp.path());
         let c = ctx(tmp.path());
-        let fake = Fake { calls: RefCell::new(vec![]), write: Some((patched_path(&c), b"autre".to_vec())), fail: false };
+        let fake =
+            Fake { calls: RefCell::new(vec![]), write: Some((patched_path(&c), b"autre".to_vec())), fail: false };
         let err = run_processors(&p, &c, &fake).unwrap_err();
         assert!(matches!(err, Error::Integrity { .. }), "{err:?}");
     }
@@ -871,7 +886,14 @@ mod tests {
         let lib = b"embedded-jar";
         let prof = json!({"version": "v", "libraries": [{"name": "a:b:1", "downloads": {"artifact": {
             "path": "a/b/1/b-1.jar", "url": "", "sha1": sha1_hex(lib)}}}]});
-        make_zip(&jar, &[("install_profile.json", prof.to_string().as_bytes()), ("version.json", br#"{"id":"v"}"#), ("maven/a/b/1/b-1.jar", lib)]);
+        make_zip(
+            &jar,
+            &[
+                ("install_profile.json", prof.to_string().as_bytes()),
+                ("version.json", br#"{"id":"v"}"#),
+                ("maven/a/b/1/b-1.jar", lib),
+            ],
+        );
         let p = parse_installer(&jar).unwrap();
         let libs = tmp.path().join("libs");
         NeoForgeClient::new().install_libraries(&p, &libs).await.unwrap();

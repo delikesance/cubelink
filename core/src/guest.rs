@@ -231,10 +231,7 @@ fn check_dest(canon_game: &Path, rel: &str) -> Result<PathBuf> {
 }
 
 pub(crate) fn sanitize_name(name: &str) -> String {
-    let s: String = name
-        .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c })
-        .collect();
+    let s: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').trim().to_string();
     if s.is_empty() {
         "Modpack".into()

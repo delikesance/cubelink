@@ -158,12 +158,29 @@ fn check_name(name: &str) -> Result<()> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Body {
-    Request { name: String, commit: [u8; 32], token: friend_code::Token },
+    Request {
+        name: String,
+        commit: [u8; 32],
+        token: friend_code::Token,
+    },
     /// REQUEST sans jeton (ancienne version de l'application).
-    LegacyRequest { name: String, commit: [u8; 32] },
-    Commit { commit_a: [u8; 32], commit_b: [u8; 32] },
-    Reveal { session: [u8; 32], nonce: [u8; 32] },
-    Decision { session: [u8; 32], accept: bool, name: String },
+    LegacyRequest {
+        name: String,
+        commit: [u8; 32],
+    },
+    Commit {
+        commit_a: [u8; 32],
+        commit_b: [u8; 32],
+    },
+    Reveal {
+        session: [u8; 32],
+        nonce: [u8; 32],
+    },
+    Decision {
+        session: [u8; 32],
+        accept: bool,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,9 +346,7 @@ fn check_header(m: &Msg, expected_from: Option<&[u8; 32]>, me: &[u8; 32]) -> Res
 /// L'hôte a-t-il fermé avec ce code applicatif ([`TOKEN_REFUSED`], [`CROSSED`]) ? L'erreur du flux peut arriver avant
 /// l'enregistrement de la raison de fermeture : on attend brièvement.
 async fn closed_with(conn: &Connection, code: u32) -> bool {
-    let is_refusal = |c: &Connection| {
-        matches!(c.close_reason(), Some(ConnectionError::ApplicationClosed(a)) if u64::from(a.error_code) == u64::from(code))
-    };
+    let is_refusal = |c: &Connection| matches!(c.close_reason(), Some(ConnectionError::ApplicationClosed(a)) if u64::from(a.error_code) == u64::from(code));
     if is_refusal(conn) {
         return true;
     }
@@ -533,7 +548,10 @@ impl Shared {
             return Err(Error::Auth("session inconnue".into()));
         }
         if commitment(&m1.from, &nonce_a) != *commit_a {
-            return Err(Error::Integrity { expected: hex::encode(commit_a), actual: hex::encode(commitment(&m1.from, &nonce_a)) });
+            return Err(Error::Integrity {
+                expected: hex::encode(commit_a),
+                actual: hex::encode(commitment(&m1.from, &nonce_a)),
+            });
         }
         write_frame(send, &self.sign(m1.from, Body::Reveal { session, nonce: nonce_b })).await?;
         // Poignée de main terminée : la suite (SQLite, attente de décision) ne coûte plus de CPU de handshake.
@@ -544,7 +562,12 @@ impl Shared {
         }
 
         let code = verify_code(&self.me, &m1.from, &nonce_b, &nonce_a);
-        let req = FriendRequest { public_key: peer.clone(), name: name.clone(), verify_code: code, received_at: now_secs() as i64 };
+        let req = FriendRequest {
+            public_key: peer.clone(),
+            name: name.clone(),
+            verify_code: code,
+            received_at: now_secs() as i64,
+        };
         self.db.upsert_request(&req, Direction::In)?;
         let (tx, rx) = oneshot::channel();
         lock(&self.state).pending.insert(peer.clone(), tx);
@@ -650,7 +673,8 @@ impl fmt::Debug for FriendHandler {
 
 impl ProtocolHandler for FriendHandler {
     async fn accept(&self, conn: Connection) -> std::result::Result<(), AcceptError> {
-        let Ok(permit): std::result::Result<OwnedSemaphorePermit, _> = self.shared.handshakes.clone().try_acquire_owned()
+        let Ok(permit): std::result::Result<OwnedSemaphorePermit, _> =
+            self.shared.handshakes.clone().try_acquire_owned()
         else {
             conn.close(0u32.into(), b"");
             return Ok(());
@@ -680,7 +704,12 @@ pub struct FriendService {
 impl FriendService {
     /// Démarre avec les limites par défaut. Crée un `Router` propre à l'endpoint ; si l'application
     /// a déjà un `Router`, utiliser [`FriendService::attach`] et enregistrer [`FriendService::handler`].
-    pub fn start(endpoint: Endpoint, identity: Arc<Identity>, db: Arc<FriendsDb>, event_sink: EventSink) -> Result<Self> {
+    pub fn start(
+        endpoint: Endpoint,
+        identity: Arc<Identity>,
+        db: Arc<FriendsDb>,
+        event_sink: EventSink,
+    ) -> Result<Self> {
         Self::start_with_config(endpoint, identity, db, event_sink, FriendConfig::default())
     }
 
@@ -803,7 +832,11 @@ impl FriendService {
         let nonce_a = random32();
         let commit_a = commitment(&sh.me, &nonce_a);
         let first = async {
-            write_frame(&mut send, &sh.sign(peer_bytes, Body::Request { name: sh.my_name(), commit: commit_a, token: payload.token })).await?;
+            write_frame(
+                &mut send,
+                &sh.sign(peer_bytes, Body::Request { name: sh.my_name(), commit: commit_a, token: payload.token }),
+            )
+            .await?;
             read_frame(&mut recv, t).await
         }
         .await;
@@ -874,7 +907,12 @@ impl FriendService {
                     return Err(Error::Auth("session inconnue".into()));
                 }
                 if accept {
-                    let friend = Friend { public_key: hex::encode(peer_bytes), name, trust: TrustLevel::Ask, added_at: now_secs() as i64 };
+                    let friend = Friend {
+                        public_key: hex::encode(peer_bytes),
+                        name,
+                        trust: TrustLevel::Ask,
+                        added_at: now_secs() as i64,
+                    };
                     shared.db.add_friend(&friend)?;
                     (shared.sink)(FriendEvent::Accepted(friend));
                 } else {
@@ -892,7 +930,11 @@ impl FriendService {
                 conn.close(CANCELLED.into(), b"annulee");
                 // Cédée à la demande croisée de l'ami (rare : les deux connexions avaient abouti) : l'interface, qui
                 // attendait une réponse, est prévenue ; la demande de l'ami s'affiche à côté.
-                if lock(&shared.state).outgoing.get(&hex::encode(peer_bytes)).is_some_and(|o| o.id == out_id && o.superseded) {
+                if lock(&shared.state)
+                    .outgoing
+                    .get(&hex::encode(peer_bytes))
+                    .is_some_and(|o| o.id == out_id && o.superseded)
+                {
                     (shared.sink)(FriendEvent::Expired(hex::encode(peer_bytes)));
                 }
             } else {
@@ -1029,7 +1071,8 @@ mod tests {
 
     /// Annuaire partagé par tous les nœuds de test : le code ne porte que la clé, l'adresse se trouve ici.
     fn test_book() -> iroh::address_lookup::MemoryLookup {
-        static BOOK: std::sync::LazyLock<iroh::address_lookup::MemoryLookup> = std::sync::LazyLock::new(iroh::address_lookup::MemoryLookup::new);
+        static BOOK: std::sync::LazyLock<iroh::address_lookup::MemoryLookup> =
+            std::sync::LazyLock::new(iroh::address_lookup::MemoryLookup::new);
         BOOK.clone()
     }
 
@@ -1045,7 +1088,8 @@ mod tests {
 
     impl Node {
         async fn new(name: &str) -> Node {
-            Self::with_config(name, FriendConfig { io_timeout: Duration::from_secs(5), ..FriendConfig::default() }).await
+            Self::with_config(name, FriendConfig { io_timeout: Duration::from_secs(5), ..FriendConfig::default() })
+                .await
         }
 
         async fn with_config(name: &str, cfg: FriendConfig) -> Node {
@@ -1054,7 +1098,8 @@ mod tests {
 
         /// Nœud absent de l'annuaire de test : personne ne le trouve par sa clé tant qu'il n'y est pas ajouté.
         async fn unlisted(name: &str) -> Node {
-            Self::build(name, FriendConfig { io_timeout: Duration::from_secs(5), ..FriendConfig::default() }, false).await
+            Self::build(name, FriendConfig { io_timeout: Duration::from_secs(5), ..FriendConfig::default() }, false)
+                .await
         }
 
         async fn build(name: &str, cfg: FriendConfig, listed: bool) -> Node {
@@ -1078,7 +1123,10 @@ mod tests {
             let sink: EventSink = Arc::new(move |e| lock(&ev).push(e));
             let svc = FriendService::start_with_config(ep.clone(), ident.clone(), db.clone(), sink, cfg).unwrap();
             svc.set_name(name).unwrap();
-            let code = friend_code::encode(&friend_code::FriendCodePayload { public_key: ident.public_key().to_bytes(), token: svc.code_token() });
+            let code = friend_code::encode(&friend_code::FriendCodePayload {
+                public_key: ident.public_key().to_bytes(),
+                token: svc.code_token(),
+            });
             Node { _dir: dir, ident, ep, db, svc, events, code }
         }
 
@@ -1285,7 +1333,12 @@ mod tests {
     }
 
     fn orphan_request(pk: &str) -> FriendRequest {
-        FriendRequest { public_key: pk.into(), name: "Alice".into(), verify_code: VerifyCode("AAAA · BBBB · CCCC · DDDD".into()), received_at: 1 }
+        FriendRequest {
+            public_key: pk.into(),
+            name: "Alice".into(),
+            verify_code: VerifyCode("AAAA · BBBB · CCCC · DDDD".into()),
+            received_at: 1,
+        }
     }
 
     /// Redémarre le service d'un nœud sur la même base (comme un relancement de l'application).
@@ -1402,7 +1455,11 @@ mod tests {
         let a = Node::new("Alice").await;
         let b = Node::with_config(
             "Bob",
-            FriendConfig { io_timeout: Duration::from_secs(5), decision_ttl: Duration::from_millis(400), ..FriendConfig::default() },
+            FriendConfig {
+                io_timeout: Duration::from_secs(5),
+                decision_ttl: Duration::from_millis(400),
+                ..FriendConfig::default()
+            },
         )
         .await;
         a.svc.send_request(&b.code).await.unwrap();
@@ -1414,7 +1471,11 @@ mod tests {
         let a = Node::new("Alice").await;
         let b = Node::with_config(
             "Bob",
-            FriendConfig { io_timeout: Duration::from_secs(5), decision_ttl: Duration::from_millis(400), ..FriendConfig::default() },
+            FriendConfig {
+                io_timeout: Duration::from_secs(5),
+                decision_ttl: Duration::from_millis(400),
+                ..FriendConfig::default()
+            },
         )
         .await;
         a.svc.send_request(&b.code).await.unwrap();
@@ -1430,7 +1491,15 @@ mod tests {
         let x = Node::new("Eve").await;
         let (c, mut s, mut r) = x.raw(&b).await;
         let nonce = random32();
-        send_raw(&mut s, &x.msg(&b.pk(), now_secs(), Body::Request { name: "Eve".into(), commit: commitment(&x.pk(), &nonce), token: b.svc.code_token() })).await;
+        send_raw(
+            &mut s,
+            &x.msg(
+                &b.pk(),
+                now_secs(),
+                Body::Request { name: "Eve".into(), commit: commitment(&x.pk(), &nonce), token: b.svc.code_token() },
+            ),
+        )
+        .await;
         let m = decode(&try_read(&mut r).await.unwrap()).unwrap();
         let Body::Commit { commit_b, commit_a } = m.body else { panic!("COMMIT attendu") };
         let session = session_id(&commit_a, &commit_b);
@@ -1449,14 +1518,22 @@ mod tests {
     async fn forged_signature_rejected() {
         let b = Node::new("Bob").await;
         let x = Node::new("Eve").await;
-        let mut f = x.msg(&b.pk(), now_secs(), Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
+        let mut f = x.msg(
+            &b.pk(),
+            now_secs(),
+            Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() },
+        );
         let n = f.len();
         f[n - 1] ^= 1;
         let (_c, mut s, mut r) = x.raw(&b).await;
         send_raw(&mut s, &f).await;
         assert!(try_read(&mut r).await.is_none());
         // Corps modifié après signature.
-        let mut g = x.msg(&b.pk(), now_secs(), Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
+        let mut g = x.msg(
+            &b.pk(),
+            now_secs(),
+            Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() },
+        );
         g[HEADER_LEN + 5] ^= 1;
         let (_c2, mut s2, mut r2) = x.raw(&b).await;
         send_raw(&mut s2, &g).await;
@@ -1482,7 +1559,11 @@ mod tests {
     async fn replay_and_stale_rejected() {
         let b = Node::new("Bob").await;
         let x = Node::new("Eve").await;
-        let f = x.msg(&b.pk(), now_secs(), Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
+        let f = x.msg(
+            &b.pk(),
+            now_secs(),
+            Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() },
+        );
         let (c1, mut s1, mut r1) = x.raw(&b).await;
         send_raw(&mut s1, &f).await;
         assert!(try_read(&mut r1).await.is_some(), "première fois : COMMIT");
@@ -1493,14 +1574,19 @@ mod tests {
         assert!(try_read(&mut r2).await.is_none(), "rejeu rejeté");
         // Horodatage trop ancien ou futur (signé correctement).
         for ts in [now_secs() - MAX_SKEW_SECS - 60, now_secs() + MAX_SKEW_SECS + 60] {
-            let g = x.msg(&b.pk(), ts, Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
+            let g =
+                x.msg(&b.pk(), ts, Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
             let (_c, mut s, mut r) = x.raw(&b).await;
             send_raw(&mut s, &g).await;
             assert!(try_read(&mut r).await.is_none(), "ts {ts}");
         }
         // Message destiné à un tiers.
         let other = [9u8; 32];
-        let h = x.msg(&other, now_secs(), Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
+        let h = x.msg(
+            &other,
+            now_secs(),
+            Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() },
+        );
         let (_c, mut s, mut r) = x.raw(&b).await;
         send_raw(&mut s, &h).await;
         assert!(try_read(&mut r).await.is_none());
@@ -1513,7 +1599,15 @@ mod tests {
         let x = Node::new("Eve").await;
         let nonce = random32();
         let (_c, mut s, mut r) = x.raw(&b).await;
-        send_raw(&mut s, &x.msg(&b.pk(), now_secs(), Body::Request { name: "Eve".into(), commit: commitment(&x.pk(), &nonce), token: b.svc.code_token() })).await;
+        send_raw(
+            &mut s,
+            &x.msg(
+                &b.pk(),
+                now_secs(),
+                Body::Request { name: "Eve".into(), commit: commitment(&x.pk(), &nonce), token: b.svc.code_token() },
+            ),
+        )
+        .await;
         let m = decode(&try_read(&mut r).await.unwrap()).unwrap();
         let Body::Commit { commit_a, commit_b } = m.body else { panic!() };
         let session = session_id(&commit_a, &commit_b);
@@ -1566,7 +1660,10 @@ mod tests {
             .unwrap();
         let _router = Router::builder(ep.clone()).accept(ALPN, EvilResponder { ident: ident.clone() }).spawn();
         test_book().add_endpoint_info(ep.addr());
-        let code = friend_code::encode(&friend_code::FriendCodePayload { public_key: ident.public_key().to_bytes(), token: [9; friend_code::TOKEN_LEN] });
+        let code = friend_code::encode(&friend_code::FriendCodePayload {
+            public_key: ident.public_key().to_bytes(),
+            token: [9; friend_code::TOKEN_LEN],
+        });
         let r = a.svc.send_request(&code).await;
         assert!(matches!(r, Err(Error::Integrity { .. })), "{r:?}");
         nothing_happened(&a);
@@ -1581,7 +1678,8 @@ mod tests {
         let b = Node::new("Bob").await;
         let code_a = a.svc.send_request(&m.code).await.unwrap();
         let code_b = m.svc.send_request(&b.code).await.unwrap();
-        let FriendEvent::IncomingRequest(req_b) = b.wait_event(|e| matches!(e, FriendEvent::IncomingRequest(_))).await else {
+        let FriendEvent::IncomingRequest(req_b) = b.wait_event(|e| matches!(e, FriendEvent::IncomingRequest(_))).await
+        else {
             unreachable!()
         };
         assert_eq!(req_b.verify_code, code_b);
@@ -1611,12 +1709,21 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn anti_spam_limits() {
-        let cfg = FriendConfig { max_requests_per_peer: 2, max_pending_total: 2, io_timeout: Duration::from_secs(5), ..FriendConfig::default() };
+        let cfg = FriendConfig {
+            max_requests_per_peer: 2,
+            max_pending_total: 2,
+            io_timeout: Duration::from_secs(5),
+            ..FriendConfig::default()
+        };
         let b = Node::with_config("Bob", cfg).await;
         let x = Node::new("Eve").await;
         // Par pair : 2 tentatives passent, la 3e est ignorée.
         for i in 0..3 {
-            let f = x.msg(&b.pk(), now_secs(), Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() });
+            let f = x.msg(
+                &b.pk(),
+                now_secs(),
+                Body::Request { name: "Eve".into(), commit: random32(), token: b.svc.code_token() },
+            );
             let (c, mut s, mut r) = x.raw(&b).await;
             send_raw(&mut s, &f).await;
             assert_eq!(try_read(&mut r).await.is_some(), i < 2, "tentative {i}");
@@ -1630,13 +1737,29 @@ mod tests {
         for _ in 0..2 {
             let p = Node::new("P").await;
             let (c, mut s, mut r) = p.raw(&b).await;
-            send_raw(&mut s, &p.msg(&b.pk(), now_secs(), Body::Request { name: "P".into(), commit: random32(), token: b.svc.code_token() })).await;
+            send_raw(
+                &mut s,
+                &p.msg(
+                    &b.pk(),
+                    now_secs(),
+                    Body::Request { name: "P".into(), commit: random32(), token: b.svc.code_token() },
+                ),
+            )
+            .await;
             assert!(try_read(&mut r).await.is_some());
             held.push((p, c, s, r));
         }
         let late = Node::new("Late").await;
         let (_c, mut s, mut r) = late.raw(&b).await;
-        send_raw(&mut s, &late.msg(&b.pk(), now_secs(), Body::Request { name: "L".into(), commit: random32(), token: b.svc.code_token() })).await;
+        send_raw(
+            &mut s,
+            &late.msg(
+                &b.pk(),
+                now_secs(),
+                Body::Request { name: "L".into(), commit: random32(), token: b.svc.code_token() },
+            ),
+        )
+        .await;
         assert!(try_read(&mut r).await.is_none());
         nothing_happened(&b);
     }
@@ -1647,7 +1770,15 @@ mod tests {
         let p = Node::new(name).await;
         let nonce = random32();
         let (c, mut s, mut r) = p.raw(b).await;
-        send_raw(&mut s, &p.msg(&b.pk(), now_secs(), Body::Request { name: name.into(), commit: commitment(&p.pk(), &nonce), token: b.svc.code_token() })).await;
+        send_raw(
+            &mut s,
+            &p.msg(
+                &b.pk(),
+                now_secs(),
+                Body::Request { name: name.into(), commit: commitment(&p.pk(), &nonce), token: b.svc.code_token() },
+            ),
+        )
+        .await;
         let m = decode(&try_read(&mut r).await?).ok()?;
         let Body::Commit { commit_a, commit_b } = m.body else { return None };
         let session = session_id(&commit_a, &commit_b);
@@ -1660,7 +1791,12 @@ mod tests {
     /// 3e poignée de main aboutit, et c'est `max_pending_total` (3) qui borne les demandes en attente.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn pending_requests_do_not_hold_handshake_slots() {
-        let cfg = FriendConfig { max_concurrent_handshakes: 2, max_pending_total: 3, io_timeout: Duration::from_secs(5), ..FriendConfig::default() };
+        let cfg = FriendConfig {
+            max_concurrent_handshakes: 2,
+            max_pending_total: 3,
+            io_timeout: Duration::from_secs(5),
+            ..FriendConfig::default()
+        };
         let b = Node::with_config("Bob", cfg).await;
         let mut held = Vec::new();
         for i in 0..3 {
@@ -1745,7 +1881,11 @@ mod tests {
         assert!(b.db.is_friend(&c.hex()).unwrap());
         // Alice (déjà amie) renvoie une demande brute : « déjà ami », pas un refus de jeton.
         let (conn, mut s, mut r) = a.raw(&b).await;
-        send_raw(&mut s, &a.msg(&b.pk(), now_secs(), Body::Request { name: "Alice".into(), commit: random32(), token: [1; 16] })).await;
+        send_raw(
+            &mut s,
+            &a.msg(&b.pk(), now_secs(), Body::Request { name: "Alice".into(), commit: random32(), token: [1; 16] }),
+        )
+        .await;
         assert!(try_read(&mut r).await.is_none());
         assert!(!closed_with(&conn, TOKEN_REFUSED).await);
     }
@@ -1763,7 +1903,12 @@ mod tests {
         let f = encode(&m, &id);
         assert_eq!(decode(&f).unwrap(), m);
         // Le jeton est dans le corps signé : un octet modifié invalide la signature.
-        let req = Msg { from: m.from, to: [3; 32], ts: 42, body: Body::Request { name: "Bob".into(), commit: [2; 32], token: [7; 16] } };
+        let req = Msg {
+            from: m.from,
+            to: [3; 32],
+            ts: 42,
+            body: Body::Request { name: "Bob".into(), commit: [2; 32], token: [7; 16] },
+        };
         let rf = encode(&req, &id);
         assert_eq!(decode(&rf).unwrap(), req);
         let token_at = rf.len() - SIG_LEN - 16;
@@ -1772,7 +1917,12 @@ mod tests {
             g[i] ^= 1;
             assert!(matches!(decode(&g), Err(Error::Auth(_))), "octet de jeton {i}");
         }
-        let old = Msg { from: m.from, to: [3; 32], ts: 42, body: Body::LegacyRequest { name: "Bob".into(), commit: [2; 32] } };
+        let old = Msg {
+            from: m.from,
+            to: [3; 32],
+            ts: 42,
+            body: Body::LegacyRequest { name: "Bob".into(), commit: [2; 32] },
+        };
         assert_eq!(decode(&encode(&old, &id)).unwrap(), old);
         for i in 0..f.len() {
             let mut g = f.clone();

@@ -199,7 +199,10 @@ pub fn toggle(game_dir: &Path, file: &str, enabled: bool) -> Result<()> {
         return Err(Error::NotFound(format!("mod {base}")));
     }
     if to.exists() {
-        return Err(invalid(format!("{} existe déjà : supprime l'un des deux fichiers", to.file_name().and_then(|n| n.to_str()).unwrap_or(""))));
+        return Err(invalid(format!(
+            "{} existe déjà : supprime l'un des deux fichiers",
+            to.file_name().and_then(|n| n.to_str()).unwrap_or("")
+        )));
     }
     std::fs::rename(from, to)?;
     Ok(())
@@ -230,10 +233,7 @@ fn unique_name(dir: &Path, base: &str) -> String {
         return base.to_string();
     }
     let stem = &base[..base.len() - ".jar".len()];
-    (1..)
-        .map(|i| format!("{stem}-{i}.jar"))
-        .find(|n| !taken(n))
-        .unwrap_or_else(|| base.to_string())
+    (1..).map(|i| format!("{stem}-{i}.jar")).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
 }
 
 /// Copie un `.jar` local dans `mods/` (jamais d'écrasement : suffixe `-1`, `-2`…) et le marque `custom`.
@@ -454,7 +454,8 @@ mod tests {
         put(&g, "a-2.jar", b"2");
         put(&g, "other.jar", b"3");
         let p = |id: &str| Provenance { source: "modrinth".into(), id: id.into() };
-        record_provenance(&g, &[("a-1.jar".into(), p("A")), ("a-2.jar".into(), p("A")), ("other.jar".into(), p("B"))]).unwrap();
+        record_provenance(&g, &[("a-1.jar".into(), p("A")), ("a-2.jar".into(), p("A")), ("other.jar".into(), p("B"))])
+            .unwrap();
         remove_old_versions(&g, "modrinth", "A", &["a-2.jar".to_string()]).unwrap();
         let names: Vec<_> = list(&g).unwrap().into_iter().map(|m| m.file).collect();
         assert_eq!(names, vec!["a-2.jar", "other.jar"]);
@@ -465,7 +466,9 @@ mod tests {
     fn pack_provenance_is_per_folder() {
         let (_d, g) = setup();
         std::fs::create_dir_all(g.join("shaderpacks/dossier.zip")).unwrap();
-        for (d, n) in [("shaderpacks", "r5.1.zip"), ("shaderpacks", "r5.2.zip"), ("resourcepacks", "r5.1.zip"), ("mods", "a.jar")] {
+        for (d, n) in
+            [("shaderpacks", "r5.1.zip"), ("shaderpacks", "r5.2.zip"), ("resourcepacks", "r5.1.zip"), ("mods", "a.jar")]
+        {
             std::fs::create_dir_all(g.join(d)).unwrap();
             std::fs::write(g.join(d).join(n), b"x").unwrap();
         }
@@ -483,7 +486,10 @@ mod tests {
         .unwrap();
         // Les clés de packs ne sont jamais prises pour des jars.
         assert_eq!(files_of_project(&g, "modrinth", "S"), vec!["a.jar"]);
-        assert_eq!(files_of_project_in(&g, "shaderpacks", "modrinth", "S"), vec!["dossier.zip", "r5.1.zip", "r5.2.zip"]);
+        assert_eq!(
+            files_of_project_in(&g, "shaderpacks", "modrinth", "S"),
+            vec!["dossier.zip", "r5.1.zip", "r5.2.zip"]
+        );
         assert_eq!(files_of_project_in(&g, "resourcepacks", "modrinth", "S"), vec!["r5.1.zip"]);
         remove_old_versions_in(&g, "shaderpacks", "modrinth", "S", &["r5.2.zip".to_string()]).unwrap();
         assert!(!g.join("shaderpacks/r5.1.zip").exists());

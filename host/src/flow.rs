@@ -233,7 +233,9 @@ impl Flow {
     pub fn view(&self) -> View {
         match *self {
             Flow::Launcher => View::Launcher,
-            Flow::Pending | Flow::InGame | Flow::Panel { .. } | Flow::Closing { .. } | Flow::Loading { .. } => View::Game,
+            Flow::Pending | Flow::InGame | Flow::Panel { .. } | Flow::Closing { .. } | Flow::Loading { .. } => {
+                View::Game
+            }
             Flow::Held { to, .. } | Flow::Switching { to, .. } | Flow::Revealing { to, .. } => to,
         }
     }
@@ -243,7 +245,11 @@ impl Flow {
         match *self {
             Flow::Launcher | Flow::Pending => false,
             Flow::InGame | Flow::Panel { .. } => true,
-            Flow::Closing { placed, .. } | Flow::Loading { placed, .. } | Flow::Held { placed, .. } | Flow::Switching { placed, .. } | Flow::Revealing { placed, .. } => placed,
+            Flow::Closing { placed, .. }
+            | Flow::Loading { placed, .. }
+            | Flow::Held { placed, .. }
+            | Flow::Switching { placed, .. }
+            | Flow::Revealing { placed, .. } => placed,
         }
     }
 
@@ -311,7 +317,11 @@ impl Flow {
 
     fn set_placed(&mut self, v: bool) {
         match self {
-            Flow::Closing { placed, .. } | Flow::Loading { placed, .. } | Flow::Held { placed, .. } | Flow::Switching { placed, .. } | Flow::Revealing { placed, .. } => *placed = v,
+            Flow::Closing { placed, .. }
+            | Flow::Loading { placed, .. }
+            | Flow::Held { placed, .. }
+            | Flow::Switching { placed, .. }
+            | Flow::Revealing { placed, .. } => *placed = v,
             Flow::InGame | Flow::Panel { .. } if !v => *self = Flow::Pending,
             _ => {}
         }
@@ -513,8 +523,12 @@ impl Machine {
     fn reveal(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         let open = self.flow.open(now, self.pace);
         match self.flow {
-            Flow::Loading { placed, bar, .. } => self.flow = Flow::Revealing { open, to: View::Game, placed, content: Content::Launch(bar) },
-            Flow::Closing { placed, .. } => self.flow = Flow::Revealing { open, to: View::Game, placed, content: Content::Close },
+            Flow::Loading { placed, bar, .. } => {
+                self.flow = Flow::Revealing { open, to: View::Game, placed, content: Content::Launch(bar) }
+            }
+            Flow::Closing { placed, .. } => {
+                self.flow = Flow::Revealing { open, to: View::Game, placed, content: Content::Close }
+            }
             Flow::Held { to, placed, .. } => self.flow = Flow::Revealing { open, to, placed, content: Content::Wait },
             // rideau deja retire sur la vue « jeu » alors que la fenetre attendait hors ecran : elle arrive telle quelle
             Flow::Pending if self.window => {
@@ -530,7 +544,9 @@ impl Machine {
         self.closing = false;
         match self.flow {
             Flow::Closing { shut, placed } => self.flow = Flow::Held { shut, to: View::Game, placed },
-            Flow::Revealing { open, to, placed, content: Content::Close } => self.flow = Flow::Revealing { open, to, placed, content: Content::Wait },
+            Flow::Revealing { open, to, placed, content: Content::Close } => {
+                self.flow = Flow::Revealing { open, to, placed, content: Content::Wait }
+            }
             _ => {}
         }
     }
@@ -563,7 +579,8 @@ impl Machine {
         // 2. basculement fait sous les panneaux (ou plus de fenetre de jeu a attendre) : ils se rouvrent
         if let Flow::Switching { to, placed, .. } = self.flow {
             if covered && (placed == (to == View::Game) || !self.window) {
-                self.flow = Flow::Revealing { open: self.flow.open(now, self.pace), to, placed, content: Content::Wait };
+                self.flow =
+                    Flow::Revealing { open: self.flow.open(now, self.pace), to, placed, content: Content::Wait };
             }
         }
         // 3. panneaux ouverts : le rideau se retire
@@ -618,10 +635,18 @@ mod tests {
                 self.now = (self.now + Duration::from_millis(16)).min(end);
                 let before = self.m.levels(self.now).0;
                 // pente maximale de `ease` : 3, soit 0,093 par battement de 16 ms sur CLOSE_MS
-                assert!((before - last).abs() < 0.1, "saut des panneaux entre deux battements : {last} -> {before} ({:?})", self.m.flow());
+                assert!(
+                    (before - last).abs() < 0.1,
+                    "saut des panneaux entre deux battements : {last} -> {before} ({:?})",
+                    self.m.flow()
+                );
                 let fx = self.m.apply(Event::Tick, self.now);
                 let after = self.m.levels(self.now).0;
-                assert!((after - before).abs() < 0.002, "saut des panneaux dans un battement : {before} -> {after} ({:?})", self.m.flow());
+                assert!(
+                    (after - before).abs() < 0.002,
+                    "saut des panneaux dans un battement : {before} -> {after} ({:?})",
+                    self.m.flow()
+                );
                 last = after;
                 all.extend(fx.into_iter().filter(|e| !matches!(e, Effect::Timer(_))));
             }
@@ -659,7 +684,10 @@ mod tests {
 
     #[test]
     fn courbe_et_constantes() {
-        assert_eq!((CLOSE_MS, CARD_IN_MS, QUICK_CARD_DELAY_MS, OPEN_DELAY_MS, OPEN_MS), (520.0, 260.0, 2000.0, 170.0, 650.0));
+        assert_eq!(
+            (CLOSE_MS, CARD_IN_MS, QUICK_CARD_DELAY_MS, OPEN_DELAY_MS, OPEN_MS),
+            (520.0, 260.0, 2000.0, 170.0, 650.0)
+        );
         assert_eq!(ease(-1.0), 0.0);
         assert_eq!(ease(0.0), 0.0);
         assert!((ease(0.5) - 0.5).abs() < 1e-6);
@@ -702,7 +730,10 @@ mod tests {
         assert!(matches!(s.m.flow(), Flow::Loading { .. }));
         // pret : le contenu s'efface, puis les panneaux s'ecartent
         assert_eq!(s.send(Event::Reveal), vec![]);
-        assert!(matches!(s.m.flow(), Flow::Revealing { to: View::Game, placed: true, content: Content::Launch(Bar::Full), .. }));
+        assert!(matches!(
+            s.m.flow(),
+            Flow::Revealing { to: View::Game, placed: true, content: Content::Launch(Bar::Full), .. }
+        ));
         assert_eq!((s.cover(), s.card()), (1.0, 1.0));
         s.run(160);
         assert_eq!(s.cover(), 1.0, "les panneaux attendent que le contenu soit efface");
@@ -777,7 +808,10 @@ mod tests {
         let mut s = launched();
         s.send(Event::BeginClose);
         s.run(180_000);
-        assert!(matches!(s.m.flow(), Flow::Closing { placed: true, .. }), "jamais d'ouverture ni de retour au launcher sans decision");
+        assert!(
+            matches!(s.m.flow(), Flow::Closing { placed: true, .. }),
+            "jamais d'ouverture ni de retour au launcher sans decision"
+        );
         assert_eq!((s.cover(), s.card()), (1.0, 1.0));
         // delai depasse : le jeu reste, le rideau se rouvre sur lui
         assert_eq!(s.send(Event::CancelClose), vec![]);
@@ -906,7 +940,12 @@ mod tests {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         // ouverture commencee a 0 (contenu visible), refermee a 500 ms
-        let opening = Flow::Revealing { open: Open { from: t0, cover0: 1.0, card0: 1.0 }, to: View::Game, placed: true, content: Content::Wait };
+        let opening = Flow::Revealing {
+            open: Open { from: t0, cover0: 1.0, card0: 1.0 },
+            to: View::Game,
+            placed: true,
+            content: Content::Wait,
+        };
         let n = Pace::Normal;
         assert_eq!(opening.levels(at(0), n), (1.0, 1.0));
         let (c170, k170) = opening.levels(at(170), n);
@@ -1055,7 +1094,10 @@ mod tests {
         s.send(Event::SetView(View::Launcher));
         s.run(100);
         assert_eq!(s.send(Event::Reveal), vec![]);
-        assert!(matches!(s.m.flow(), Flow::Switching { to: View::Launcher, placed: true, .. }), "le basculement va a son terme");
+        assert!(
+            matches!(s.m.flow(), Flow::Switching { to: View::Launcher, placed: true, .. }),
+            "le basculement va a son terme"
+        );
         assert_eq!(s.run(480), vec![Effect::HideGame]);
         s.run(REVEAL_MS);
         assert_eq!(s.m.flow(), Flow::Launcher);
@@ -1206,7 +1248,12 @@ mod tests {
         assert!(shut.covered(at(0), Pace::Calm));
         assert!(!shut.covered(at(0), Pace::Normal));
         assert_eq!(shut.levels(at(260), Pace::Calm), (1.0, 1.0));
-        let open = Flow::Revealing { open: Open { from: t0, cover0: 1.0, card0: 1.0 }, to: View::Game, placed: true, content: Content::Wait };
+        let open = Flow::Revealing {
+            open: Open { from: t0, cover0: 1.0, card0: 1.0 },
+            to: View::Game,
+            placed: true,
+            content: Content::Wait,
+        };
         assert_eq!(open.levels(at(0), Pace::Calm), (1.0, 1.0));
         assert_eq!(open.levels(at(169), Pace::Calm).0, 1.0);
         assert_eq!(open.levels(at(170), Pace::Calm), (0.0, 0.0));
@@ -1250,7 +1297,10 @@ mod tests {
         // `release` en plein jeu, panneau ouvert : decoupe retiree, panneaux fermes puis rouverts sur le launcher
         let mut s = launched();
         s.send(Event::PanelOpen { width: 380 });
-        assert_eq!(s.send(Event::Leave), vec![Effect::ClearRegion, Effect::Detach, Effect::ShowCurtain { fresh: true }]);
+        assert_eq!(
+            s.send(Event::Leave),
+            vec![Effect::ClearRegion, Effect::Detach, Effect::ShowCurtain { fresh: true }]
+        );
         assert!(matches!(s.m.flow(), Flow::Switching { to: View::Launcher, placed: false, .. }));
         assert_eq!(s.run(3000), vec![Effect::HideCurtain], "jamais HideGame : la fenetre rendue reste visible");
         assert_eq!(s.m.flow(), Flow::Launcher);

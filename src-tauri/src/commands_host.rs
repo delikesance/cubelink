@@ -38,7 +38,9 @@ pub fn parse_world_port(line: &str) -> Option<u16> {
         // Hôte optionnel avant le port : `127.0.0.1:54321`.
         let token = rest.split_whitespace().next().unwrap_or("");
         let rest = match token.rsplit_once(':') {
-            Some((h, _)) if !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') => &rest[h.len() + 1..],
+            Some((h, _)) if !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') => {
+                &rest[h.len() + 1..]
+            }
             _ => rest,
         };
         let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -183,7 +185,10 @@ impl AppState {
         self.invites_revoke_sent();
         let prev = lock(&self.host).take();
         if let Some(p) = prev.filter(|p| p.sharing) {
-            self.emit_event("host://state", &HostState { instance_id: p.instance_id, sharing: false, world_port: None });
+            self.emit_event(
+                "host://state",
+                &HostState { instance_id: p.instance_id, sharing: false, world_port: None },
+            );
         }
     }
 }
@@ -299,7 +304,11 @@ impl Drop for HostAuto {
 /// Partage le monde LAN avec les amis (`world_port` 0 : fichiers seulement). Normalement automatique.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn host_start_sharing(state: State<'_, Arc<AppState>>, instance_id: String, world_port: u32) -> Result<(), String> {
+pub async fn host_start_sharing(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    world_port: u32,
+) -> Result<(), String> {
     state.host_start_sharing(&instance_id, world_port).await
 }
 
@@ -323,7 +332,7 @@ mod tests {
     use super::*;
     use crate::p2p_backend::{BoxFuture, P2pBackend, ProgressFn, TransferControl};
     use crate::state::test_support::test_state;
-    
+
     use core_lib::types::{Error, Loader, LoaderSpec, Presence, VerifyCode};
     use p2p_lib::friend_code::FriendCodePayload;
     use p2p_lib::transfer::plan::Plan;
@@ -345,9 +354,17 @@ mod tests {
     fn parse_port_lignes_reelles() {
         let l = "[12:00:01] [Server thread/INFO] [minecraft/IntegratedServer]: Started serving on 54321";
         assert_eq!(parse_world_port(l), Some(54321));
-        assert_eq!(parse_world_port("[12:00:01] [Server thread/INFO] (Minecraft) Started serving on 54321"), Some(54321));
+        assert_eq!(
+            parse_world_port("[12:00:01] [Server thread/INFO] (Minecraft) Started serving on 54321"),
+            Some(54321)
+        );
         assert_eq!(parse_world_port("[Cubelink] LAN: Published LAN server on port 54321"), Some(54321));
-        assert_eq!(parse_world_port("[12:00:01] [Render thread/INFO]: [STDOUT]: [Cubelink] LAN: Published LAN server on port 54321"), Some(54321));
+        assert_eq!(
+            parse_world_port(
+                "[12:00:01] [Render thread/INFO]: [STDOUT]: [Cubelink] LAN: Published LAN server on port 54321"
+            ),
+            Some(54321)
+        );
         assert_eq!(
             parse_world_port("[12:00:01] [Client thread/INFO] [STDOUT]: [app.cubelink.agent.LanAgent:log:150]: [Cubelink] LAN: Published LAN server on port 54321"),
             Some(54321)
@@ -356,7 +373,10 @@ mod tests {
         assert_eq!(parse_world_port("Local game hosted on port  1024"), Some(1024));
         assert_eq!(parse_world_port("Started serving on 54321\r"), Some(54321));
         assert_eq!(parse_world_port("[Server thread/INFO]: Started serving on 127.0.0.1:41234"), Some(41234));
-        assert_eq!(parse_world_port("[21:24:17] [Server thread/INFO]: Published LAN server on port 60707"), Some(60707));
+        assert_eq!(
+            parse_world_port("[21:24:17] [Server thread/INFO]: Published LAN server on port 60707"),
+            Some(60707)
+        );
         assert_eq!(parse_world_port("Published LAN server on port 80"), None);
         assert_eq!(parse_world_port("Started serving on localhost:25565"), Some(25565));
     }
@@ -442,7 +462,14 @@ mod tests {
         fn host_cancel_join_requests(&self) {
             self.log("cancel_requests".into());
         }
-        fn receive_files(&self, _k: String, _i: String, _p: Plan, _pr: ProgressFn, _c: Arc<TransferControl>) -> BoxFuture<'_, Result<(), Error>> {
+        fn receive_files(
+            &self,
+            _k: String,
+            _i: String,
+            _p: Plan,
+            _pr: ProgressFn,
+            _c: Arc<TransferControl>,
+        ) -> BoxFuture<'_, Result<(), Error>> {
             Box::pin(async { Ok(()) })
         }
     }
@@ -453,13 +480,16 @@ mod tests {
         let (st, events) = test_state(dir.path());
         let rec = Arc::new(Rec::default());
         st.set_backend(rec.clone());
-        let inst = st.instances.create("Hote", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let inst = st
+            .instances
+            .create("Hote", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
 
         let mut auto = HostAuto::start(&st, &inst.id);
         auto.on_line("[main/INFO]: Setting user: Steve");
         auto.on_line("[Server thread/INFO] [minecraft/IntegratedServer]: Started serving on 54321");
         auto.on_line("[Render thread/INFO]: [CHAT] Local game hosted on port 54321"); // doublon ignoré
-        // S2 : le port est définitif une fois le monde ouvert, même face à une ligne valide plus tardive.
+                                                                                      // S2 : le port est définitif une fois le monde ouvert, même face à une ligne valide plus tardive.
         auto.on_line("[Server thread/INFO] [minecraft/IntegratedServer]: Started serving on 5432");
         auto.on_line("[Server thread/INFO]: <Bob> Stopping server"); // chat : le port reste
         auto.on_line("[Server thread/INFO] [minecraft/IntegratedServer]: Started serving on 5433");
@@ -480,7 +510,8 @@ mod tests {
         assert!(log.contains(&format!("share {} 0", inst.id)), "{log:?}");
         assert!(log.contains(&"port 54321".to_string()), "{log:?}");
         assert_eq!(log[2], "stop");
-        let ev: Vec<_> = events.lock().unwrap().iter().filter(|(n, _)| n == "host://state").map(|(_, v)| v.clone()).collect();
+        let ev: Vec<_> =
+            events.lock().unwrap().iter().filter(|(n, _)| n == "host://state").map(|(_, v)| v.clone()).collect();
         let id = &inst.id;
         // Prêt (sans port) et port détecté peuvent s'entrelacer : le dernier avant l'arrêt porte le port, l'arrêt clôt.
         assert!(!ev.is_empty(), "{ev:?}");
@@ -504,12 +535,22 @@ mod tests {
         let (st, events) = test_state(dir.path());
         let rec = Arc::new(Rec::default());
         st.set_backend(rec.clone());
-        let inst = st.instances.create("Hote", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let inst = st
+            .instances
+            .create("Hote", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
         let id = inst.id.clone();
         let state = |port: Option<u16>| Some(HostState { instance_id: id.clone(), sharing: true, world_port: port });
-        let ports = |rec: &Rec| rec.0.lock().unwrap().iter().filter(|l| l.starts_with("port ")).cloned().collect::<Vec<_>>();
+        let ports =
+            |rec: &Rec| rec.0.lock().unwrap().iter().filter(|l| l.starts_with("port ")).cloned().collect::<Vec<_>>();
         let state_events = |events: &std::sync::Mutex<Vec<(String, serde_json::Value)>>| {
-            events.lock().unwrap().iter().filter(|(n, _)| n == "host://state").map(|(_, v)| v.clone()).collect::<Vec<_>>()
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(n, _)| n == "host://state")
+                .map(|(_, v)| v.clone())
+                .collect::<Vec<_>>()
         };
 
         let mut auto = HostAuto::start(&st, &id);
@@ -551,8 +592,13 @@ mod tests {
         let (st, _) = test_state(dir.path());
         let rec = Arc::new(Rec::default());
         st.set_backend(rec.clone());
-        let inst = st.instances.create("Hote", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
-        let open = || *lock(&st.host) = Some(HostState { instance_id: inst.id.clone(), sharing: true, world_port: Some(54321) });
+        let inst = st
+            .instances
+            .create("Hote", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
+        let open = || {
+            *lock(&st.host) = Some(HostState { instance_id: inst.id.clone(), sharing: true, world_port: Some(54321) })
+        };
 
         // Un invité (accès solo) perd l'accès avec le monde, et les demandes à rejoindre en attente sont annulées côté backend.
         open();

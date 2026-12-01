@@ -456,9 +456,9 @@ impl VersionGraph {
             .children_of(id)
             .into_iter()
             .filter(|c| {
-                self.versions.get(c).is_some_and(|c| {
-                    c.header.number != parent.number + 1 || c.header.epoch < parent.epoch
-                })
+                self.versions
+                    .get(c)
+                    .is_some_and(|c| c.header.number != parent.number + 1 || c.header.epoch < parent.epoch)
             })
             .collect();
         for c in bad {
@@ -487,11 +487,8 @@ impl VersionGraph {
     /// Les versions des époques précédentes ne sont jamais tête ; si l'époque courante n'a encore aucune
     /// version, la tête est sa base (si on la connaît).
     pub fn heads(&self, state: &GroupState) -> Vec<&SignedVersion> {
-        let mut heads: Vec<(&VersionId, &SignedVersion)> = self
-            .versions
-            .iter()
-            .filter(|(id, v)| v.header.epoch == state.epoch && !self.has_children(id))
-            .collect();
+        let mut heads: Vec<(&VersionId, &SignedVersion)> =
+            self.versions.iter().filter(|(id, v)| v.header.epoch == state.epoch && !self.has_children(id)).collect();
         if heads.is_empty() && state.epoch > 0 {
             if let Some(base) = state.base_for_epoch(state.epoch) {
                 if let Some((id, v)) = self.versions.get_key_value(&base) {
@@ -533,11 +530,10 @@ impl VersionGraph {
                     // monde (deux `Restore` jumelles ne s'absorbent pas l'une l'autre) ; une autre tête, par une
                     // `Restore` de son monde, y compris la tête elle-même.
                     let skip = usize::from(h_is_restore);
-                    anc.iter()
-                        .skip(skip)
-                        .filter(|a| **a != hid)
-                        .filter_map(|a| self.versions.get(a))
-                        .any(|a| (h_is_restore || matches!(a.header.kind, VersionKind::Restore { .. })) && a.header.collection == h.header.collection)
+                    anc.iter().skip(skip).filter(|a| **a != hid).filter_map(|a| self.versions.get(a)).any(|a| {
+                        (h_is_restore || matches!(a.header.kind, VersionKind::Restore { .. }))
+                            && a.header.collection == h.header.collection
+                    })
                 })
             })
             .map(|(_, h)| h)
@@ -550,7 +546,9 @@ impl VersionGraph {
         let mut by_world: std::collections::BTreeMap<BlobHash, &SignedVersion> = std::collections::BTreeMap::new();
         for v in self.open_heads(state) {
             match by_world.get(&v.header.collection) {
-                Some(cur) if (cur.header.number, std::cmp::Reverse(cur.id())) >= (v.header.number, std::cmp::Reverse(v.id())) => {}
+                Some(cur)
+                    if (cur.header.number, std::cmp::Reverse(cur.id()))
+                        >= (v.header.number, std::cmp::Reverse(v.id())) => {}
                 _ => {
                     by_world.insert(v.header.collection, v);
                 }
@@ -591,9 +589,7 @@ impl VersionGraph {
         self.versions
             .iter()
             .filter(|(_, v)| {
-                v.header.kind == VersionKind::Checkpoint
-                    && v.header.author == *author
-                    && v.header.epoch == state.epoch
+                v.header.kind == VersionKind::Checkpoint && v.header.author == *author && v.header.epoch == state.epoch
             })
             .max_by(|a, b| a.1.header.number.cmp(&b.1.header.number).then(b.0.cmp(a.0)))
             .map(|(_, v)| v)
@@ -604,11 +600,8 @@ impl VersionGraph {
     pub fn side_branches(&self, state: &GroupState) -> Vec<SideBranch> {
         let heads = self.heads(state);
         let head_ids: BTreeSet<VersionId> = heads.iter().map(|v| v.id()).collect();
-        let mainline: BTreeSet<VersionId> = if heads.len() == 1 {
-            self.ancestry(&heads[0].id()).into_iter().collect()
-        } else {
-            BTreeSet::new()
-        };
+        let mainline: BTreeSet<VersionId> =
+            if heads.len() == 1 { self.ancestry(&heads[0].id()).into_iter().collect() } else { BTreeSet::new() };
         let mut out: Vec<SideBranch> = self
             .versions
             .iter()
@@ -637,7 +630,14 @@ mod tests {
         key(seed).peer_key()
     }
 
-    fn header(state: &GroupState, author: u8, number: u64, parent: Option<VersionId>, epoch: u64, tag: u8) -> VersionHeader {
+    fn header(
+        state: &GroupState,
+        author: u8,
+        number: u64,
+        parent: Option<VersionId>,
+        epoch: u64,
+        tag: u8,
+    ) -> VersionHeader {
         VersionHeader {
             group_id: state.id,
             number,
@@ -658,7 +658,14 @@ mod tests {
         SignedVersion::sign(&key(seed), h).unwrap()
     }
 
-    fn ins(g: &mut VersionGraph, st: &GroupState, author: u8, number: u64, parent: Option<VersionId>, tag: u8) -> VersionId {
+    fn ins(
+        g: &mut VersionGraph,
+        st: &GroupState,
+        author: u8,
+        number: u64,
+        parent: Option<VersionId>,
+        tag: u8,
+    ) -> VersionId {
         let v = signed(header(st, author, number, parent, st.epoch, tag));
         let id = v.id();
         g.insert(st, v).unwrap();
@@ -666,7 +673,16 @@ mod tests {
     }
 
     fn continued(st: &GroupState, absent: u8, base: VersionId, voters: &[u8]) -> GroupState {
-        let mut p = Proposal::new(st, GroupOp::ContinueWithout { absent: pk(absent), base_version: base, absent_since: 1_000, at: 1_000 + crate::hearth::model::MIN_ABSENCE_SECS }).unwrap();
+        let mut p = Proposal::new(
+            st,
+            GroupOp::ContinueWithout {
+                absent: pk(absent),
+                base_version: base,
+                absent_since: 1_000,
+                at: 1_000 + crate::hearth::model::MIN_ABSENCE_SECS,
+            },
+        )
+        .unwrap();
         for v in voters {
             p.vote(st, &key(*v)).unwrap();
         }
@@ -683,7 +699,12 @@ mod tests {
         assert!(v.verify());
         assert_eq!(v.id(), VersionId(*blake3::hash(&v.header.canonical()).as_bytes()));
         let text = String::from_utf8(v.header.canonical()).unwrap();
-        assert!(text.starts_with(r#"{"group_id":"07070707070707070707070707070707","number":1,"parent":null,"epoch":0,"author":""#), "{text}");
+        assert!(
+            text.starts_with(
+                r#"{"group_id":"07070707070707070707070707070707","number":1,"parent":null,"epoch":0,"author":""#
+            ),
+            "{text}"
+        );
         assert!(text.contains(r#""kind":{"kind":"session"}"#), "{text}");
         let json = serde_json::to_string(&v).unwrap();
         let back: SignedVersion = serde_json::from_str(&json).unwrap();
@@ -706,7 +727,10 @@ mod tests {
         let mut g = VersionGraph::new();
         assert_eq!(g.insert(&st, tampered).unwrap_err(), VersionError::BadSignature);
         // Signature produite avec un autre domaine.
-        let wrong = SignedVersion { header: v.header.clone(), sig: sign_domain(&key(1), b"cubelink/hearth/op/1", &v.header.canonical()) };
+        let wrong = SignedVersion {
+            header: v.header.clone(),
+            sig: sign_domain(&key(1), b"cubelink/hearth/op/1", &v.header.canonical()),
+        };
         assert_eq!(g.insert(&st, wrong).unwrap_err(), VersionError::BadSignature);
         // On ne signe pas au nom d'un autre.
         assert_eq!(SignedVersion::sign(&key(2), v.header.clone()).unwrap_err(), VersionError::BadSignature);
@@ -766,7 +790,10 @@ mod tests {
         assert_eq!(g.insert(&st, signed(other)).unwrap_err(), VersionError::WrongGroup);
         let mut future = header(&st, 2, 2, Some(aid), 1, 9);
         future.epoch = 1;
-        assert!(matches!(g.insert(&st, signed(future)).unwrap_err(), VersionError::FutureEpoch { version: 1, current: 0 }));
+        assert!(matches!(
+            g.insert(&st, signed(future)).unwrap_err(),
+            VersionError::FutureEpoch { version: 1, current: 0 }
+        ));
 
         // Parent inconnu, mauvais numéro.
         let orphan = signed(header(&st, 2, 3, Some(VersionId([42; 32])), 0, 10));
@@ -959,7 +986,10 @@ mod tests {
         assert!(!evicted.is_empty());
         assert!(evicted.contains(&ids[0]), "la plus ancienne part d'abord");
         assert!(!evicted.contains(&ids[39]), "le dernier point de reprise est protégé");
-        assert!(evicted.iter().all(|e| !ids[35..].contains(e)), "la queue jusqu'au dernier point de reprise est protégée");
+        assert!(
+            evicted.iter().all(|e| !ids[35..].contains(e)),
+            "la queue jusqu'au dernier point de reprise est protégée"
+        );
         assert!(!evicted.contains(&ids[39]), "la tête est protégée");
         assert!(g.take_evicted().is_empty());
     }
@@ -1023,7 +1053,8 @@ mod tests {
         for (i, c) in choices.iter().enumerate() {
             let pick = c % (i + 1);
             let author = 1 + (i % 3) as u8;
-            let (number, parent) = if pick == i { (1, None) } else { (out[pick].header.number + 1, Some(out[pick].id())) };
+            let (number, parent) =
+                if pick == i { (1, None) } else { (out[pick].header.number + 1, Some(out[pick].id())) };
             out.push(signed(header(&st, author, number, parent, 0, i as u8)));
         }
         (st, out)
@@ -1042,11 +1073,14 @@ mod tests {
         let mut r = header(&st, 1, 3, Some(d), st.epoch, 10);
         r.kind = VersionKind::Restore { from: k };
         let r_id = signed(r).id();
-        g.insert(&st, signed({
-            let mut h = header(&st, 1, 3, Some(d), st.epoch, 10);
-            h.kind = VersionKind::Restore { from: k };
-            h
-        }))
+        g.insert(
+            &st,
+            signed({
+                let mut h = header(&st, 1, 3, Some(d), st.epoch, 10);
+                h.kind = VersionKind::Restore { from: k };
+                h
+            }),
+        )
         .unwrap();
         let eff: Vec<VersionId> = g.effective_heads(&st).iter().map(|v| v.id()).collect();
         assert_eq!(eff, vec![r_id], "une seule tête juste après la résolution");

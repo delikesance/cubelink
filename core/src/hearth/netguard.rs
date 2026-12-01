@@ -175,9 +175,15 @@ const HARDENED: &[(&str, Edit)] = &[
     // BlueMap : `ip` du serveur web intégré.
     ("config/bluemap/webserver.conf", Edit::Hocon { key: "ip" }),
     // Squaremap : `settings.internal-webserver.bind`.
-    ("config/squaremap/config.yml", Edit::Yaml { path: &["settings", "internal-webserver", "bind"], create_top_level: false }),
+    (
+        "config/squaremap/config.yml",
+        Edit::Yaml { path: &["settings", "internal-webserver", "bind"], create_top_level: false },
+    ),
     // Simple Voice Chat (au cas où son jar serait chargé quand même).
-    ("config/voicechat/voicechat-server.properties", Edit::Properties(&[("bind_address", LOOPBACK), ("voice_host", "")])),
+    (
+        "config/voicechat/voicechat-server.properties",
+        Edit::Properties(&[("bind_address", LOOPBACK), ("voice_host", "")]),
+    ),
 ];
 
 /// Nouveau contenu de `rel` (chemin relatif de [`HARDENED`]) d'après `existing`, `None` si `rel` n'est pas connu.
@@ -274,7 +280,8 @@ pub fn parse_proc_net(text: &str, proto: Proto) -> Vec<ProcSocket> {
             continue;
         }
         let Some((a, p)) = f[1].split_once(':') else { continue };
-        let (Some(addr), Ok(port), Ok(inode)) = (parse_proc_addr(a), u16::from_str_radix(p, 16), f[9].parse::<u64>()) else {
+        let (Some(addr), Ok(port), Ok(inode)) = (parse_proc_addr(a), u16::from_str_radix(p, 16), f[9].parse::<u64>())
+        else {
             continue;
         };
         if inode != 0 {
@@ -486,7 +493,8 @@ fn config_mentioning(root: &Path, port: u16, depth: u32) -> Option<String> {
     entries.sort();
     for top in entries {
         let name = top.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let name = if top.is_dir() { top.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(name) } else { name };
+        let name =
+            if top.is_dir() { top.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(name) } else { name };
         if file_declares_port(&top, port, depth) {
             return Some(name);
         }
@@ -508,10 +516,11 @@ fn file_declares_port(path: &Path, port: u16, depth: u32) -> bool {
     if !meta.is_file() || meta.len() > 256 * 1024 {
         return false;
     }
-    let text_ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ["toml", "conf", "yml", "yaml", "txt", "properties", "json", "json5", "cfg"].iter().any(|x| x.eq_ignore_ascii_case(e)));
+    let text_ext = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["toml", "conf", "yml", "yaml", "txt", "properties", "json", "json5", "cfg"]
+            .iter()
+            .any(|x| x.eq_ignore_ascii_case(e))
+    });
     if !text_ext {
         return false;
     }
@@ -583,7 +592,10 @@ mod tests {
         assert!(out.contains("    port: 8080\n"));
         assert_eq!(render_hardened("config/squaremap/config.yml", &out).unwrap(), out);
         // Section absente : rien n'est créé.
-        assert_eq!(render_hardened("config/squaremap/config.yml", "settings:\n  x: 1\n").unwrap(), "settings:\n  x: 1\n");
+        assert_eq!(
+            render_hardened("config/squaremap/config.yml", "settings:\n  x: 1\n").unwrap(),
+            "settings:\n  x: 1\n"
+        );
     }
 
     #[test]
@@ -618,7 +630,9 @@ mod tests {
     #[test]
     fn voice_chat_detection() {
         assert!(is_voice_chat_id("voicechat") && is_voice_chat_id("Simple-Voice-Chat") && !is_voice_chat_id("lithium"));
-        assert!(is_voice_chat_file("voicechat-fabric-1.21.1-2.5.26.jar") && is_voice_chat_file("Simple-Voice-Chat.JAR"));
+        assert!(
+            is_voice_chat_file("voicechat-fabric-1.21.1-2.5.26.jar") && is_voice_chat_file("Simple-Voice-Chat.JAR")
+        );
         assert!(!is_voice_chat_file("lithium.jar") && !is_voice_chat_file("voicechat.txt"));
     }
 
@@ -662,7 +676,10 @@ mod tests {
             l("::1", 9000, Proto::Tcp),
         ];
         let e = exposed(&all);
-        assert_eq!(e.iter().map(|x| (x.proto, x.port)).collect::<Vec<_>>(), vec![(Proto::Tcp, 8100), (Proto::Udp, 24454)]);
+        assert_eq!(
+            e.iter().map(|x| (x.proto, x.port)).collect::<Vec<_>>(),
+            vec![(Proto::Tcp, 8100), (Proto::Udp, 24454)]
+        );
     }
 
     #[test]
@@ -732,7 +749,8 @@ mod tests {
     #[test]
     fn message_names_mod_and_port() {
         let l = Listener { proto: Proto::Tcp, addr: "0.0.0.0".parse().unwrap(), port: 8100 };
-        assert!(exposure_message(&l, Some("BlueMap")).starts_with("BlueMap écoute sur le port 8100 de ton réseau ; le serveur continue"));
+        assert!(exposure_message(&l, Some("BlueMap"))
+            .starts_with("BlueMap écoute sur le port 8100 de ton réseau ; le serveur continue"));
         assert!(exposure_message(&l, None).starts_with("Un mod du serveur écoute sur le port 8100"));
         let u = Listener { proto: Proto::Udp, ..l };
         assert!(exposure_message(&u, None).contains("port UDP 8100"));

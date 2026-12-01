@@ -122,7 +122,9 @@ pub fn validate_with(s: &Settings, test_mode: bool) -> Result<(), String> {
         return Err("langue invalide".into());
     }
     if s.default_ram_mb != RAM_AUTO && !(MIN_RAM_MB..=MAX_RAM_MB).contains(&s.default_ram_mb) {
-        return Err(format!("la mémoire doit être « Automatique » (0) ou comprise entre {MIN_RAM_MB} et {MAX_RAM_MB} Mo"));
+        return Err(format!(
+            "la mémoire doit être « Automatique » (0) ou comprise entre {MIN_RAM_MB} et {MAX_RAM_MB} Mo"
+        ));
     }
     crate::hotkey::validate_hotkey(&s.overlay_hotkey)?;
     if let Some(j) = &s.java_path {
@@ -195,7 +197,11 @@ pub struct SettingsInput {
 /// Le front envoie les réglages dans `{ settings }`.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub fn settings_set(state: State<'_, Arc<AppState>>, settings: SettingsInput, app: tauri::AppHandle) -> Result<Settings, String> {
+pub fn settings_set(
+    state: State<'_, Arc<AppState>>,
+    settings: SettingsInput,
+    app: tauri::AppHandle,
+) -> Result<Settings, String> {
     let i = settings;
     let cur = state.settings_get();
     let saved = state.settings_set(Settings {
@@ -232,10 +238,15 @@ impl Drop for CacheBusy<'_> {
 }
 
 impl AppState {
-    fn cache_run(&self, dry_run: bool, min_age: std::time::Duration) -> Result<core_lib::store::purge::PurgeReport, String> {
+    fn cache_run(
+        &self,
+        dry_run: bool,
+        min_age: std::time::Duration,
+    ) -> Result<core_lib::store::purge::PurgeReport, String> {
         let roots = [self.paths.instances.clone()];
         let opts = core_lib::store::purge::PurgeOptions { dry_run, min_age };
-        core_lib::store::purge::purge_unused(&self.paths.store, &self.store, &roots, &opts).map_err(|e| crate::error::user_msg(&e))
+        core_lib::store::purge::purge_unused(&self.paths.store, &self.store, &roots, &opts)
+            .map_err(|e| crate::error::user_msg(&e))
     }
 
     /// Octets que « Vider le cache » libérerait réellement (objets qu'aucune instance n'utilise). Ne supprime rien.
@@ -251,7 +262,9 @@ impl AppState {
     fn cache_clear_aged(&self, min_age: std::time::Duration) -> Result<u64, String> {
         use std::sync::atomic::Ordering;
         if lock(&self.game).is_some() || lock(&self.join).is_some() {
-            return Err("Une installation, un transfert ou une partie est en cours. Réessaie quand c'est terminé.".into());
+            return Err(
+                "Une installation, un transfert ou une partie est en cours. Réessaie quand c'est terminé.".into()
+            );
         }
         if self.cache_busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             return Err("Le cache est déjà en train d'être vidé.".into());
@@ -260,7 +273,9 @@ impl AppState {
         let rep = self.cache_run(false, min_age)?;
         if rep.bytes_freed == 0 && !rep.errors.is_empty() {
             tracing::warn!("vidage du cache : {}", rep.errors.join(" ; "));
-            return Err("Impossible de vider le cache : certains fichiers sont utilisés. Ferme le jeu et réessaie.".into());
+            return Err(
+                "Impossible de vider le cache : certains fichiers sont utilisés. Ferme le jeu et réessaie.".into()
+            );
         }
         if !rep.errors.is_empty() {
             tracing::warn!("vidage du cache : {}", rep.errors.join(" ; "));
@@ -275,7 +290,9 @@ impl AppState {
 #[specta::specta(rename_all = "snake_case")]
 pub async fn cache_size(state: State<'_, Arc<AppState>>) -> Result<u64, String> {
     let st = state.inner().clone();
-    tokio::task::spawn_blocking(move || st.cache_size()).await.map_err(|_| "Le calcul de la taille du cache a échoué.".to_string())?
+    tokio::task::spawn_blocking(move || st.cache_size())
+        .await
+        .map_err(|_| "Le calcul de la taille du cache a échoué.".to_string())?
 }
 
 /// Vide le cache de mods (fichiers qu'aucune instance n'utilise, de plus de 15 min) ; renvoie les octets libérés. Erreur lisible pendant un lancement, un transfert ou un autre vidage.
@@ -283,7 +300,9 @@ pub async fn cache_size(state: State<'_, Arc<AppState>>) -> Result<u64, String> 
 #[specta::specta(rename_all = "snake_case")]
 pub async fn cache_clear(state: State<'_, Arc<AppState>>) -> Result<u64, String> {
     let st = state.inner().clone();
-    tokio::task::spawn_blocking(move || st.cache_clear()).await.map_err(|_| "Le vidage du cache a échoué.".to_string())?
+    tokio::task::spawn_blocking(move || st.cache_clear())
+        .await
+        .map_err(|_| "Le vidage du cache a échoué.".to_string())?
 }
 
 #[cfg(test)]
@@ -342,7 +361,9 @@ mod tests {
 
     fn old_json(ram: u32, migrated: Option<bool>) -> String {
         let flag = migrated.map(|m| format!(r#","ram_auto_migrated":{m}"#)).unwrap_or_default();
-        format!(r#"{{"language":"fr","default_ram_mb":{ram},"java_path":null,"trust_default":"ask","allow_relay":true,"close_on_launch":true,"relay_only":false,"share_mods":true{flag}}}"#)
+        format!(
+            r#"{{"language":"fr","default_ram_mb":{ram},"java_path":null,"trust_default":"ask","allow_relay":true,"close_on_launch":true,"relay_only":false,"share_mods":true{flag}}}"#
+        )
     }
 
     #[test]
@@ -383,8 +404,16 @@ mod tests {
     fn system_ram_mb_lit_la_vraie_memoire() {
         #[cfg(target_os = "linux")]
         {
-            let kib: u64 = std::fs::read_to_string("/proc/meminfo").unwrap().lines().find_map(|l| l.strip_prefix("MemTotal:")).unwrap()
-                .split_whitespace().next().unwrap().parse().unwrap();
+            let kib: u64 = std::fs::read_to_string("/proc/meminfo")
+                .unwrap()
+                .lines()
+                .find_map(|l| l.strip_prefix("MemTotal:"))
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
             assert_eq!(u64::from(system_ram_mb().unwrap()), kib / 1024);
         }
         assert!(system_ram_mb().is_some_and(|m| m >= 256));
@@ -537,7 +566,10 @@ mod tests {
             fake.to_str().unwrap()
         );
         let f = ecrire(dir.path(), &json);
-        let (s, w) = sanitize(overlay_on_defaults(serde_json::from_str::<serde_json::Value>(&json).unwrap().as_object().unwrap()), true);
+        let (s, w) = sanitize(
+            overlay_on_defaults(serde_json::from_str::<serde_json::Value>(&json).unwrap().as_object().unwrap()),
+            true,
+        );
         assert_eq!(w.len(), 1, "{w:?}");
         assert_eq!(s.java_path, None);
         verifie_prives(&s);
@@ -550,7 +582,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap(), json, "le fichier n'est pas réécrit au chargement");
         // Le disque revient : le chemin est retrouvé.
         std::fs::write(&fake, b"#!/bin/sh").unwrap();
-        let (s2, w2) = sanitize(overlay_on_defaults(serde_json::from_str::<serde_json::Value>(&json).unwrap().as_object().unwrap()), true);
+        let (s2, w2) = sanitize(
+            overlay_on_defaults(serde_json::from_str::<serde_json::Value>(&json).unwrap().as_object().unwrap()),
+            true,
+        );
         assert!(w2.is_empty(), "{w2:?}");
         assert_eq!(s2.java_path.as_deref(), fake.to_str());
     }
@@ -558,7 +593,8 @@ mod tests {
     #[test]
     fn java_path_au_nom_invalide_ignore_le_reste_garde() {
         let dir = tempfile::tempdir().unwrap();
-        let json = format!(r#"{{"language":"fr","default_ram_mb":6144,"java_path":"C:\\Windows\\notepad.exe",{PRIVES}}}"#);
+        let json =
+            format!(r#"{{"language":"fr","default_ram_mb":6144,"java_path":"C:\\Windows\\notepad.exe",{PRIVES}}}"#);
         let s = load_settings(&ecrire(dir.path(), &json));
         assert_eq!(s.java_path, None);
         verifie_prives(&s);
@@ -568,7 +604,9 @@ mod tests {
     #[test]
     fn raccourci_invalide_ne_reinitialise_que_le_raccourci() {
         let dir = tempfile::tempdir().unwrap();
-        let json = format!(r#"{{"language":"en","default_ram_mb":6144,"java_path":null,"overlay_hotkey":"Ctrl+Shift+",{PRIVES}}}"#);
+        let json = format!(
+            r#"{{"language":"en","default_ram_mb":6144,"java_path":null,"overlay_hotkey":"Ctrl+Shift+",{PRIVES}}}"#
+        );
         let s = load_settings(&ecrire(dir.path(), &json));
         assert_eq!(s.overlay_hotkey, "Ctrl+Shift+C");
         verifie_prives(&s);
@@ -578,7 +616,8 @@ mod tests {
     #[test]
     fn ram_hors_bornes_ne_reinitialise_que_la_ram() {
         let dir = tempfile::tempdir().unwrap();
-        let json = format!(r#"{{"language":"en","default_ram_mb":10,"java_path":null,"overlay_hotkey":"Alt+F9",{PRIVES}}}"#);
+        let json =
+            format!(r#"{{"language":"en","default_ram_mb":10,"java_path":null,"overlay_hotkey":"Alt+F9",{PRIVES}}}"#);
         let s = load_settings(&ecrire(dir.path(), &json));
         assert_eq!(s.default_ram_mb, RAM_AUTO);
         verifie_prives(&s);

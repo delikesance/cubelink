@@ -50,20 +50,19 @@ async fn check_curseforge(p: &Providers, inst: &Instance, pack: &PackOrigin) -> 
     });
     Ok(newer.map(|f| {
         let name = if f.display_name.trim().is_empty() { f.file_name.clone() } else { f.display_name.clone() };
-        ModpackUpdate { version_id: f.id.to_string(), version_number: name.clone(), name, published: f.file_date.clone() }
+        ModpackUpdate {
+            version_id: f.id.to_string(),
+            version_number: name.clone(),
+            name,
+            published: f.file_date.clone(),
+        }
     }))
 }
 
 async fn check_modrinth(p: &Providers, inst: &Instance, pack: &PackOrigin) -> Result<Option<ModpackUpdate>> {
     let loader = Some(inst.loader.loader).filter(|l| *l != Loader::Vanilla);
-    let list = browse::modrinth_versions(
-        p,
-        &pack.project_id,
-        BrowseKind::Modpack,
-        Some(&inst.minecraft),
-        loader,
-    )
-    .await?;
+    let list =
+        browse::modrinth_versions(p, &pack.project_id, BrowseKind::Modpack, Some(&inst.minecraft), loader).await?;
     let installed = match list.iter().find(|v| v.id == pack.version_id) {
         Some(v) => v.clone(),
         // Retirée de la liste (autre Minecraft, dépubliée) : on n'a de quoi comparer que si l'API la connaît encore.
@@ -76,8 +75,7 @@ async fn check_modrinth(p: &Providers, inst: &Instance, pack: &PackOrigin) -> Re
     if installed.date_published.is_empty() {
         return Ok(None);
     }
-    let installed_is_release =
-        installed.version_type.is_empty() || installed.version_type == "release";
+    let installed_is_release = installed.version_type.is_empty() || installed.version_type == "release";
     // `list` est trié du plus récent au plus ancien.
     let newer = list.iter().find(|v| {
         v.id != installed.id
@@ -87,11 +85,7 @@ async fn check_modrinth(p: &Providers, inst: &Instance, pack: &PackOrigin) -> Re
     });
     Ok(newer.map(|v| ModpackUpdate {
         version_id: v.id.clone(),
-        name: if v.name.trim().is_empty() {
-            v.version_number.clone()
-        } else {
-            v.name.clone()
-        },
+        name: if v.name.trim().is_empty() { v.version_number.clone() } else { v.name.clone() },
         version_number: v.version_number.clone(),
         published: v.date_published.clone(),
     }))

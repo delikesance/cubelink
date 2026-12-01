@@ -169,7 +169,8 @@ impl JoinRequestHandler {
     /// Décide d'une demande en attente. `Accept` accorde l'accès (`JoinPolicy::grant`) si une partie est partagée ;
     /// sinon la demande tombe. Faux si aucune demande de ce pair n'attend (déjà décidée, expirée ou retirée).
     pub fn answer(&self, key: &PeerKey, decision: Decision) -> bool {
-        let decision = if decision == Decision::Accept && !self.policy.is_sharing() { Decision::Cancel } else { decision };
+        let decision =
+            if decision == Decision::Accept && !self.policy.is_sharing() { Decision::Cancel } else { decision };
         let tx = {
             let mut book = crate::util::lock(&self.book);
             let Some((_, tx)) = book.pending.remove(key) else { return false };
@@ -316,7 +317,9 @@ pub async fn send_join_request_within(
             },
             Ok(Err(_)) => Err(match Reach::from_conn_settled(&conn).await {
                 Some(r) => r.message().to_string(),
-                None => "la demande n'a pas abouti (une demande est peut-être déjà en attente chez cet ami)".to_string(),
+                None => {
+                    "la demande n'a pas abouti (une demande est peut-être déjà en attente chez cet ami)".to_string()
+                }
             }),
         }
     }
@@ -382,7 +385,8 @@ mod tests {
         let events: Events = Arc::default();
         let e2 = Arc::clone(&events);
         let sink: JoinRequestSink = Arc::new(move |e| e2.lock().unwrap().push(e));
-        let handler = JoinRequestHandler::with_timing(Arc::new(Friends(friends)), policy.clone(), sink, window, cooldown);
+        let handler =
+            JoinRequestHandler::with_timing(Arc::new(Friends(friends)), policy.clone(), sink, window, cooldown);
         let router = Router::builder(host.clone()).accept(JOIN_REQUEST_ALPN, handler.clone()).spawn();
         Rig { host, router, handler, policy, events }
     }

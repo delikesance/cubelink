@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
+use core_lib::auth::accounts::{AccountEntry, AccountStore, AccountsFile, AccountsState};
 use core_lib::auth::device::{DeviceCode, DeviceCodeClient};
 use core_lib::auth::minecraft::MinecraftClient;
 use core_lib::auth::offline;
 use core_lib::auth::refresh::refresh_tokens;
-use core_lib::auth::accounts::{AccountEntry, AccountStore, AccountsFile, AccountsState};
 use core_lib::auth::tokens::{FileKeyProvider, StoredTokens, TokenStore};
 use core_lib::auth::xbox::XboxClient;
 use core_lib::types::{Error, Profile};
@@ -135,7 +135,10 @@ impl AppState {
     }
 
     /// Lecture-modification-écriture atomique des comptes. `f` renvoie `Err` pour annuler (rien n'est écrit).
-    fn update_accounts<R>(&self, f: impl FnOnce(&mut AccountsFile) -> Result<R, String>) -> Result<(R, AccountsFile), String> {
+    fn update_accounts<R>(
+        &self,
+        f: impl FnOnce(&mut AccountsFile) -> Result<R, String>,
+    ) -> Result<(R, AccountsFile), String> {
         let _g = ACCOUNTS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = self.load_accounts().unwrap_or_else(|e| {
             tracing::warn!("comptes illisibles, réinitialisés : {}", user_msg(&e));
@@ -165,7 +168,13 @@ impl AppState {
     /// Renouvelle la session du compte actif (refresh_token Microsoft puis Xbox, XSTS, Minecraft) et la réenregistre.
     /// Si les jetons sont déjà frais (renouvelés entre-temps), les renvoie tels quels. Messages sans secret.
     /// `mc_margin` : validité minimale exigée du jeton Minecraft pour s'en contenter (sinon on renouvelle).
-    pub(crate) async fn refresh_with(&self, ms: &DeviceCodeClient, xbox: &XboxClient, mc: &MinecraftClient, mc_margin: i64) -> Result<StoredTokens, RefreshFailure> {
+    pub(crate) async fn refresh_with(
+        &self,
+        ms: &DeviceCodeClient,
+        xbox: &XboxClient,
+        mc: &MinecraftClient,
+        mc_margin: i64,
+    ) -> Result<StoredTokens, RefreshFailure> {
         let _guard = REFRESH_LOCK.lock().await;
         let file = {
             let _g = ACCOUNTS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -180,7 +189,9 @@ impl AppState {
         }
         let new = match tokio::time::timeout(REFRESH_TIMEOUT, refresh_tokens(ms, xbox, mc, &old, now)).await {
             Err(_) => return Err(RefreshFailure::Transient("délai dépassé".into())),
-            Ok(Err(Error::Network(_))) => return Err(RefreshFailure::Transient("connexion Internet indisponible".into())),
+            Ok(Err(Error::Network(_))) => {
+                return Err(RefreshFailure::Transient("connexion Internet indisponible".into()))
+            }
             Ok(Err(e)) => return Err(RefreshFailure::Revoked(user_msg(&e))),
             Ok(Ok(t)) => t,
         };
@@ -324,7 +335,11 @@ impl AppState {
     /// Vrai tant que `code` est le code d'appareil attendu (ni annulé, ni remplacé par un nouveau).
     fn ensure_login_pending(&self, code: &DeviceCode) -> Result<(), String> {
         let pending = lock(&self.pending_login).as_ref().is_some_and(|c| c.device_code == code.device_code);
-        if pending { Ok(()) } else { Err("connexion annulée".into()) }
+        if pending {
+            Ok(())
+        } else {
+            Err("connexion annulée".into())
+        }
     }
 
     /// Abandonne la connexion Microsoft en cours : une interrogation encore en vol n'ajoutera aucun compte.
@@ -367,7 +382,12 @@ impl AppState {
         self.online_token_with(&ms, &xbox_client(), &mc_client()).await
     }
 
-    async fn online_token_with(&self, ms: &DeviceCodeClient, xbox: &XboxClient, mc: &MinecraftClient) -> Result<String, String> {
+    async fn online_token_with(
+        &self,
+        ms: &DeviceCodeClient,
+        xbox: &XboxClient,
+        mc: &MinecraftClient,
+    ) -> Result<String, String> {
         let file = self.read_accounts();
         let Some(entry) = file.active_entry() else { return Err("connectez-vous avant de lancer le jeu".into()) };
         let Some(t) = entry.to_stored() else {
@@ -380,7 +400,9 @@ impl AppState {
             Ok(t) => Ok(t.minecraft_token),
             Err(RefreshFailure::Transient(m)) => {
                 if mc_token_usable(t.minecraft_expires_at, now_secs(), MIN_USABLE_TOKEN_SECS) {
-                    tracing::warn!("session : renouvellement impossible ({m}), jeton Minecraft encore valide réutilisé");
+                    tracing::warn!(
+                        "session : renouvellement impossible ({m}), jeton Minecraft encore valide réutilisé"
+                    );
                     Ok(t.minecraft_token)
                 } else {
                     Err(format!("impossible de renouveler la session Minecraft ({m}) : vérifiez la connexion Internet"))
@@ -678,7 +700,13 @@ mod tests {
     fn annuler_la_connexion_invalide_le_code_attendu() {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
-        let code = |d: &str| DeviceCode { user_code: "AB".into(), verification_uri: "u".into(), device_code: d.into(), expires_in: 900, interval: 5 };
+        let code = |d: &str| DeviceCode {
+            user_code: "AB".into(),
+            verification_uri: "u".into(),
+            device_code: d.into(),
+            expires_in: 900,
+            interval: 5,
+        };
         *lock(&st.pending_login) = Some(code("a"));
         assert!(st.ensure_login_pending(&code("a")).is_ok());
         // Un nouveau code remplace l'ancien : l'ancienne interrogation n'a plus le droit d'enregistrer.
@@ -722,19 +750,29 @@ mod tests {
     // --- Renouvellement de session (serveurs HTTP simulés, aucun vrai jeton) ---
 
     async fn mount(s: &MockServer, m: &str, p: &str, status: u16, body: serde_json::Value) {
-        Mock::given(method(m)).and(path(p)).respond_with(ResponseTemplate::new(status).set_body_json(body)).mount(s).await;
+        Mock::given(method(m))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .mount(s)
+            .await;
     }
 
     async fn mount_chain(s: &MockServer) {
-        mount(s, "POST", "/user/authenticate", 200, json!({"Token":"xbl","DisplayClaims":{"xui":[{"uhs":"h1"}]}})).await;
+        mount(s, "POST", "/user/authenticate", 200, json!({"Token":"xbl","DisplayClaims":{"xui":[{"uhs":"h1"}]}}))
+            .await;
         mount(s, "POST", "/xsts/authorize", 200, json!({"Token":"xsts","DisplayClaims":{"xui":[{"uhs":"h2"}]}})).await;
-        mount(s, "POST", "/authentication/login_with_xbox", 200, json!({"access_token":"new-mc","expires_in":86400})).await;
+        mount(s, "POST", "/authentication/login_with_xbox", 200, json!({"access_token":"new-mc","expires_in":86400}))
+            .await;
         mount(s, "GET", "/entitlements/mcstore", 200, json!({"items":[{"name":"game_minecraft"}]})).await;
         mount(s, "GET", "/minecraft/profile", 200, json!({"id":ID,"name":"Steve"})).await;
     }
 
     fn clients(s: &MockServer) -> (DeviceCodeClient, XboxClient, MinecraftClient) {
-        (DeviceCodeClient::with_base_url("cid", s.uri()), XboxClient::with_base_urls(s.uri(), s.uri()), MinecraftClient::with_base_url(s.uri()))
+        (
+            DeviceCodeClient::with_base_url("cid", s.uri()),
+            XboxClient::with_base_urls(s.uri(), s.uri()),
+            MinecraftClient::with_base_url(s.uri()),
+        )
     }
 
     #[tokio::test]
@@ -743,7 +781,8 @@ mod tests {
         let (st, _) = test_state(dir.path());
         seed(&st, expired(now_secs()), true);
         let s = MockServer::start().await;
-        mount(&s, "POST", "/token", 200, json!({"access_token":"ms-at","refresh_token":"new-rt","expires_in":3600})).await;
+        mount(&s, "POST", "/token", 200, json!({"access_token":"ms-at","refresh_token":"new-rt","expires_in":3600}))
+            .await;
         mount_chain(&s).await;
         let (a, b, c) = clients(&s);
         let t = st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap();
@@ -765,7 +804,8 @@ mod tests {
         seed(&st, other.clone(), true);
         seed(&st, expired(now_secs()), true); // actif : Steve
         let s = MockServer::start().await;
-        mount(&s, "POST", "/token", 200, json!({"access_token":"ms-at","refresh_token":"new-rt","expires_in":3600})).await;
+        mount(&s, "POST", "/token", 200, json!({"access_token":"ms-at","refresh_token":"new-rt","expires_in":3600}))
+            .await;
         mount_chain(&s).await;
         let (a, b, c) = clients(&s);
         st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap();
@@ -791,7 +831,10 @@ mod tests {
         mount(&s, "POST", "/token", 400, json!({"error":"invalid_grant","error_description":"expired"})).await;
         let (a, b, c) = clients(&s);
         let e = st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap_err();
-        assert!(matches!(&e, RefreshFailure::Revoked(m) if m.contains("reconnectez-vous") && !m.contains("old-rt")), "{e:?}");
+        assert!(
+            matches!(&e, RefreshFailure::Revoked(m) if m.contains("reconnectez-vous") && !m.contains("old-rt")),
+            "{e:?}"
+        );
         assert_eq!(entry_of(&st, UUID).to_stored(), Some(old), "jetons inchangés");
         assert!(st.auth_status().is_none());
         // un compte hors ligne reste utilisable ; le compte expiré reste dans la liste
@@ -808,10 +851,17 @@ mod tests {
         let (a, b, c) = clients(&s);
         assert_eq!(st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap_err(), RefreshFailure::NoSession);
         st.auth_offline_login("Notch").unwrap();
-        assert_eq!(st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap_err(), RefreshFailure::NoSession, "compte hors ligne : pas de jeton");
+        assert_eq!(
+            st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap_err(),
+            RefreshFailure::NoSession,
+            "compte hors ligne : pas de jeton"
+        );
         seed(&st, expired(now_secs()), true);
         mount(&s, "POST", "/token", 503, json!({"error":"temporarily_unavailable"})).await;
-        assert!(matches!(st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap_err(), RefreshFailure::Transient(_)));
+        assert!(matches!(
+            st.refresh_with(&a, &b, &c, REFRESH_MARGIN_SECS).await.unwrap_err(),
+            RefreshFailure::Transient(_)
+        ));
         assert_eq!(entry_of(&st, UUID).to_stored().unwrap().ms_refresh_token, "old-rt");
     }
 
@@ -820,7 +870,11 @@ mod tests {
     /// Jeton Minecraft à `mc_in` secondes, jeton Microsoft frais (~1 h comme en réel).
     fn mc_in(mc_in: i64) -> StoredTokens {
         let now = now_secs();
-        StoredTokens { ms_expires_at: now + 3600, minecraft_expires_at: now + mc_in, ..online("Steve", UUID, "old-rt", 0) }
+        StoredTokens {
+            ms_expires_at: now + 3600,
+            minecraft_expires_at: now + mc_in,
+            ..online("Steve", UUID, "old-rt", 0)
+        }
     }
 
     #[test]
@@ -842,12 +896,17 @@ mod tests {
         let (st, _) = test_state(dir.path());
         seed(&st, mc_in(3600), true);
         let s = MockServer::start().await;
-        mount(&s, "POST", "/token", 200, json!({"access_token":"ms-at","refresh_token":"new-rt","expires_in":3600})).await;
+        mount(&s, "POST", "/token", 200, json!({"access_token":"ms-at","refresh_token":"new-rt","expires_in":3600}))
+            .await;
         mount_chain(&s).await;
         let (a, b, c) = clients(&s);
         assert_eq!(st.online_token_with(&a, &b, &c).await.unwrap(), "new-mc");
         let saved = entry_of(&st, UUID).to_stored().unwrap();
-        assert_eq!((saved.minecraft_token.as_str(), saved.ms_refresh_token.as_str()), ("new-mc", "new-rt"), "jeton neuf réenregistré");
+        assert_eq!(
+            (saved.minecraft_token.as_str(), saved.ms_refresh_token.as_str()),
+            ("new-mc", "new-rt"),
+            "jeton neuf réenregistré"
+        );
         assert!(saved.minecraft_expires_at > now_secs() + MIN_LAUNCH_TOKEN_SECS, "pas de boucle de renouvellement");
         // lancement suivant : jeton à 24 h, aucun appel réseau de plus
         let calls = s.received_requests().await.unwrap().len();

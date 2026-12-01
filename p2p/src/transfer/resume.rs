@@ -388,7 +388,10 @@ impl<T: BlobTransport> ResumableReceive<T> {
     fn save_journal(&self) -> Result<()> {
         let mut j = lock(&self.journal);
         j.updated_unix = now_unix();
-        write_atomic(&journal_path(&self.store_root, &self.id), &serde_json::to_vec_pretty(&*j).map_err(|e| Error::Other(e.to_string()))?)
+        write_atomic(
+            &journal_path(&self.store_root, &self.id),
+            &serde_json::to_vec_pretty(&*j).map_err(|e| Error::Other(e.to_string()))?,
+        )
     }
 
     fn cached(&self, f: &ManifestFile) -> bool {
@@ -406,7 +409,13 @@ impl<T: BlobTransport> ResumableReceive<T> {
             .collect()
     }
 
-    fn emit(&self, sh: &Shared, progress: &(dyn Fn(TransferProgress) + Send + Sync), phase: TransferPhase, error: Option<String>) {
+    fn emit(
+        &self,
+        sh: &Shared,
+        progress: &(dyn Fn(TransferProgress) + Send + Sync),
+        phase: TransferPhase,
+        error: Option<String>,
+    ) {
         let bytes = sh.bytes.load(Ordering::Relaxed).min(sh.bytes_total);
         let secs = sh.start.elapsed().as_secs_f64();
         progress(TransferProgress {
@@ -608,8 +617,8 @@ impl<T: BlobTransport> ResumableReceive<T> {
         let v = tokio::task::spawn_blocking(move || {
             verify_file(&vp, &vf.sha256).and_then(|()| super::recv::verify_claims(&vp, &vf))
         })
-            .await
-            .map_err(|e| Error::Other(format!("vérification : {e}")))?;
+        .await
+        .map_err(|e| Error::Other(format!("vérification : {e}")))?;
         if let Err(e) = v {
             let _ = tokio::fs::remove_file(&part).await;
             return Err(e);
@@ -667,8 +676,8 @@ impl<T: BlobTransport> ResumableReceive<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transfer::send::Host;
     use crate::transfer::send::tests::sha;
+    use crate::transfer::send::Host;
     use std::collections::{HashMap, VecDeque};
     use std::sync::atomic::AtomicUsize;
 
@@ -741,11 +750,18 @@ mod tests {
         let mut to_receive = Vec::new();
         for (i, len) in [6000usize, 3000, 2000].iter().enumerate() {
             let d: Vec<u8> = (0..*len).map(|j| (j * 7 + i * 13) as u8).collect();
-            to_receive.push(ManifestFile { path: format!("mods/m{i}.jar"), size: d.len() as u64, sha256: sha(&d), sha1: None, cf_fingerprint: None });
+            to_receive.push(ManifestFile {
+                path: format!("mods/m{i}.jar"),
+                size: d.len() as u64,
+                sha256: sha(&d),
+                sha1: None,
+                cf_fingerprint: None,
+            });
             contents.push(d);
         }
         let bytes = to_receive.iter().map(|f| f.size).sum();
-        let plan = Plan { to_receive_count: 3, to_receive_bytes: bytes, total_bytes: bytes, to_receive, ..Plan::default() };
+        let plan =
+            Plan { to_receive_count: 3, to_receive_bytes: bytes, total_bytes: bytes, to_receive, ..Plan::default() };
         Fx { store, index, plan, contents }
     }
 
@@ -757,12 +773,7 @@ mod tests {
     fn instant_cfg(max_retries: u32, log: Arc<Mutex<Vec<Duration>>>) -> ResumeConfig {
         ResumeConfig {
             opts: RecvOptions { concurrency: 1, ..RecvOptions::default() },
-            retry: RetryPolicy {
-                max_retries,
-                base: Duration::from_secs(1),
-                cap: Duration::from_secs(5),
-                jitter: 0.0,
-            },
+            retry: RetryPolicy { max_retries, base: Duration::from_secs(1), cap: Duration::from_secs(5), jitter: 0.0 },
             orphan_max_age: DEFAULT_ORPHAN_MAX_AGE,
             sleeper: Arc::new(move |d| {
                 log.lock().unwrap().push(d);
@@ -918,7 +929,8 @@ mod tests {
         assert!(matches!(r, Err(Error::Network(_))));
         assert_eq!(log.lock().unwrap().len(), 2);
         // gigue : bornes
-        let p = RetryPolicy { max_retries: 1, base: Duration::from_secs(2), cap: Duration::from_secs(100), jitter: 0.5 };
+        let p =
+            RetryPolicy { max_retries: 1, base: Duration::from_secs(2), cap: Duration::from_secs(100), jitter: 0.5 };
         assert_eq!(p.delay_for(1, 0.0), Duration::from_secs(2));
         assert_eq!(p.delay_for(1, 0.5), Duration::from_secs(4));
         assert_eq!(p.delay_for(1, 1.0), Duration::from_secs(6));
@@ -1028,7 +1040,10 @@ mod tests {
     }
 
     #[allow(dead_code)]
-    fn run_future_is_send_concrete(r: &ResumableReceive<Flaky>, i: &ResumableReceive<crate::transfer::send::IrohTransport>) {
+    fn run_future_is_send_concrete(
+        r: &ResumableReceive<Flaky>,
+        i: &ResumableReceive<crate::transfer::send::IrohTransport>,
+    ) {
         assert_send(&r.run(&|_| {}));
         assert_send(&i.run(&|_| {}));
     }

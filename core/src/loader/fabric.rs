@@ -136,10 +136,7 @@ impl FabricClient {
 
     /// Écrit `<versions_dir>/<id>/<id>.json` (atomique) et télécharge les libraries manquantes ou invalides.
     pub async fn install(&self, profile: &Value, libs_dir: &Path, versions_dir: &Path) -> Result<InstalledProfile> {
-        let id = profile
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::Invalid("profil sans `id`".into()))?;
+        let id = profile.get("id").and_then(Value::as_str).ok_or_else(|| Error::Invalid("profil sans `id`".into()))?;
         if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
             return Err(Error::Invalid(format!("identifiant de profil invalide « {id} »")));
         }
@@ -159,10 +156,8 @@ impl FabricClient {
     }
 
     async fn ensure_library(&self, lib: &Value, libs_dir: &Path) -> Result<()> {
-        let name = lib
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::Invalid("library sans `name`".into()))?;
+        let name =
+            lib.get("name").and_then(Value::as_str).ok_or_else(|| Error::Invalid("library sans `name`".into()))?;
         let rel = maven_path(name)?;
         if rel.split('/').any(|s| s == "..") {
             return Err(Error::Invalid(format!("chemin de library invalide « {name} »")));
@@ -383,10 +378,7 @@ mod tests {
         let c = FabricClient::with_meta_url(s.uri());
         let inst = c.install(&profile(&s), &libs, &vers).await.unwrap();
         assert_eq!(inst.id, "fabric-loader-0.16.5-1.21.1");
-        assert_eq!(
-            inst.json_path,
-            vers.join("fabric-loader-0.16.5-1.21.1").join("fabric-loader-0.16.5-1.21.1.json")
-        );
+        assert_eq!(inst.json_path, vers.join("fabric-loader-0.16.5-1.21.1").join("fabric-loader-0.16.5-1.21.1.json"));
         let written: Value = serde_json::from_slice(&std::fs::read(&inst.json_path).unwrap()).unwrap();
         assert_eq!(written["mainClass"], "net.fabricmc.loader.impl.launch.knot.KnotClient");
         assert_eq!(std::fs::read(libs.join("org/ow2/asm/asm/9.7/asm-9.7.jar")).unwrap(), B);
@@ -487,7 +479,9 @@ mod tests {
             .mount(&s)
             .await;
         let mut c = FabricClient::with_meta_url(s.uri());
-        c.http = crate::http::builder_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(200)).build().unwrap();
+        c.http = crate::http::builder_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(200))
+            .build()
+            .unwrap();
         let t = std::time::Instant::now();
         let err = c.list_loader_versions("1.21.1").await.unwrap_err();
         assert!(t.elapsed() < std::time::Duration::from_secs(3), "{:?}", t.elapsed());

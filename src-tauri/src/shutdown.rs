@@ -138,7 +138,11 @@ pub mod unix {
 
     impl Signals {
         pub fn register() -> std::io::Result<Signals> {
-            Ok(Signals { term: signal(SignalKind::terminate())?, int: signal(SignalKind::interrupt())?, hup: signal(SignalKind::hangup())? })
+            Ok(Signals {
+                term: signal(SignalKind::terminate())?,
+                int: signal(SignalKind::interrupt())?,
+                hup: signal(SignalKind::hangup())?,
+            })
         }
 
         /// Appelle `on_signal(n, signal)` à chaque signal reçu, `n` valant 1 au premier, 2 au suivant, etc. Ne rend jamais la

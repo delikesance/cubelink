@@ -408,7 +408,13 @@ impl Layout {
         // L'interface arrondit x, y, w, h separement : a une echelle fractionnaire (125 %, 150 %) le bord oppose peut tomber a
         // 1 px du bord de la fenetre. Une marge de 1 px est donc un artefact d'arrondi, pas une marge voulue.
         let snap = |m: i32| if m <= 1 { 0 } else { m };
-        Layout { left: x.max(0), top: y.max(0), right: snap(cw - x - w), bottom: snap(ch - y - h), panel_w: panel_w.max(0) }
+        Layout {
+            left: x.max(0),
+            top: y.max(0),
+            right: snap(cw - x - w),
+            bottom: snap(ch - y - h),
+            panel_w: panel_w.max(0),
+        }
     }
 
     /// Pur : rectangle `(x, y, w, h)` de la zone de jeu pour une zone cliente `(cw, ch)`.
@@ -440,7 +446,11 @@ impl Stage {
     /// Reglage « Jeu integre » : pris en compte au prochain lancement.
     pub fn set_wanted(&self, on: bool) {
         if self.core.wanted.swap(on, Ordering::SeqCst) != on {
-            self.note(if on { "reglage « Jeu integre » active (prochain lancement)" } else { "reglage « Jeu integre » desactive (prochain lancement)" });
+            self.note(if on {
+                "reglage « Jeu integre » active (prochain lancement)"
+            } else {
+                "reglage « Jeu integre » desactive (prochain lancement)"
+            });
         }
     }
 

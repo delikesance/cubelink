@@ -83,7 +83,8 @@ fn allowed_java_name(path: &std::path::Path) -> bool {
 /// Nom de fichier Java accepté par le réglage `java_path` (les faux java seulement en mode test).
 pub fn java_name_ok(name: &str, test_mode: bool) -> bool {
     let n = name.to_ascii_lowercase();
-    matches!(n.as_str(), "java" | "java.exe" | "javaw.exe") || (test_mode && matches!(n.as_str(), "fake-java.cmd" | "fake-java.sh"))
+    matches!(n.as_str(), "java" | "java.exe" | "javaw.exe")
+        || (test_mode && matches!(n.as_str(), "fake-java.cmd" | "fake-java.sh"))
 }
 
 impl Hooks {
@@ -102,7 +103,9 @@ impl Hooks {
             Some(p) => {
                 let p = PathBuf::from(p);
                 if !allowed_java_name(&p) {
-                    return Err("CUBELINK_JAVA_PATH : nom de fichier non accepté (java, java.exe, fake-java.cmd/.sh)".into());
+                    return Err(
+                        "CUBELINK_JAVA_PATH : nom de fichier non accepté (java, java.exe, fake-java.cmd/.sh)".into()
+                    );
                 }
                 Some(p)
             }
@@ -154,7 +157,11 @@ impl Hooks {
             skip_java_probe: get("CUBELINK_SKIP_JAVA_PROBE").as_deref() == Some("1"),
             transfer_idle_secs: match get("CUBELINK_TRANSFER_IDLE_SECS").filter(|v| !v.trim().is_empty()) {
                 Some(v) => Some(
-                    v.trim().parse::<u64>().ok().filter(|n| (1..=3600).contains(n)).ok_or("CUBELINK_TRANSFER_IDLE_SECS : entier de 1 à 3600")?,
+                    v.trim()
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|n| (1..=3600).contains(n))
+                        .ok_or("CUBELINK_TRANSFER_IDLE_SECS : entier de 1 à 3600")?,
                 ),
                 None => None,
             },
@@ -163,7 +170,13 @@ impl Hooks {
 
     /// URL du manifeste de versions (la base du miroir suffit).
     pub fn manifest_url(&self) -> Option<String> {
-        self.mojang_meta.as_ref().map(|b| if b.ends_with(".json") { b.clone() } else { format!("{b}/mc/game/version_manifest_v2.json") })
+        self.mojang_meta.as_ref().map(|b| {
+            if b.ends_with(".json") {
+                b.clone()
+            } else {
+                format!("{b}/mc/game/version_manifest_v2.json")
+            }
+        })
     }
 
     pub fn resources_url(&self) -> Option<String> {
@@ -254,7 +267,10 @@ pub fn set_tunnel_port(p: u16) {
 
 /// 1024 à 65535.
 pub fn validate_world_port(p: u32) -> Result<u16, String> {
-    u16::try_from(p).ok().filter(|p| *p >= 1024).ok_or_else(|| "le port du monde doit être compris entre 1024 et 65535".to_string())
+    u16::try_from(p)
+        .ok()
+        .filter(|p| *p >= 1024)
+        .ok_or_else(|| "le port du monde doit être compris entre 1024 et 65535".to_string())
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -343,7 +359,11 @@ mod tests {
     fn surcharge_ignoree_sans_le_drapeau() {
         for flag in [&[][..], &[("CUBELINK_TEST_MODE", "0")], &[("CUBELINK_TEST_MODE", "true")]] {
             let mut pairs: Vec<(&str, &str)> = flag.to_vec();
-            pairs.extend([("CUBELINK_AUTH_MS_URL", "http://127.0.0.1:1"), ("CUBELINK_DATA_DIR", "C:\\x"), ("CUBELINK_SKIP_JAVA_PROBE", "1")]);
+            pairs.extend([
+                ("CUBELINK_AUTH_MS_URL", "http://127.0.0.1:1"),
+                ("CUBELINK_DATA_DIR", "C:\\x"),
+                ("CUBELINK_SKIP_JAVA_PROBE", "1"),
+            ]);
             let h = Hooks::from_lookup(env(&pairs)).unwrap();
             assert!(!h.test_mode && h.auth_ms.is_none() && h.data_dir.is_none() && !h.skip_java_probe);
             assert!(h.warning().is_none() && h.active_urls().is_empty());
@@ -404,9 +424,11 @@ mod tests {
         // Ignorées hors mode test, refusées si non loopback.
         let off: &[(&str, &str)] = &[("CUBELINK_TEST_CF_API", "http://127.0.0.1:7100")];
         assert!(Hooks::from_lookup(env(off)).unwrap().cf_api.is_none());
-        let bad: &[(&str, &str)] = &[("CUBELINK_TEST_MODE", "1"), ("CUBELINK_TEST_CF_API", "https://api.curseforge.com")];
+        let bad: &[(&str, &str)] =
+            &[("CUBELINK_TEST_MODE", "1"), ("CUBELINK_TEST_CF_API", "https://api.curseforge.com")];
         assert!(Hooks::from_lookup(env(bad)).is_err());
-        let bad: &[(&str, &str)] = &[("CUBELINK_TEST_MODE", "1"), ("CUBELINK_TEST_MODRINTH_API", "https://api.modrinth.com")];
+        let bad: &[(&str, &str)] =
+            &[("CUBELINK_TEST_MODE", "1"), ("CUBELINK_TEST_MODRINTH_API", "https://api.modrinth.com")];
         assert!(Hooks::from_lookup(env(bad)).is_err());
     }
 
@@ -414,7 +436,11 @@ mod tests {
     fn java_invalide() {
         let p: &[(&str, &str)] = &[("CUBELINK_TEST_MODE", "1"), ("CUBELINK_JAVA_PATH", "C:\\Windows\\notepad.exe")];
         assert!(Hooks::from_lookup(env(p)).is_err());
-        assert!(java_name_ok("fake-java.cmd", true) && !java_name_ok("fake-java.cmd", false) && java_name_ok("java.exe", false));
+        assert!(
+            java_name_ok("fake-java.cmd", true)
+                && !java_name_ok("fake-java.cmd", false)
+                && java_name_ok("java.exe", false)
+        );
     }
 
     #[test]

@@ -36,10 +36,8 @@ impl Runtime {
 }
 
 /// (clé, classe Mojang) des classes dont l'agent a besoin.
-const CLASSES: &[(&str, &str)] = &[
-    ("minecraft", "net.minecraft.client.Minecraft"),
-    ("integrated", "net.minecraft.client.server.IntegratedServer"),
-];
+const CLASSES: &[(&str, &str)] =
+    &[("minecraft", "net.minecraft.client.Minecraft"), ("integrated", "net.minecraft.client.server.IntegratedServer")];
 
 /// (clé, classe Mojang déclarante, membre Mojang, nombre de paramètres ; -1 = champ).
 const MEMBERS: &[(&str, &str, &str, i32)] = &[
@@ -86,9 +84,21 @@ fn parse_member(line: &str) -> Option<PgMember> {
     if let Some(open) = rest.find('(') {
         let close = rest.find(')')?;
         let params = rest[open + 1..close].split(',').filter(|p| !p.is_empty()).map(str::to_string).collect();
-        Some(PgMember { ret: ret.to_string(), name: rest[..open].to_string(), params, obf: obf.to_string(), method: true })
+        Some(PgMember {
+            ret: ret.to_string(),
+            name: rest[..open].to_string(),
+            params,
+            obf: obf.to_string(),
+            method: true,
+        })
     } else {
-        Some(PgMember { ret: ret.to_string(), name: rest.to_string(), params: vec![], obf: obf.to_string(), method: false })
+        Some(PgMember {
+            ret: ret.to_string(),
+            name: rest.to_string(),
+            params: vec![],
+            obf: obf.to_string(),
+            method: false,
+        })
     }
 }
 
@@ -234,12 +244,20 @@ pub fn build_lanmap(proguard: &str, tiny: Option<&str>, runtime: Runtime) -> Res
         let mut found: Option<(&PgMember, String)> = None;
         for o in owners {
             let Some(c) = p.classes.get(o) else { continue };
-            let Some(m) = c.members.iter().find(|m| m.name == *name && if *nparams < 0 { !m.method } else { m.method && m.params.len() as i32 == *nparams }) else { continue };
+            let Some(m) = c.members.iter().find(|m| {
+                m.name == *name && if *nparams < 0 { !m.method } else { m.method && m.params.len() as i32 == *nparams }
+            }) else {
+                continue;
+            };
             let hit = match &t {
                 None => Some(m.obf.clone()),
                 Some(tiny) => {
                     let desc = if m.method {
-                        format!("({}){}", m.params.iter().map(|x| type_desc(x, &p)).collect::<String>(), type_desc(&m.ret, &p))
+                        format!(
+                            "({}){}",
+                            m.params.iter().map(|x| type_desc(x, &p)).collect::<String>(),
+                            type_desc(&m.ret, &p)
+                        )
                     } else {
                         type_desc(&m.ret, &p)
                     };
@@ -255,9 +273,14 @@ pub fn build_lanmap(proguard: &str, tiny: Option<&str>, runtime: Runtime) -> Res
                 None => {}
             }
         }
-        let (m, runtime_name) = found.ok_or_else(|| Error::Invalid(format!("membre {owner}.{name} absent des mappings")))?;
+        let (m, runtime_name) =
+            found.ok_or_else(|| Error::Invalid(format!("membre {owner}.{name} absent des mappings")))?;
         if m.method {
-            out.push_str(&format!("M {key} {runtime_name} {} {}\n", m.params.len(), runtime_type(&m.ret, &p, t.as_ref())));
+            out.push_str(&format!(
+                "M {key} {runtime_name} {} {}\n",
+                m.params.len(),
+                runtime_type(&m.ret, &p, t.as_ref())
+            ));
         } else {
             out.push_str(&format!("F {key} {runtime_name}\n"));
         }
@@ -270,7 +293,8 @@ pub fn read_intermediary_jar(jar: &Path) -> Result<String> {
     use std::io::Read;
     let f = std::fs::File::open(jar)?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| Error::Invalid(format!("jar intermediary illisible : {e}")))?;
-    let mut e = z.by_name("mappings/mappings.tiny").map_err(|e| Error::Invalid(format!("mappings.tiny absent : {e}")))?;
+    let mut e =
+        z.by_name("mappings/mappings.tiny").map_err(|e| Error::Invalid(format!("mappings.tiny absent : {e}")))?;
     let mut s = String::new();
     e.read_to_string(&mut s)?;
     Ok(s)
@@ -287,8 +311,10 @@ pub async fn ensure_lanmap(
     mappings: &DownloadInfo,
     intermediary_jar: Option<&Path>,
 ) -> Result<PathBuf> {
-    let safe: String = mc_version.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
-    let dest = cache_dir.join(format!("{safe}-{}-{}.map", runtime.label(), mappings.sha1.chars().take(8).collect::<String>()));
+    let safe: String =
+        mc_version.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
+    let dest =
+        cache_dir.join(format!("{safe}-{}-{}.map", runtime.label(), mappings.sha1.chars().take(8).collect::<String>()));
     if dest.is_file() {
         return Ok(dest);
     }
@@ -404,7 +430,8 @@ pub fn jar_min_java(jar: &Path) -> u32 {
         let mut z = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
         let mut head = [0u8; 8];
         z.by_name("app/cubelink/agent/LanAgent.class").ok()?.read_exact(&mut head).ok()?;
-        (head[..4] == [0xCA, 0xFE, 0xBA, 0xBE]).then(|| u32::from(u16::from_be_bytes([head[6], head[7]])).saturating_sub(44))
+        (head[..4] == [0xCA, 0xFE, 0xBA, 0xBE])
+            .then(|| u32::from(u16::from_be_bytes([head[6], head[7]])).saturating_sub(44))
     };
     read().unwrap_or(17)
 }
@@ -412,8 +439,10 @@ pub fn jar_min_java(jar: &Path) -> u32 {
 /// Copie la table SRG de cette version dans le cache (nom lié au contenu) et renvoie son chemin ; `None` sans table.
 pub fn ensure_srg_map(cache_dir: &Path, mc_version: &str) -> Result<Option<PathBuf>> {
     let Some(text) = srg_table(mc_version) else { return Ok(None) };
-    let safe: String = mc_version.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
-    let dest = cache_dir.join(format!("{safe}-srg-{}.map", sha1_hex(text.as_bytes()).chars().take(8).collect::<String>()));
+    let safe: String =
+        mc_version.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
+    let dest =
+        cache_dir.join(format!("{safe}-srg-{}.map", sha1_hex(text.as_bytes()).chars().take(8).collect::<String>()));
     if dest.is_file() {
         return Ok(Some(dest));
     }
@@ -499,7 +528,9 @@ M mc.schedule func_152344_a 1 com.google.common.util.concurrent.ListenableFuture
         assert!(validate_srg_table(&SRG_OK.replace("C integrated", "C autre")).is_err());
         assert!(validate_srg_table(&format!("{SRG_OK}X inconnu\n")).is_err());
         // un champ n'est pas une méthode
-        assert!(validate_srg_table(&SRG_OK.replace("F mc.player field_71439_g", "M mc.player field_71439_g 0 x")).is_err());
+        assert!(
+            validate_srg_table(&SRG_OK.replace("F mc.player field_71439_g", "M mc.player field_71439_g 0 x")).is_err()
+        );
     }
 
     /// Toutes les tables embarquées (fournies par T3) doivent respecter le format.
@@ -651,9 +682,18 @@ c	stu	net/minecraft/class_1934
     #[tokio::test]
     async fn telechargement_verifie_puis_cache() {
         let srv = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/client.txt")).respond_with(ResponseTemplate::new(200).set_body_string(PG)).expect(1).mount(&srv).await;
+        Mock::given(method("GET"))
+            .and(path("/client.txt"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(PG))
+            .expect(1)
+            .mount(&srv)
+            .await;
         let dir = tempfile::tempdir().unwrap();
-        let info = DownloadInfo { url: format!("{}/client.txt", srv.uri()), sha1: sha1_hex(PG.as_bytes()), size: PG.len() as u64 };
+        let info = DownloadInfo {
+            url: format!("{}/client.txt", srv.uri()),
+            sha1: sha1_hex(PG.as_bytes()),
+            size: PG.len() as u64,
+        };
         let http = reqwest::Client::new();
         let p = ensure_lanmap(dir.path(), &http, "1.21.1", Runtime::Official, &info, None).await.unwrap();
         assert!(std::fs::read_to_string(&p).unwrap().contains("C minecraft fgi"));
@@ -665,7 +705,11 @@ c	stu	net/minecraft/class_1934
     #[tokio::test]
     async fn sha1_invalide_et_http_404() {
         let srv = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/client.txt")).respond_with(ResponseTemplate::new(200).set_body_string(PG)).mount(&srv).await;
+        Mock::given(method("GET"))
+            .and(path("/client.txt"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(PG))
+            .mount(&srv)
+            .await;
         let dir = tempfile::tempdir().unwrap();
         let http = reqwest::Client::new();
         let bad = DownloadInfo { url: format!("{}/client.txt", srv.uri()), sha1: "0".repeat(40), size: 1 };
@@ -673,7 +717,10 @@ c	stu	net/minecraft/class_1934
         assert!(matches!(e, Error::Integrity { .. }), "{e:?}");
         assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none(), "rien en cache après un échec");
         let missing = DownloadInfo { url: format!("{}/absent", srv.uri()), sha1: "0".repeat(40), size: 1 };
-        assert!(matches!(ensure_lanmap(dir.path(), &http, "1.21.1", Runtime::Official, &missing, None).await, Err(Error::Network(_))));
+        assert!(matches!(
+            ensure_lanmap(dir.path(), &http, "1.21.1", Runtime::Official, &missing, None).await,
+            Err(Error::Network(_))
+        ));
     }
 
     /// Outil de vérification manuelle (`cargo test -p cubelink-core lan_map::tests::reel -- --ignored --nocapture`) :
@@ -683,9 +730,14 @@ c	stu	net/minecraft/class_1934
     #[ignore]
     async fn reel() {
         let v: crate::mojang::versions::VersionJson =
-            serde_json::from_slice(&std::fs::read(std::env::var("CUBELINK_LANMAP_VERSION_JSON").unwrap()).unwrap()).unwrap();
+            serde_json::from_slice(&std::fs::read(std::env::var("CUBELINK_LANMAP_VERSION_JSON").unwrap()).unwrap())
+                .unwrap();
         let dl = v.downloads.client_mappings.expect("client_mappings absent");
-        let rt = if std::env::var("CUBELINK_LANMAP_RUNTIME").unwrap() == "intermediary" { Runtime::Intermediary } else { Runtime::Official };
+        let rt = if std::env::var("CUBELINK_LANMAP_RUNTIME").unwrap() == "intermediary" {
+            Runtime::Intermediary
+        } else {
+            Runtime::Official
+        };
         let jar = std::env::var("CUBELINK_LANMAP_INTERMEDIARY").ok().map(PathBuf::from);
         let dir = PathBuf::from(std::env::var("CUBELINK_LANMAP_DIR").unwrap());
         let p = ensure_lanmap(&dir, &reqwest::Client::new(), &v.id, rt, &dl, jar.as_deref()).await.unwrap();

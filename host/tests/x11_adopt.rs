@@ -56,7 +56,11 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     assert_eq!(focus(), win, "le focus clavier est au jeu");
     let (samples, seen) = sampler.stop();
     assert!(samples > 200, "echantillonnage trop maigre pour conclure : {samples}");
-    assert!(seen.is_empty(), "fenetre de jeu autonome apercue avant ou pendant l'adoption ({samples} echantillons) :\n{}", seen.join("\n"));
+    assert!(
+        seen.is_empty(),
+        "fenetre de jeu autonome apercue avant ou pendant l'adoption ({samples} echantillons) :\n{}",
+        seen.join("\n")
+    );
 
     // ---- la zone de jeu change (redimensionnement du launcher) : la scene, la fenetre et le rideau suivent
     let small = (20, 60, 500, 300);
@@ -75,7 +79,9 @@ fn jeu_adopte_pose_bascule_et_ferme() {
 
     // ---- retour au launcher sans arreter le jeu, puis retour au jeu
     host.set_view(false);
-    wait_until("scene retiree, rideau rouvert sur le launcher", T, || !visible(win) && !visible(stage) && !visible(curtain));
+    wait_until("scene retiree, rideau rouvert sur le launcher", T, || {
+        !visible(win) && !visible(stage) && !visible(curtain)
+    });
     assert_eq!(host.view(), (true, false));
     assert!(!game.exited(), "basculer ne ferme pas le jeu");
     host.set_view(true);
@@ -86,14 +92,32 @@ fn jeu_adopte_pose_bascule_et_ferme() {
     host.request_close();
     wait_until("le faux jeu s'arrete sur WM_DELETE_WINDOW", T, || game.exited());
     host.run_finished();
-    wait_until("retour au launcher apres la fin du jeu", T, || host.view() == (false, false) && !visible(curtain) && !visible(stage));
+    wait_until("retour au launcher apres la fin du jeu", T, || {
+        host.view() == (false, false) && !visible(curtain) && !visible(stage)
+    });
 
     // ---- journal permanent et evenements
     assert_eq!(events.adopted(), vec!["GLFW30".to_string()], "Adopted une fois par lancement");
-    for needle in ["lancement", "hooks poses", "fenetre detectee (", "classe GLFW30", "adoptee en", "posee sur la zone de jeu", "fermeture demandee", "jeu termine"] {
+    for needle in [
+        "lancement",
+        "hooks poses",
+        "fenetre detectee (",
+        "classe GLFW30",
+        "adoptee en",
+        "posee sur la zone de jeu",
+        "fermeture demandee",
+        "jeu termine",
+    ] {
         events.assert_logged(needle);
     }
-    assert!(!events.logs().iter().any(|l| l.contains("fenetre detectee") && (l.contains("Helper") || l.contains("SDLHelper"))), "fenetre d'aide retenue :\n{}", events.logs().join("\n"));
+    assert!(
+        !events
+            .logs()
+            .iter()
+            .any(|l| l.contains("fenetre detectee") && (l.contains("Helper") || l.contains("SDLHelper"))),
+        "fenetre d'aide retenue :\n{}",
+        events.logs().join("\n")
+    );
     assert!(events.fallbacks().is_empty(), "aucun repli attendu : {:?}", events.fallbacks());
     assert!(host.staged());
 

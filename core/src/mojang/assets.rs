@@ -50,7 +50,12 @@ pub struct DownloadOptions {
 
 impl Default for DownloadOptions {
     fn default() -> Self {
-        Self { concurrency: 8, attempts: 3, retry_delay: Duration::from_millis(500), cancel: Arc::new(AtomicBool::new(false)) }
+        Self {
+            concurrency: 8,
+            attempts: 3,
+            retry_delay: Duration::from_millis(500),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
     }
 }
 
@@ -162,11 +167,9 @@ where
     let bytes_done = AtomicU64::new(0);
 
     let mut results = stream::iter(objects)
-        .map(|(hash, size)| {
-            async move {
-                fetch_object(client, base, assets_dir, &hash, size, options).await?;
-                Ok::<u64, Error>(size)
-            }
+        .map(|(hash, size)| async move {
+            fetch_object(client, base, assets_dir, &hash, size, options).await?;
+            Ok::<u64, Error>(size)
         })
         .buffer_unordered(options.concurrency.max(1));
 
@@ -262,7 +265,12 @@ mod tests {
     }
 
     fn opts() -> DownloadOptions {
-        DownloadOptions { concurrency: 4, attempts: 3, retry_delay: Duration::from_millis(5), cancel: Arc::new(AtomicBool::new(false)) }
+        DownloadOptions {
+            concurrency: 4,
+            attempts: 3,
+            retry_delay: Duration::from_millis(5),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     fn index_of(contents: &[Vec<u8>]) -> AssetIndex {
@@ -365,10 +373,21 @@ mod tests {
         let c = b"retry".to_vec();
         let (h, _) = obj(&c);
         let p = format!("/{}/{}", &h[..2], h);
-        Mock::given(method("GET")).and(path(p.clone())).respond_with(ResponseTemplate::new(500)).up_to_n_times(1).mount(&server).await;
-        Mock::given(method("GET")).and(path(p)).respond_with(ResponseTemplate::new(200).set_body_bytes(c.clone())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path(p.clone()))
+            .respond_with(ResponseTemplate::new(500))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(c.clone()))
+            .mount(&server)
+            .await;
         let dir = tempfile::tempdir().unwrap();
-        download_assets_with(&index_of(std::slice::from_ref(&c)), dir.path(), Some(&server.uri()), |_| {}, &opts()).await.unwrap();
+        download_assets_with(&index_of(std::slice::from_ref(&c)), dir.path(), Some(&server.uri()), |_| {}, &opts())
+            .await
+            .unwrap();
         assert_eq!(std::fs::read(dest(dir.path(), &h)).unwrap(), c);
         assert_eq!(server.received_requests().await.unwrap().len(), 2);
     }
@@ -411,9 +430,15 @@ mod tests {
         let mut o = opts();
         o.concurrency = 1;
         let cancel = o.cancel.clone();
-        let err = download_assets_with(&index_of(&cs), dir.path(), Some(&server.uri()), move |_| cancel.store(true, Ordering::SeqCst), &o)
-            .await
-            .unwrap_err();
+        let err = download_assets_with(
+            &index_of(&cs),
+            dir.path(),
+            Some(&server.uri()),
+            move |_| cancel.store(true, Ordering::SeqCst),
+            &o,
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, Error::Cancelled));
     }
 
@@ -434,9 +459,20 @@ mod tests {
     #[tokio::test]
     async fn index_fetched_verified_and_saved() {
         let server = MockServer::start().await;
-        let body = br#"{"objects":{"a/b.txt":{"hash":"da39a3ee5e6b4b0d3255bfef95601890afd80709","size":0}},"virtual":true}"#.to_vec();
-        Mock::given(method("GET")).and(path("/idx.json")).respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone())).mount(&server).await;
-        let r = AssetIndexRef { id: "17".into(), url: format!("{}/idx.json", server.uri()), sha1: sha1_hex(&body), size: body.len() as u64 };
+        let body =
+            br#"{"objects":{"a/b.txt":{"hash":"da39a3ee5e6b4b0d3255bfef95601890afd80709","size":0}},"virtual":true}"#
+                .to_vec();
+        Mock::given(method("GET"))
+            .and(path("/idx.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+            .mount(&server)
+            .await;
+        let r = AssetIndexRef {
+            id: "17".into(),
+            url: format!("{}/idx.json", server.uri()),
+            sha1: sha1_hex(&body),
+            size: body.len() as u64,
+        };
         let dir = tempfile::tempdir().unwrap();
         let idx = fetch_asset_index(&r, dir.path()).await.unwrap();
         assert_eq!(idx.objects.len(), 1);
@@ -447,8 +483,17 @@ mod tests {
     #[tokio::test]
     async fn index_with_wrong_sha1_is_rejected() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/idx.json")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"{\"objects\":{}}".to_vec())).mount(&server).await;
-        let r = AssetIndexRef { id: "17".into(), url: format!("{}/idx.json", server.uri()), sha1: "0".repeat(40), size: 14 };
+        Mock::given(method("GET"))
+            .and(path("/idx.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"{\"objects\":{}}".to_vec()))
+            .mount(&server)
+            .await;
+        let r = AssetIndexRef {
+            id: "17".into(),
+            url: format!("{}/idx.json", server.uri()),
+            sha1: "0".repeat(40),
+            size: 14,
+        };
         let dir = tempfile::tempdir().unwrap();
         let err = fetch_asset_index(&r, dir.path()).await.unwrap_err();
         assert!(matches!(err, Error::Integrity { .. }));
@@ -469,7 +514,9 @@ mod tests {
         let client = crate::http::builder_with(Duration::from_secs(5), Duration::from_millis(200)).build().unwrap();
         let o = DownloadOptions { attempts: 2, ..opts() };
         let t = std::time::Instant::now();
-        let err = download_assets_client(&client, &index_of(&cs), dir.path(), Some(&server.uri()), |_| {}, &o).await.unwrap_err();
+        let err = download_assets_client(&client, &index_of(&cs), dir.path(), Some(&server.uri()), |_| {}, &o)
+            .await
+            .unwrap_err();
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
         assert!(matches!(&err, Error::Network(m) if m.contains("délai dépassé")), "{err:?}");
     }

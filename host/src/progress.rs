@@ -25,7 +25,18 @@ pub enum Phase {
 }
 
 impl Phase {
-    pub const ALL: [Phase; 10] = [Phase::Java, Phase::Scan, Phase::Mixin, Phase::Bootstrap, Phase::ModLoad, Phase::Window, Phase::Resources, Phase::Textures, Phase::World, Phase::Ready];
+    pub const ALL: [Phase; 10] = [
+        Phase::Java,
+        Phase::Scan,
+        Phase::Mixin,
+        Phase::Bootstrap,
+        Phase::ModLoad,
+        Phase::Window,
+        Phase::Resources,
+        Phase::Textures,
+        Phase::World,
+        Phase::Ready,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -240,7 +251,8 @@ impl Tracker {
             if l.contains("Found mod file") {
                 self.bump(Phase::Scan);
             }
-            if let Some(n) = between(l, "Found mod file \"", "\"").or_else(|| between(l, "Found library file \"", "\"")) {
+            if let Some(n) = between(l, "Found mod file \"", "\"").or_else(|| between(l, "Found library file \"", "\""))
+            {
                 self.activity = Some((n.to_string(), Instant::now()));
             }
             return;
@@ -256,7 +268,11 @@ impl Tracker {
                 }
             }
         }
-        if l.contains("Vanilla bootstrap took") || l.contains("Setting user:") || l.contains("[minecraft/Bootstrap]") || l.contains("Loading Minecraft ") {
+        if l.contains("Vanilla bootstrap took")
+            || l.contains("Setting user:")
+            || l.contains("[minecraft/Bootstrap]")
+            || l.contains("Loading Minecraft ")
+        {
             self.advance(Phase::Bootstrap);
             return;
         }
@@ -294,7 +310,11 @@ impl Tracker {
             self.advance(Phase::Ready);
             return;
         }
-        if l.contains("Preparing spawn area") || l.contains("Starting integrated server") || l.contains("chunks for player spawn") || l.contains("Preparing level") {
+        if l.contains("Preparing spawn area")
+            || l.contains("Starting integrated server")
+            || l.contains("chunks for player spawn")
+            || l.contains("Preparing level")
+        {
             self.advance(Phase::World);
             if let Some(p) = between(l, "area: ", "%").and_then(|x| x.trim().parse::<u32>().ok()) {
                 self.counts.insert(Phase::World, p);
@@ -302,12 +322,17 @@ impl Tracker {
             }
             return;
         }
-        if l.contains("TextureAtlas") || (l.contains("Created:") && l.contains("atlas")) || l.contains("Sound engine started") || l.contains("OpenAL initialized") {
+        if l.contains("TextureAtlas")
+            || (l.contains("Created:") && l.contains("atlas"))
+            || l.contains("Sound engine started")
+            || l.contains("OpenAL initialized")
+        {
             self.advance(Phase::Textures);
             if l.contains("Created:") {
                 self.bump(Phase::Textures);
                 if let Some(n) = l.split_whitespace().last() {
-                    self.activity = Some((n.trim_end_matches("-atlas").trim_end_matches(".png").to_string(), Instant::now()));
+                    self.activity =
+                        Some((n.trim_end_matches("-atlas").trim_end_matches(".png").to_string(), Instant::now()));
                 }
             }
             return;
@@ -361,7 +386,10 @@ impl Tracker {
     }
 
     fn shown_phases(&self) -> Vec<Phase> {
-        Phase::ALL.into_iter().filter(|p| (self.modded || !p.modded_only()) && (*p != Phase::World || self.phase >= Phase::World)).collect()
+        Phase::ALL
+            .into_iter()
+            .filter(|p| (self.modded || !p.modded_only()) && (*p != Phase::World || self.phase >= Phase::World))
+            .collect()
     }
 
     /// Image de l'etat courant (appelee ~30 fois / s).
@@ -373,7 +401,11 @@ impl Tracker {
         let first_run = self.prev.as_ref().is_none_or(|p| p.total_ms == 0);
         let total = ps[&Phase::Ready].max(1.0);
         // debut / fin predits de l'etape courante (en sautant les etapes masquees)
-        let cur = if phases.contains(&self.phase) { self.phase } else { *phases.iter().rev().find(|p| **p <= self.phase).unwrap_or(&Phase::Java) };
+        let cur = if phases.contains(&self.phase) {
+            self.phase
+        } else {
+            *phases.iter().rev().find(|p| **p <= self.phase).unwrap_or(&Phase::Java)
+        };
         let idx = phases.iter().position(|p| *p == cur).unwrap_or(0);
         let next = phases.get(idx + 1).copied().unwrap_or(Phase::Ready);
         let s0 = ps[&cur];
@@ -415,10 +447,21 @@ impl Tracker {
                 } else {
                     None
                 };
-                StageView { phase: *p, label: p.label().to_string(), done, current: *p == cur && cur != Phase::Ready, took, counter: self.counter_text(*p) }
+                StageView {
+                    phase: *p,
+                    label: p.label().to_string(),
+                    done,
+                    current: *p == cur && cur != Phase::Ready,
+                    took,
+                    counter: self.counter_text(*p),
+                }
             })
             .collect();
-        let activity = self.activity.as_ref().filter(|(_, t)| now.duration_since(*t) < Duration::from_secs(6)).map(|(a, _)| a.clone());
+        let activity = self
+            .activity
+            .as_ref()
+            .filter(|(_, t)| now.duration_since(*t) < Duration::from_secs(6))
+            .map(|(a, _)| a.clone());
         Snapshot {
             phase: cur,
             doing: cur.doing().to_string(),
@@ -436,10 +479,12 @@ impl Tracker {
     }
 
     fn expected(&self, p: Phase) -> Option<u32> {
-        self.totals.get(&p).copied().or_else(|| self.prev.as_ref().and_then(|pr| pr.counts.get(p.key()).copied())).or(match p {
-            Phase::Scan if self.mods_in_dir > 0 => Some(self.mods_in_dir),
-            _ => None,
-        })
+        self.totals.get(&p).copied().or_else(|| self.prev.as_ref().and_then(|pr| pr.counts.get(p.key()).copied())).or(
+            match p {
+                Phase::Scan if self.mods_in_dir > 0 => Some(self.mods_in_dir),
+                _ => None,
+            },
+        )
     }
 
     fn counter_fraction(&self, p: Phase) -> Option<f32> {
@@ -532,7 +577,15 @@ impl Default for Closer {
 impl Closer {
     pub fn new() -> Closer {
         let now = Instant::now();
-        Closer { start: now, phase: ClosePhase::Ask, starts: BTreeMap::from([(ClosePhase::Ask, Duration::ZERO)]), last_line: now, exited: false, shown: 0.0, activity: None }
+        Closer {
+            start: now,
+            phase: ClosePhase::Ask,
+            starts: BTreeMap::from([(ClosePhase::Ask, Duration::ZERO)]),
+            last_line: now,
+            exited: false,
+            shown: 0.0,
+            activity: None,
+        }
     }
 
     pub fn phase(&self) -> ClosePhase {
@@ -556,10 +609,20 @@ impl Closer {
         let l = line.trim_end();
         if l.contains("All chunks are saved") || l.contains("All dimensions are saved") {
             self.advance(ClosePhase::Exit); // l'enregistrement est fini : il ne reste que l'arret de Java
-        } else if l.contains("Saving worlds") || l.contains("Saving chunks") || l.contains("Saving players") || l.contains("Saving level") {
+        } else if l.contains("Saving worlds")
+            || l.contains("Saving chunks")
+            || l.contains("Saving players")
+            || l.contains("Saving level")
+        {
             self.advance(ClosePhase::Save);
             self.activity = Some((l.split("]: ").last().unwrap_or(l).chars().take(80).collect(), Instant::now()));
-        } else if l.contains("Stopping server") || l.contains("Stopping singleplayer server") || l.contains("Disconnecting") || l.contains("Server stopped") || l.contains("Stopping worker threads") || l.contains("Stopping!") {
+        } else if l.contains("Stopping server")
+            || l.contains("Stopping singleplayer server")
+            || l.contains("Disconnecting")
+            || l.contains("Server stopped")
+            || l.contains("Stopping worker threads")
+            || l.contains("Stopping!")
+        {
             self.advance(ClosePhase::Quit);
             self.activity = Some((l.split("]: ").last().unwrap_or(l).chars().take(80).collect(), Instant::now()));
         }
@@ -576,7 +639,8 @@ impl Closer {
         let idx = ClosePhase::ALL.iter().position(|p| *p == self.phase).unwrap_or(0);
         let el = elapsed.as_secs_f32();
         // les etapes n'ont pas de duree connue : l'avancement suit les etapes REELLES, avec un mouvement doux au sein de chacune
-        let within = 0.9 * (1.0 - (-0.5 * (el - self.starts.get(&self.phase).map_or(0.0, |d| d.as_secs_f32())).max(0.0)).exp());
+        let within =
+            0.9 * (1.0 - (-0.5 * (el - self.starts.get(&self.phase).map_or(0.0, |d| d.as_secs_f32())).max(0.0)).exp());
         let target = if self.exited { 1.0 } else { ((idx as f32 + within) / ClosePhase::ALL.len() as f32).min(0.97) };
         if target > self.shown {
             self.shown += (target - self.shown) * 0.15 + 0.0005;
@@ -596,7 +660,14 @@ impl Closer {
                 } else {
                     None
                 };
-                StageView { phase: Phase::Ready, label: p.label().to_string(), done, current: !self.exited && i == idx, took, counter: None }
+                StageView {
+                    phase: Phase::Ready,
+                    label: p.label().to_string(),
+                    done,
+                    current: !self.exited && i == idx,
+                    took,
+                    counter: None,
+                }
             })
             .collect();
         Snapshot {
@@ -609,7 +680,11 @@ impl Closer {
             remaining: None,
             overdue: false,
             first_run: false,
-            activity: self.activity.as_ref().filter(|(_, t)| now.duration_since(*t) < Duration::from_secs(8)).map(|(a, _)| a.clone()),
+            activity: self
+                .activity
+                .as_ref()
+                .filter(|(_, t)| now.duration_since(*t) < Duration::from_secs(8))
+                .map(|(a, _)| a.clone()),
             silent_for: now.duration_since(self.last_line),
             detail: None,
         }
@@ -620,7 +695,14 @@ impl Closer {
 pub fn line_body(line: &str) -> &str {
     let l = line.trim_end();
     let b = l.as_bytes();
-    if b.len() > 11 && b[0] == b'[' && b[3] == b':' && b[6] == b':' && b[9] == b']' && b[10] == b' ' && [1, 2, 4, 5, 7, 8].iter().all(|i| b[*i].is_ascii_digit()) {
+    if b.len() > 11
+        && b[0] == b'['
+        && b[3] == b':'
+        && b[6] == b':'
+        && b[9] == b']'
+        && b[10] == b' '
+        && [1, 2, 4, 5, 7, 8].iter().all(|i| b[*i].is_ascii_digit())
+    {
         &l[11..]
     } else {
         l
@@ -650,7 +732,9 @@ pub fn feed_tracker(t: &mut Tracker, last_body: &mut Option<String>, line: &str)
 
 /// Nombre de `.jar` du dossier des mods (0 s'il est illisible).
 pub fn count_jars(dir: &Path) -> u32 {
-    std::fs::read_dir(dir).map_or(0, |d| d.filter_map(|e| e.ok()).filter(|e| e.path().extension().is_some_and(|x| x == "jar")).count() as u32)
+    std::fs::read_dir(dir).map_or(0, |d| {
+        d.filter_map(|e| e.ok()).filter(|e| e.path().extension().is_some_and(|x| x == "jar")).count() as u32
+    })
 }
 
 #[cfg(test)]
@@ -677,7 +761,10 @@ mod tests {
         assert_eq!(s.activity.as_deref(), Some("ae2wtlib-19.5.1.jar"));
         feed(&mut t, &["[03:24:24.898] [main/WARN] [mixin/]: Reference map 'balm.refmap.json' for balm.mixins.json could not be read."]);
         assert_eq!(t.phase(), Phase::Mixin);
-        feed(&mut t, &["[03:24:34] [pool-19-thread-1/INFO] [minecraft/Bootstrap]: Vanilla bootstrap took 4238 milliseconds"]);
+        feed(
+            &mut t,
+            &["[03:24:34] [pool-19-thread-1/INFO] [minecraft/Bootstrap]: Vanilla bootstrap took 4238 milliseconds"],
+        );
         assert_eq!(t.phase(), Phase::Bootstrap);
         feed(&mut t, &["[03:24:36] [modloading-worker-0/INFO] [sfm/]: Registered bus=MOD"]);
         assert_eq!(t.phase(), Phase::ModLoad);
@@ -743,7 +830,13 @@ mod tests {
         feed(&mut t, &["[03:25:28] [main/INFO]: Loading 147 mods:"]);
         assert_eq!(t.phase(), Phase::Scan);
         assert_eq!(t.snapshot().detail.as_deref(), Some("147 / 147"));
-        feed(&mut t, &["[03:25:35] [Render thread/INFO]: Setting user: Gelo__", "[03:25:37] [Render thread/INFO]: Backend library: LWJGL version 3.4.3"]);
+        feed(
+            &mut t,
+            &[
+                "[03:25:35] [Render thread/INFO]: Setting user: Gelo__",
+                "[03:25:37] [Render thread/INFO]: Backend library: LWJGL version 3.4.3",
+            ],
+        );
         assert_eq!(t.phase(), Phase::Window);
     }
 
@@ -834,7 +927,10 @@ mod tests {
         }
         t.window_shown();
         std::thread::sleep(Duration::from_millis(300));
-        assert!(!feed_tracker(&mut t, &mut last, "[20:33:37] [Render thread/INFO]: Narrator loaded"), "une vraie ligne n'est pas du bruit");
+        assert!(
+            !feed_tracker(&mut t, &mut last, "[20:33:37] [Render thread/INFO]: Narrator loaded"),
+            "une vraie ligne n'est pas du bruit"
+        );
         assert!(!t.looks_ready(Duration::from_millis(200)), "une ligne utile doit relancer la quietude");
     }
 

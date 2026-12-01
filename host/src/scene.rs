@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::flow::{Bar, CAPTION_SWITCH, CAPTION_TO_GAME, CAPTION_TO_LAUNCHER, Content, Event, Machine, View};
+use crate::flow::{Bar, Content, Event, Machine, View, CAPTION_SWITCH, CAPTION_TO_GAME, CAPTION_TO_LAUNCHER};
 use crate::guard::Guards;
 use crate::health::{FallbackReason, Observer};
 use crate::progress::{count_jars, feed_tracker, line_body, Closer, Profile, Tracker};
@@ -262,7 +262,8 @@ impl<B: Backend> GameHost<B> {
             }
             let Some(elapsed) = st.shown_at.map(|t| t.elapsed()).filter(|e| *e > max) else { return false };
             let first = !std::mem::replace(&mut st.forced_logged, true);
-            let (phase, silent) = st.tracker.as_ref().map_or((None, Duration::ZERO), |t| (Some(t.phase()), t.silent_for()));
+            let (phase, silent) =
+                st.tracker.as_ref().map_or((None, Duration::ZERO), |t| (Some(t.phase()), t.silent_for()));
             first.then(|| format!("ouverture forcee du rideau : fenetre du jeu affichee depuis {} s (maximum {} s), etape {:?}, derniere ligne utile il y a {:.1} s, {} ligne(s) repetee(s) ecartee(s)", elapsed.as_secs(), max.as_secs(), phase, silent.as_secs_f32(), st.noise_lines))
         };
         if let Some(m) = forced {
@@ -339,7 +340,8 @@ impl<B: Backend> GameHost<B> {
                 Some(todo)
             }
         };
-        self.s.log(if todo.is_some() { "jeu termine" } else { "jeu termine (il avait ete rendu : rien a faire)" }.into());
+        self.s
+            .log(if todo.is_some() { "jeu termine" } else { "jeu termine (il avait ete rendu : rien a faire)" }.into());
         if let Some(todo) = todo {
             self.s.run(&todo);
         }

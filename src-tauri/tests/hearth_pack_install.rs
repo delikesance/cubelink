@@ -73,7 +73,11 @@ async fn une_instance_identique_ici_est_liee_sans_transfert() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
 async fn installer_le_modpack_du_groupe_depuis_un_membre_en_ligne() {
     let (da, db, dc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (a, b, c) = (Node::start(da.path(), "Alice").await, Node::start(db.path(), "Bob").await, Node::start(dc.path(), "Chloe").await);
+    let (a, b, c) = (
+        Node::start(da.path(), "Alice").await,
+        Node::start(db.path(), "Bob").await,
+        Node::start(dc.path(), "Chloe").await,
+    );
     for n in [&a, &b, &c] {
         enable(n);
     }

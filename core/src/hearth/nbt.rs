@@ -282,7 +282,10 @@ pub fn read_gz(path: &Path) -> Result<Nbt> {
     let file = fs::File::open(path).with_context(|| format!("ouverture de {}", path.display()))?;
     let mut raw = Vec::new();
     // Un octet de plus que la borne : si on le lit, le fichier la dépasse.
-    GzDecoder::new(file).take(MAX_INFLATED + 1).read_to_end(&mut raw).with_context(|| format!("décompression de {}", path.display()))?;
+    GzDecoder::new(file)
+        .take(MAX_INFLATED + 1)
+        .read_to_end(&mut raw)
+        .with_context(|| format!("décompression de {}", path.display()))?;
     if raw.len() as u64 > MAX_INFLATED {
         bail!("{} est trop gros", path.display());
     }
@@ -383,7 +386,13 @@ mod tests {
             entry("Longs", Tag::LongArray(vec![i64::MIN, 0])),
             entry("Empty", Tag::List(0, vec![])),
             entry("EmptyTyped", Tag::List(10, vec![])),
-            entry("Items", Tag::List(10, vec![Tag::Compound(vec![entry("id", Tag::String(s("minecraft:stone")))]), Tag::Compound(vec![])])),
+            entry(
+                "Items",
+                Tag::List(
+                    10,
+                    vec![Tag::Compound(vec![entry("id", Tag::String(s("minecraft:stone")))]), Tag::Compound(vec![])],
+                ),
+            ),
             entry("Nested", Tag::List(9, vec![Tag::List(3, vec![Tag::Int(1)]), Tag::List(1, vec![])])),
         ])
     }
@@ -436,7 +445,10 @@ mod tests {
     }
 
     fn world(dir: &Path, with_player: bool) -> Tag {
-        let player = Tag::Compound(vec![entry("Pos", Tag::List(6, vec![Tag::Double(1.0), Tag::Double(64.0), Tag::Double(-3.0)])), entry("XpLevel", Tag::Int(7))]);
+        let player = Tag::Compound(vec![
+            entry("Pos", Tag::List(6, vec![Tag::Double(1.0), Tag::Double(64.0), Tag::Double(-3.0)])),
+            entry("XpLevel", Tag::Int(7)),
+        ]);
         let level = Tag::Compound(vec![entry(
             "Data",
             Tag::Compound(vec![
@@ -463,9 +475,15 @@ mod tests {
         let names: Vec<&[u8]> = data.iter().map(|(k, _)| k.as_slice()).collect();
         // Ordre conservé : LevelName reste à sa place, Player est ajouté à la fin.
         assert_eq!(names, [b"LevelName".as_slice(), b"modded_thing", b"DataVersion", b"Player"]);
-        assert_eq!(level.root.get_mut("Data").unwrap().get_mut("LevelName"), Some(&mut Tag::String(s("Mon monde (export du groupe)"))));
+        assert_eq!(
+            level.root.get_mut("Data").unwrap().get_mut("LevelName"),
+            Some(&mut Tag::String(s("Mon monde (export du groupe)")))
+        );
         assert_eq!(level.root.get_mut("Data").unwrap().get_mut("Player"), Some(&mut player.clone()));
-        assert_eq!(level.root.get_mut("Data").unwrap().get_mut("modded_thing"), Some(&mut Tag::Compound(vec![entry("x", Tag::Long(42))])));
+        assert_eq!(
+            level.root.get_mut("Data").unwrap().get_mut("modded_thing"),
+            Some(&mut Tag::Compound(vec![entry("x", Tag::Long(42))]))
+        );
         // Le fichier du joueur reste en place, et aucun fichier temporaire ne traîne.
         assert!(tmp.path().join(format!("playerdata/{UUID}.dat")).is_file());
         assert!(!tmp.path().join("level.dat.cubelink-tmp").exists());
@@ -504,7 +522,8 @@ mod tests {
     fn uuid_qui_n_en_est_pas_un_n_ouvre_aucun_fichier() {
         let tmp = tempfile::tempdir().unwrap();
         world(tmp.path(), true);
-        for bad in ["../level", "", "1111", "zzzzzzzz-2222-3333-4444-555555555555", "11111111222233334444555555555555"] {
+        for bad in ["../level", "", "1111", "zzzzzzzz-2222-3333-4444-555555555555", "11111111222233334444555555555555"]
+        {
             assert!(!prepare_solo_world(tmp.path(), "N", Some(bad)).unwrap().has_player, "{bad}");
         }
     }
@@ -528,7 +547,10 @@ mod tests {
     fn uuid_avec_tirets() {
         assert_eq!(dashed_uuid("11111111222233334444555555555555").as_deref(), Some(UUID));
         assert_eq!(dashed_uuid("11111111-2222-3333-4444-555555555555").as_deref(), Some(UUID));
-        assert_eq!(dashed_uuid("ABCDEFAB-2222-3333-4444-555555555555").as_deref(), Some("abcdefab-2222-3333-4444-555555555555"));
+        assert_eq!(
+            dashed_uuid("ABCDEFAB-2222-3333-4444-555555555555").as_deref(),
+            Some("abcdefab-2222-3333-4444-555555555555")
+        );
         assert_eq!(dashed_uuid("pas un uuid"), None);
     }
 }

@@ -119,7 +119,12 @@ impl AppState {
     pub fn join_request_received(&self, key: &str) {
         let Some(friend) = self.friends.get_friend(key).ok().flatten() else { return };
         let now = now_secs();
-        let req = JoinRequest { public_key: key.to_string(), name: friend.name, received_at: now, expires_at: now + ANSWER_WINDOW.as_secs() as i64 };
+        let req = JoinRequest {
+            public_key: key.to_string(),
+            name: friend.name,
+            received_at: now,
+            expires_at: now + ANSWER_WINDOW.as_secs() as i64,
+        };
         {
             let mut q = lock(&self.join_requests);
             q.retain(|r| r.public_key != key);
@@ -181,7 +186,8 @@ impl AppState {
             return Err("une demande est déjà en attente chez cet ami".into());
         }
         self.emit_join_asks();
-        let res = self.backend().send_join_request(public_key.to_string()).await.map_err(|e| crate::error::sanitize(&e));
+        let res =
+            self.backend().send_join_request(public_key.to_string()).await.map_err(|e| crate::error::sanitize(&e));
         lock(&self.join_requests_out).remove(public_key);
         self.emit_join_asks();
         res
@@ -238,7 +244,10 @@ impl AppState {
     /// Invitation avec son origine : `Invite` (bouton) ou `AllFriends` (réglage « tous mes amis », renouvelée tant que
     /// le monde est ouvert ; sans effet envers un ami dont l'hôte a retiré l'accès pendant cette partie).
     pub(crate) async fn invite_friend(&self, public_key: &str, origin: PassOrigin) -> Result<(), String> {
-        let host = self.host_state().filter(|h| h.world_port.is_some()).ok_or("ouvrez d'abord votre monde au réseau local pour inviter un ami")?;
+        let host = self
+            .host_state()
+            .filter(|h| h.world_port.is_some())
+            .ok_or("ouvrez d'abord votre monde au réseau local pour inviter un ami")?;
         self.check_friend(public_key)?;
         if self.access.serving_group() {
             return Err("ce serveur est celui d'un groupe : ajoute cet ami au groupe pour qu'il y joue".into());
@@ -310,7 +319,11 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 /// Texte d'invitation : sans caractère de contrôle, au plus 64 caractères.
 fn clip(s: &str) -> String {
     let t: String = s.chars().filter(|c| !c.is_control()).take(64).collect();
-    if t.trim().is_empty() { "Monde".into() } else { t }
+    if t.trim().is_empty() {
+        "Monde".into()
+    } else {
+        t
+    }
 }
 
 /// Icône reçue (base64) → data URL, seulement si c'est un PNG d'au plus 64 px de côté.
@@ -336,7 +349,11 @@ pub fn friend_join_requests(state: State<'_, Arc<AppState>>) -> Result<Vec<JoinR
 /// Accepte ou refuse la demande à rejoindre d'un ami.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub fn friend_join_request_answer(state: State<'_, Arc<AppState>>, public_key: String, accept: bool) -> Result<(), String> {
+pub fn friend_join_request_answer(
+    state: State<'_, Arc<AppState>>,
+    public_key: String,
+    accept: bool,
+) -> Result<(), String> {
     state.friend_join_request_answer(&public_key, accept)
 }
 
@@ -378,11 +395,20 @@ mod tests {
     }
 
     fn add_friend(st: &AppState, n: u8, name: &str) {
-        st.friends.add_friend(&Friend { public_key: key(n), name: name.into(), trust: TrustLevel::Ask, added_at: 1 }).unwrap();
+        st.friends
+            .add_friend(&Friend { public_key: key(n), name: name.into(), trust: TrustLevel::Ask, added_at: 1 })
+            .unwrap();
     }
 
     fn msg(world: &str, ttl: i64) -> InviteMessage {
-        InviteMessage { world_name: world.into(), minecraft: "1.21.1".into(), expires_at: now_secs() + ttl, revoke: false, pack: None, icon: None }
+        InviteMessage {
+            world_name: world.into(),
+            minecraft: "1.21.1".into(),
+            expires_at: now_secs() + ttl,
+            revoke: false,
+            pack: None,
+            icon: None,
+        }
     }
 
     fn names(events: &crate::state::test_support::Events, ev: &str) -> usize {
@@ -396,8 +422,13 @@ mod tests {
         add_friend(&st, 1, "Alice");
         add_friend(&st, 2, "Bob");
         // PNG 1×1 valide.
-        let png = B64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==").unwrap();
-        st.invite_received(&key(1), InviteMessage { pack: Some("ATM10 Sky".into()), icon: Some(B64.encode(&png)), ..msg("Îles", 60) });
+        let png = B64
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+            .unwrap();
+        st.invite_received(
+            &key(1),
+            InviteMessage { pack: Some("ATM10 Sky".into()), icon: Some(B64.encode(&png)), ..msg("Îles", 60) },
+        );
         st.invite_received(&key(2), InviteMessage { icon: Some(B64.encode(b"pas un png")), ..msg("Base", 60) });
         let q = st.friend_invites();
         assert_eq!(q[0].pack.as_deref(), Some("ATM10 Sky"));
@@ -414,7 +445,10 @@ mod tests {
         st.invite_received(&key(1), msg("Monde A", 60));
         let q = st.friend_invites();
         assert_eq!(q.len(), 1);
-        assert_eq!((q[0].name.as_str(), q[0].world_name.as_str(), q[0].public_key.as_str()), ("Alice", "Monde A", key(1).as_str()));
+        assert_eq!(
+            (q[0].name.as_str(), q[0].world_name.as_str(), q[0].public_key.as_str()),
+            ("Alice", "Monde A", key(1).as_str())
+        );
         // Événement `friend://invite` : payload = Invite sérialisé avec les noms de champs du contrat.
         let first = lock(&events).iter().find(|(n, _)| n == "friend://invite").unwrap().1.clone();
         for f in ["id", "public_key", "name", "world_name", "minecraft", "received_at", "expires_at"] {
@@ -505,7 +539,14 @@ mod tests {
             self.0.lock().unwrap().push((k, m));
             Box::pin(async { Ok(()) })
         }
-        fn receive_files(&self, _k: String, _i: String, _p: Plan, _pr: ProgressFn, _c: Arc<TransferControl>) -> BoxFuture<'_, Result<(), Error>> {
+        fn receive_files(
+            &self,
+            _k: String,
+            _i: String,
+            _p: Plan,
+            _pr: ProgressFn,
+            _c: Arc<TransferControl>,
+        ) -> BoxFuture<'_, Result<(), Error>> {
             Box::pin(async { Ok(()) })
         }
     }
@@ -517,7 +558,10 @@ mod tests {
         let rec = Arc::new(Rec::default());
         st.set_backend(rec.clone());
         add_friend(&st, 1, "Alice");
-        let inst = st.instances.create("Mon Monde", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let inst = st
+            .instances
+            .create("Mon Monde", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
 
         // Rien de partagé.
         let e = st.friend_invite(&key(1)).await.unwrap_err();
@@ -534,7 +578,10 @@ mod tests {
         {
             let sent = rec.0.lock().unwrap();
             assert_eq!(sent.len(), 1);
-            assert_eq!((sent[0].0.as_str(), sent[0].1.world_name.as_str(), sent[0].1.minecraft.as_str()), (key(1).as_str(), "Mon Monde", "1.21.1"));
+            assert_eq!(
+                (sent[0].0.as_str(), sent[0].1.world_name.as_str(), sent[0].1.minecraft.as_str()),
+                (key(1).as_str(), "Mon Monde", "1.21.1")
+            );
             assert!(!sent[0].1.revoke);
         }
         // Anti-spam côté émetteur.
@@ -563,7 +610,10 @@ mod tests {
         st.set_backend(rec.clone());
         add_friend(&st, 1, "Alice");
         add_friend(&st, 2, "Bob");
-        let inst = st.instances.create("ATM10 Sky", "1.21.1", LoaderSpec { loader: Loader::NeoForge, version: "21.1.1".into() }, 0).unwrap();
+        let inst = st
+            .instances
+            .create("ATM10 Sky", "1.21.1", LoaderSpec { loader: Loader::NeoForge, version: "21.1.1".into() }, 0)
+            .unwrap();
         let mut sent = std::collections::HashMap::new();
 
         // Partage prêt mais monde pas encore ouvert : rien n'est annoncé.
@@ -623,7 +673,10 @@ mod tests {
         st.set_backend(rec.clone());
         add_friend(&st, 1, "Alice");
         add_friend(&st, 2, "Bob");
-        let inst = st.instances.create("Mon Monde", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let inst = st
+            .instances
+            .create("Mon Monde", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
         *lock(&st.host) = Some(HostState { instance_id: inst.id.clone(), sharing: true, world_port: Some(54321) });
 
         assert!(!st.access.contains(&[1; 32]));

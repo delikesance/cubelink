@@ -27,7 +27,9 @@ use tokio::process::{ChildStdin, Command};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::java::{check_configured, default_search_dirs, find_installed, required_java_major, select_for, ConfiguredJava};
+use crate::java::{
+    check_configured, default_search_dirs, find_installed, required_java_major, select_for, ConfiguredJava,
+};
 use crate::java_install;
 use crate::loader::fabric::FabricClient;
 use crate::loader::forge::ForgeClient;
@@ -180,7 +182,10 @@ pub fn render_server_properties(existing: &str, port: u16) -> String {
 /// rendue au système au repos (Java 12 et plus, [`crate::instance::idle_heap_release_args`]).
 pub fn server_jvm_args(ram_mb: u32, java_major: u32) -> Vec<String> {
     let mut a = vec![format!("-Xmx{ram_mb}M"), format!("-Xms{}M", ram_mb.min(1024))];
-    a.extend(["-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=130", "-XX:+DisableExplicitGC"].map(String::from));
+    a.extend(
+        ["-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=130", "-XX:+DisableExplicitGC"]
+            .map(String::from),
+    );
     a.extend(crate::instance::idle_heap_release_args(Some(java_major)));
     a
 }
@@ -247,12 +252,43 @@ impl Side {
 /// Identifiants de mods connus pour ne servir qu'au client (rendu, minimap, interface). Dernier recours, quand ni
 /// Modrinth ni le jar ne le déclarent.
 pub const KNOWN_CLIENT_ONLY: &[&str] = &[
-    "sodium", "sodiumextra", "sodium-extra", "reeses_sodium_options", "reeses-sodium-options", "iris", "irisshaders",
-    "embeddium", "embeddiumplus", "rubidium", "oculus", "modmenu", "dynamic_fps", "dynamicfps", "entityculling",
-    "immediatelyfast", "moreculling", "continuity", "lambdynamiclights", "zoomify", "fabricskyboxes", "betterf3",
-    "xaerominimap", "xaeroworldmap", "journeymap-client", "replaymod", "tweakeroo", "litematica", "minihud",
-    "itemscroller", "malilib", "notenoughanimations", "skinlayers3d", "3dskinlayers", "badoptimizations",
-    "presencefootsteps", "freecam",
+    "sodium",
+    "sodiumextra",
+    "sodium-extra",
+    "reeses_sodium_options",
+    "reeses-sodium-options",
+    "iris",
+    "irisshaders",
+    "embeddium",
+    "embeddiumplus",
+    "rubidium",
+    "oculus",
+    "modmenu",
+    "dynamic_fps",
+    "dynamicfps",
+    "entityculling",
+    "immediatelyfast",
+    "moreculling",
+    "continuity",
+    "lambdynamiclights",
+    "zoomify",
+    "fabricskyboxes",
+    "betterf3",
+    "xaerominimap",
+    "xaeroworldmap",
+    "journeymap-client",
+    "replaymod",
+    "tweakeroo",
+    "litematica",
+    "minihud",
+    "itemscroller",
+    "malilib",
+    "notenoughanimations",
+    "skinlayers3d",
+    "3dskinlayers",
+    "badoptimizations",
+    "presencefootsteps",
+    "freecam",
 ];
 
 /// Ce qu'on sait d'un jar du dossier `mods`.
@@ -278,7 +314,9 @@ pub fn client_only_reason(info: &ModSideInfo) -> Option<String> {
         return Some(reason);
     }
     if let Some(id) = info.mod_ids.iter().find(|id| NOT_FOR_GROUP_SERVER.iter().any(|k| k.eq_ignore_ascii_case(id))) {
-        return Some(format!("{id} publie un monde solo sur Internet : inutile sur un serveur de groupe, qui passe par le tunnel"));
+        return Some(format!(
+            "{id} publie un monde solo sur Internet : inutile sur un serveur de groupe, qui passe par le tunnel"
+        ));
     }
     match info.server_side {
         Some(Side::Unsupported) => return Some("Modrinth : ne fonctionne pas côté serveur".into()),
@@ -396,7 +434,9 @@ pub fn sync_server_mods(
             for e in rd {
                 let e = e?;
                 let p = e.path();
-                if !e.file_type()?.is_file() || p.extension().and_then(|x| x.to_str()).is_none_or(|x| !x.eq_ignore_ascii_case("jar")) {
+                if !e.file_type()?.is_file()
+                    || p.extension().and_then(|x| x.to_str()).is_none_or(|x| !x.eq_ignore_ascii_case("jar"))
+                {
                     continue;
                 }
                 let mut info = jar_side_info(&p);
@@ -556,7 +596,10 @@ fn loader_name(l: Loader) -> &'static str {
 
 /// Jeton sûr pour un chemin d'URL ou un argument : lettres, chiffres, `. - _ +`.
 fn check_token(what: &str, s: &str) -> Result<()> {
-    if s.is_empty() || s.len() > 64 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+')) {
+    if s.is_empty()
+        || s.len() > 64
+        || !s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+    {
         return Err(Error::Invalid(format!("{what} invalide « {s} »")));
     }
     Ok(())
@@ -610,7 +653,13 @@ impl ServerInstaller {
     pub async fn install(&self, req: &InstallRequest) -> Result<InstalledServer> {
         check_token("version Minecraft", &req.minecraft)?;
         if req.loader.loader != Loader::Vanilla {
-            check_token("version du loader", &req.loader.version).or_else(|e| if req.loader.version.is_empty() { Ok(()) } else { Err(e) })?;
+            check_token("version du loader", &req.loader.version).or_else(|e| {
+                if req.loader.version.is_empty() {
+                    Ok(())
+                } else {
+                    Err(e)
+                }
+            })?;
         }
         let say = |m: &str| {
             if let Some(p) = &req.progress {
@@ -670,11 +719,15 @@ impl ServerInstaller {
             Loader::Vanilla => Ok(String::new()),
             Loader::Fabric => {
                 let c = FabricClient::with_meta_url(&self.sources.fabric_meta_url);
-                crate::loader::fabric::latest_stable(&c.list_loader_versions(mc).await?).map(|v| v.version.clone()).ok_or_else(|| none("Fabric"))
+                crate::loader::fabric::latest_stable(&c.list_loader_versions(mc).await?)
+                    .map(|v| v.version.clone())
+                    .ok_or_else(|| none("Fabric"))
             }
             Loader::Quilt => {
                 let c = QuiltClient::with_meta_url(&self.sources.quilt_meta_url);
-                crate::loader::quilt::latest_stable(&c.list_loader_versions(mc).await?).map(|v| v.version.clone()).ok_or_else(|| none("Quilt"))
+                crate::loader::quilt::latest_stable(&c.list_loader_versions(mc).await?)
+                    .map(|v| v.version.clone())
+                    .ok_or_else(|| none("Quilt"))
             }
             Loader::Forge => {
                 let c = ForgeClient::new();
@@ -698,8 +751,12 @@ impl ServerInstaller {
         if !actual.eq_ignore_ascii_case(&entry.sha1) {
             return Err(Error::Integrity { expected: entry.sha1.to_lowercase(), actual });
         }
-        let v: ServerVersionJson = serde_json::from_slice(&bytes).map_err(|e| Error::Network(format!("JSON de version {mc} invalide : {e}")))?;
-        let dl = v.downloads.server.ok_or_else(|| Error::NotFound(format!("serveur Minecraft {mc} (pas de jar serveur publié)")))?;
+        let v: ServerVersionJson = serde_json::from_slice(&bytes)
+            .map_err(|e| Error::Network(format!("JSON de version {mc} invalide : {e}")))?;
+        let dl = v
+            .downloads
+            .server
+            .ok_or_else(|| Error::NotFound(format!("serveur Minecraft {mc} (pas de jar serveur publié)")))?;
         Ok((dl, v.java_version.map(|j| j.major_version)))
     }
 
@@ -752,7 +809,11 @@ impl ServerInstaller {
         let url = format!("{}/v2/versions/installer", self.sources.fabric_meta_url.trim_end_matches('/'));
         let list: Vec<Inst> = serde_json::from_slice(&get_limited(&self.http, &url, LIST_MAX as u64).await?)
             .map_err(|e| Error::Network(format!("liste des installeurs Fabric invalide : {e}")))?;
-        let installer = list.iter().find(|i| i.stable).or(list.first()).ok_or_else(|| Error::NotFound("installeur Fabric".into()))?;
+        let installer = list
+            .iter()
+            .find(|i| i.stable)
+            .or(list.first())
+            .ok_or_else(|| Error::NotFound("installeur Fabric".into()))?;
         check_token("version de l'installeur Fabric", &installer.version)?;
         say("Téléchargement du lanceur de serveur Fabric…");
         let url = format!(
@@ -810,7 +871,16 @@ impl ServerInstaller {
         let installer_jar = self.download_installer_jar(&jar_url, req).await?;
         say("Installation du serveur Quilt…");
         let dir_arg = format!("--install-dir={}", req.dir.display());
-        let args = ["-jar".to_string(), installer_jar.display().to_string(), "install".into(), "server".into(), req.minecraft.clone(), loader_version.into(), "--download-server".into(), dir_arg];
+        let args = [
+            "-jar".to_string(),
+            installer_jar.display().to_string(),
+            "install".into(),
+            "server".into(),
+            req.minecraft.clone(),
+            loader_version.into(),
+            "--download-server".into(),
+            dir_arg,
+        ];
         let res = run_installer(java, &args, &req.dir).await;
         let _ = tokio::fs::remove_file(&installer_jar).await;
         res?;
@@ -1135,7 +1205,8 @@ impl DedicatedServer {
         let lines = self.shared.tail(KEEP_LINES);
         let dir = self.dir.clone();
         let port = first.port;
-        let hint = tokio::task::spawn_blocking(move || super::netguard::probable_mod(port, &dir, &lines)).await.ok().flatten();
+        let hint =
+            tokio::task::spawn_blocking(move || super::netguard::probable_mod(port, &dir, &lines)).await.ok().flatten();
         tracing::warn!("le serveur écoute hors de la boucle locale : {found:?}");
         Some(super::netguard::exposure_message(first, hint.as_deref()))
     }
@@ -1268,10 +1339,12 @@ impl DedicatedServer {
     pub async fn wait_ready(&self, timeout: Duration) -> Result<()> {
         match self.wait_line(0, &is_ready_line, timeout).await {
             Ok(_) => Ok(()),
-            Err(WaitError::Exited(code)) => Err(Error::Other(self.failure_text(&format!("le serveur s'est arrêté au démarrage (code {code})")))),
-            Err(WaitError::Timeout) => {
-                Err(Error::Other(self.failure_text(&format!("le serveur n'est pas prêt après {} s", timeout.as_secs()))))
+            Err(WaitError::Exited(code)) => {
+                Err(Error::Other(self.failure_text(&format!("le serveur s'est arrêté au démarrage (code {code})"))))
             }
+            Err(WaitError::Timeout) => Err(Error::Other(
+                self.failure_text(&format!("le serveur n'est pas prêt après {} s", timeout.as_secs())),
+            )),
         }
     }
 
@@ -1288,7 +1361,12 @@ impl DedicatedServer {
         s
     }
 
-    async fn wait_line(&self, from: u64, pred: &dyn Fn(&str) -> bool, timeout: Duration) -> std::result::Result<String, WaitError> {
+    async fn wait_line(
+        &self,
+        from: u64,
+        pred: &dyn Fn(&str) -> bool,
+        timeout: Duration,
+    ) -> std::result::Result<String, WaitError> {
         let mut seq_rx = self.shared.seq_tx.subscribe();
         let mut exit_rx = self.shared.exit_tx.subscribe();
         let deadline = Instant::now() + timeout;
@@ -1340,8 +1418,13 @@ impl DedicatedServer {
         self.send(command).await?;
         match self.wait_line(from, ok, timeout).await {
             Ok(_) => Ok(()),
-            Err(WaitError::Exited(code)) => Err(Error::Other(format!("le serveur s'est arrêté pendant « {command} » (code {code})"))),
-            Err(WaitError::Timeout) => Err(Error::Other(format!("« {command} » : pas de confirmation du serveur après {} s", timeout.as_secs()))),
+            Err(WaitError::Exited(code)) => {
+                Err(Error::Other(format!("le serveur s'est arrêté pendant « {command} » (code {code})")))
+            }
+            Err(WaitError::Timeout) => Err(Error::Other(format!(
+                "« {command} » : pas de confirmation du serveur après {} s",
+                timeout.as_secs()
+            ))),
         }
     }
 
@@ -1482,7 +1565,10 @@ mod tests {
     fn log_message_formats() {
         assert_eq!(log_message("[12:00:00] [Server thread/INFO]: Done (3.2s)! For help"), "Done (3.2s)! For help");
         assert_eq!(log_message("[12:00:00] [Server thread/INFO] (Minecraft) Done (3.2s)!"), "Done (3.2s)!");
-        assert_eq!(log_message("[12:00:00] [Server thread/INFO] [minecraft/DedicatedServer]: Done (1s)!"), "[minecraft/DedicatedServer]: Done (1s)!");
+        assert_eq!(
+            log_message("[12:00:00] [Server thread/INFO] [minecraft/DedicatedServer]: Done (1s)!"),
+            "[minecraft/DedicatedServer]: Done (1s)!"
+        );
         assert_eq!(log_message("Done (1s)!\r\n"), "Done (1s)!");
         assert_eq!(log_message("[12:00:00]"), "[12:00:00]");
         assert_eq!(log_message("[12:00:00] [Server thread/INFO]: <Alice> Done ("), "<Alice> Done (");
@@ -1519,7 +1605,9 @@ mod tests {
             "[12:00:01] [main/ERROR] (FabricLoader) Could not execute entrypoint stage 'main' due to errors, provided by 'create'!",
         ]);
         assert_eq!(diagnose_failure(&fabric).as_deref(), Some("create (point d'entrée en échec)"));
-        let deps = lines(&["[12:00:01] [main/ERROR]: - Mod 'Fabric API' (fabric-api) 0.100.0 requires version 0.105 of mod 'x'"]);
+        let deps = lines(&[
+            "[12:00:01] [main/ERROR]: - Mod 'Fabric API' (fabric-api) 0.100.0 requires version 0.105 of mod 'x'",
+        ]);
         assert_eq!(diagnose_failure(&deps).as_deref(), Some("Fabric API (fabric-api)"));
         let neo = lines(&["[12:00:01] [main/ERROR]: Mod ID: 'jei', Requested by: 'foo', Expected range: '[19,)', Actual version: '18'"]);
         assert_eq!(diagnose_failure(&neo).as_deref(), Some("jei"));
@@ -1556,7 +1644,11 @@ mod tests {
         assert!(out.contains("level-name=world\n"));
         // RCON et `query` ouvrent des ports sur toutes les interfaces : forcés éteints, même si le pack les active.
         let out = render_server_properties("enable-rcon=true\nrcon.port=25575\nenable-query=true\n", 4242);
-        assert!(out.contains("enable-rcon=false\n") && out.contains("enable-query=false\n") && out.contains("rcon.port=25575\n"));
+        assert!(
+            out.contains("enable-rcon=false\n")
+                && out.contains("enable-query=false\n")
+                && out.contains("rcon.port=25575\n")
+        );
         assert!(!out.contains("=true\nrcon") && !out.contains("enable-rcon=true"));
         // Liste blanche forcée éteinte, même si le pack l'active (sinon personne n'entre, #97).
         let out = render_server_properties("white-list=true\nenforce-whitelist=true\n", 4242);
@@ -1565,7 +1657,11 @@ mod tests {
         assert!(render_server_properties("", 4242).contains("white-list=false\n"));
         // Distance de simulation : 8 même si le pack en demande plus.
         let sim = render_server_properties("simulation-distance=12\nview-distance=12\n", 4242);
-        assert!(sim.contains("simulation-distance=8\n") && sim.contains("view-distance=12\n") && !sim.contains("simulation-distance=12"));
+        assert!(
+            sim.contains("simulation-distance=8\n")
+                && sim.contains("view-distance=12\n")
+                && !sim.contains("simulation-distance=12")
+        );
         // Idempotent.
         assert_eq!(render_server_properties(&out, 4242), out);
     }
@@ -1605,7 +1701,9 @@ mod tests {
     #[test]
     fn server_ram_stays_in_bounds_and_never_exceeds_the_old_value() {
         for client in (0..=65536u32).step_by(512) {
-            for phys in [None, Some(0), Some(2 * GO), Some(4 * GO), Some(8 * GO), Some(16 * GO), Some(32 * GO), Some(128 * GO)] {
+            for phys in
+                [None, Some(0), Some(2 * GO), Some(4 * GO), Some(8 * GO), Some(16 * GO), Some(32 * GO), Some(128 * GO)]
+            {
                 let s = server_ram_mb(client, phys);
                 assert!((SERVER_RAM_MIN_MB..=SERVER_RAM_MAX_MB).contains(&s), "client {client}, phys {phys:?} -> {s}");
                 // Avant le correctif, le serveur recevait la mémoire du client (bornée 1..8 Go) : jamais plus qu'avant.
@@ -1619,7 +1717,10 @@ mod tests {
 
     #[test]
     fn pressure_warning_only_when_still_above_85_percent() {
-        let w = |c, p| { let s = server_ram_mb(c, Some(p)); ram_pressure_warning(c, s, Some(p)) };
+        let w = |c, p| {
+            let s = server_ram_mb(c, Some(p));
+            ram_pressure_warning(c, s, Some(p))
+        };
         // 16 Go / jeu 8 Go : le serveur est réduit à 4 Go (75 %), pas de message.
         assert_eq!(w(8192, 16 * GO), None);
         // 16 Go / jeu 12 Go : 12 + 1 = 13 Go = 81 %.
@@ -1683,10 +1784,22 @@ mod tests {
         let pack = t.path().join("pack");
         let srv = t.path().join("srv").join("mods");
         std::fs::create_dir_all(&pack).unwrap();
-        make_jar(&pack.join("both.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"both","version":"1","environment":"*"}"#)]);
-        make_jar(&pack.join("client.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"cl","version":"1","environment":"client"}"#)]);
+        make_jar(
+            &pack.join("both.jar"),
+            &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"both","version":"1","environment":"*"}"#)],
+        );
+        make_jar(
+            &pack.join("client.jar"),
+            &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"cl","version":"1","environment":"client"}"#)],
+        );
         make_jar(&pack.join("known.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"sodium","version":"1"}"#)]);
-        make_jar(&pack.join("quilt.jar"), &[("quilt.mod.json", r#"{"schema_version":1,"quilt_loader":{"id":"q","version":"1"},"minecraft":{"environment":"client"}}"#)]);
+        make_jar(
+            &pack.join("quilt.jar"),
+            &[(
+                "quilt.mod.json",
+                r#"{"schema_version":1,"quilt_loader":{"id":"q","version":"1"},"minecraft":{"environment":"client"}}"#,
+            )],
+        );
         make_jar(&pack.join("modrinth.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"m","version":"1"}"#)]);
         std::fs::write(pack.join("notes.txt"), "x").unwrap();
         // Reste d'une synchro précédente : retiré.
@@ -1704,14 +1817,16 @@ mod tests {
         let mut skipped: Vec<&str> = f.skipped.iter().map(|s| s.file_name.as_str()).collect();
         skipped.sort();
         assert_eq!(skipped, vec!["client.jar", "known.jar", "modrinth.jar", "quilt.jar"]);
-        let mut present: Vec<String> = std::fs::read_dir(&srv).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut present: Vec<String> =
+            std::fs::read_dir(&srv).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         present.sort();
         assert_eq!(present, vec!["both.jar"]);
         // Lien dur vers le jar du pack, pas une copie.
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            let (a, b) = (std::fs::metadata(pack.join("both.jar")).unwrap(), std::fs::metadata(srv.join("both.jar")).unwrap());
+            let (a, b) =
+                (std::fs::metadata(pack.join("both.jar")).unwrap(), std::fs::metadata(srv.join("both.jar")).unwrap());
             assert_eq!((a.dev(), a.ino()), (b.dev(), b.ino()));
         }
         // Deuxième passage : même résultat.
@@ -1737,15 +1852,24 @@ mod tests {
         let srv = t.path().join("srv").join("mods");
         std::fs::create_dir_all(&pack).unwrap();
         std::fs::create_dir_all(&srv).unwrap();
-        make_jar(&pack.join("lithium.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"lithium","version":"1"}"#)]);
-        make_jar(&pack.join("voicechat-fabric.jar"), &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"voicechat","version":"2.5","environment":"*"}"#)]);
+        make_jar(
+            &pack.join("lithium.jar"),
+            &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"lithium","version":"1"}"#)],
+        );
+        make_jar(
+            &pack.join("voicechat-fabric.jar"),
+            &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"voicechat","version":"2.5","environment":"*"}"#)],
+        );
         make_jar(
             &pack.join("addon.jar"),
             &[("fabric.mod.json", r#"{"schemaVersion":1,"id":"svc_addon","version":"1","depends":{"voicechat":"*"}}"#)],
         );
         make_jar(
             &pack.join("forge-voice.jar"),
-            &[("META-INF/mods.toml", "modLoader=\"javafml\"\nloaderVersion=\"[1,)\"\n[[mods]]\nmodId=\"voicechat\"\nversion=\"2.5\"\n")],
+            &[(
+                "META-INF/mods.toml",
+                "modLoader=\"javafml\"\nloaderVersion=\"[1,)\"\n[[mods]]\nmodId=\"voicechat\"\nversion=\"2.5\"\n",
+            )],
         );
         // Déjà copié lors d'un démarrage précédent : retiré aussi.
         std::fs::copy(pack.join("voicechat-fabric.jar"), srv.join("voicechat-fabric.jar")).unwrap();
@@ -1754,11 +1878,16 @@ mod tests {
         side.insert("voicechat-fabric.jar".to_string(), Side::Required);
         let f = sync_server_mods(&pack, &srv, &side).unwrap();
         assert_eq!(f.kept, vec!["lithium.jar"]);
-        let mut skipped: Vec<(&str, &str)> = f.skipped.iter().map(|s| (s.file_name.as_str(), s.reason.as_str())).collect();
+        let mut skipped: Vec<(&str, &str)> =
+            f.skipped.iter().map(|s| (s.file_name.as_str(), s.reason.as_str())).collect();
         skipped.sort();
-        assert_eq!(skipped.iter().map(|s| s.0).collect::<Vec<_>>(), vec!["addon.jar", "forge-voice.jar", "voicechat-fabric.jar"]);
+        assert_eq!(
+            skipped.iter().map(|s| s.0).collect::<Vec<_>>(),
+            vec!["addon.jar", "forge-voice.jar", "voicechat-fabric.jar"]
+        );
         assert!(skipped.iter().all(|s| s.1.starts_with("Chat vocal non pris en charge")), "{skipped:?}");
-        let present: Vec<String> = std::fs::read_dir(&srv).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let present: Vec<String> =
+            std::fs::read_dir(&srv).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(present, vec!["lithium.jar"]);
     }
 
@@ -1805,9 +1934,21 @@ mod tests {
             "versions": [{"id": "1.21.1", "type": "release", "url": format!("{}/v/1.21.1.json", server.uri()),
                           "sha1": sha1_hex(version_json.as_bytes()), "releaseTime": "2024-08-08T12:00:00+00:00"}]
         });
-        Mock::given(method("GET")).and(path("/manifest.json")).respond_with(ResponseTemplate::new(200).set_body_json(manifest)).mount(server).await;
-        Mock::given(method("GET")).and(path("/v/1.21.1.json")).respond_with(ResponseTemplate::new(200).set_body_string(version_json)).mount(server).await;
-        Mock::given(method("GET")).and(path("/dl/server.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(jar.to_vec())).mount(server).await;
+        Mock::given(method("GET"))
+            .and(path("/manifest.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(manifest))
+            .mount(server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v/1.21.1.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(version_json))
+            .mount(server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/dl/server.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jar.to_vec()))
+            .mount(server)
+            .await;
         Mock::given(method("GET"))
             .and(path("/v2/versions/loader/1.21.1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
@@ -1818,7 +1959,9 @@ mod tests {
             .await;
         Mock::given(method("GET"))
             .and(path("/v2/versions/installer"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{"version": "1.0.1", "stable": true}])))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!([{"version": "1.0.1", "stable": true}])),
+            )
             .mount(server)
             .await;
         Mock::given(method("GET"))
@@ -1873,7 +2016,8 @@ mod tests {
         std::fs::remove_file(dir.join("server.jar")).unwrap();
         installer.install(&request(&dir, Some(cache), Loader::Vanilla, "")).await.unwrap();
         assert_eq!(std::fs::read(dir.join("server.jar")).unwrap(), jar);
-        let jar_downloads = server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/dl/server.jar").count();
+        let jar_downloads =
+            server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/dl/server.jar").count();
         assert_eq!(jar_downloads, 1);
         assert_eq!(std::fs::read_to_string(dir.join("server.properties")).unwrap(), "motd=x\n");
     }
@@ -1888,11 +2032,26 @@ mod tests {
         let vj = serde_json::json!({"downloads": {"server": {"url": format!("{}/dl/server.jar", server.uri()), "sha1": jar_sha, "size": 7}}}).to_string();
         let manifest = serde_json::json!({"latest": {"release": "1.21.1", "snapshot": "1.21.1"}, "versions": [
             {"id": "1.21.1", "type": "release", "url": format!("{}/v/1.21.1.json", server.uri()), "sha1": sha1_hex(vj.as_bytes()), "releaseTime": "2024-08-08T12:00:00+00:00"}]});
-        Mock::given(method("GET")).and(path("/manifest.json")).respond_with(ResponseTemplate::new(200).set_body_json(manifest)).mount(&server).await;
-        Mock::given(method("GET")).and(path("/v/1.21.1.json")).respond_with(ResponseTemplate::new(200).set_body_string(vj)).mount(&server).await;
-        Mock::given(method("GET")).and(path("/dl/server.jar")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"PK-evil".to_vec())).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/manifest.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(manifest))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v/1.21.1.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(vj))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/dl/server.jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"PK-evil".to_vec()))
+            .mount(&server)
+            .await;
         let t = tempfile::tempdir().unwrap();
-        let err = ServerInstaller::with_sources(sources).install(&request(&t.path().join("s"), None, Loader::Vanilla, "")).await.unwrap_err();
+        let err = ServerInstaller::with_sources(sources)
+            .install(&request(&t.path().join("s"), None, Loader::Vanilla, ""))
+            .await
+            .unwrap_err();
         assert!(matches!(err, Error::Integrity { .. }), "{err}");
         assert!(!t.path().join("s").join("server.jar").exists());
         assert!(!t.path().join("s").join(RECORD_FILE).exists());
@@ -1912,7 +2071,10 @@ mod tests {
         assert_eq!(rec.args, vec!["-jar", "fabric-server-launch.jar", "nogui"]);
         assert_eq!(std::fs::read(dir.join("fabric-server-launch.jar")).unwrap(), b"PK-fabric-launcher");
         assert_eq!(std::fs::read(dir.join("server.jar")).unwrap(), jar);
-        assert_eq!(std::fs::read_to_string(dir.join("fabric-server-launcher.properties")).unwrap(), "serverJar=server.jar\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("fabric-server-launcher.properties")).unwrap(),
+            "serverJar=server.jar\n"
+        );
         // Changer de loader retire les jars de l'ancien et garde le reste.
         std::fs::create_dir_all(dir.join("world")).unwrap();
         std::fs::write(dir.join("world").join("level.dat"), "x").unwrap();
@@ -1926,7 +2088,10 @@ mod tests {
     #[tokio::test]
     async fn bad_versions_are_refused_before_any_request() {
         let t = tempfile::tempdir().unwrap();
-        let inst = ServerInstaller::with_sources(ServerSources { manifest_url: "http://127.0.0.1:1/m".into(), ..ServerSources::default() });
+        let inst = ServerInstaller::with_sources(ServerSources {
+            manifest_url: "http://127.0.0.1:1/m".into(),
+            ..ServerSources::default()
+        });
         let mut req = request(t.path(), None, Loader::Vanilla, "");
         req.minecraft = "../evil".into();
         assert!(matches!(inst.install(&req).await, Err(Error::Invalid(_))));
@@ -2016,7 +2181,11 @@ done
             let got = server.checkpoint(|| async { Ok::<_, Error>(42) }).await.unwrap();
             assert_eq!(got, 42);
             let log = server.recent_lines(50).join("\n");
-            let (a, b, c) = (log.find("disabled").unwrap(), log.find("Saved the game").unwrap(), log.find("is now enabled").unwrap());
+            let (a, b, c) = (
+                log.find("disabled").unwrap(),
+                log.find("Saved the game").unwrap(),
+                log.find("is now enabled").unwrap(),
+            );
             assert!(a < b && b < c, "{log}");
             let out = server.stop(Duration::from_secs(10)).await;
             assert_eq!(out, StopOutcome { forced: false, exit_code: Some(0) });
@@ -2031,11 +2200,18 @@ done
             let dir = t.path().join("srv");
             let java = fake_java(t.path(), WORKING);
             let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.unwrap();
-            let err = server.checkpoint(|| async { Err::<(), _>(Error::Other("copie ratée".into())) }).await.unwrap_err();
+            let err =
+                server.checkpoint(|| async { Err::<(), _>(Error::Other("copie ratée".into())) }).await.unwrap_err();
             assert!(err.to_string().contains("copie ratée"));
             assert!(server.recent_lines(50).iter().any(|l| is_save_on_line(l)));
             // Même chose si la copie panique.
-            let r = AssertUnwindSafe(server.checkpoint(|| async { panic!("boum"); #[allow(unreachable_code)] Ok::<(), Error>(()) })).catch_unwind().await;
+            let r = AssertUnwindSafe(server.checkpoint(|| async {
+                panic!("boum");
+                #[allow(unreachable_code)]
+                Ok::<(), Error>(())
+            }))
+            .catch_unwind()
+            .await;
             assert!(r.is_err());
             let ons = server.recent_lines(100).iter().filter(|l| is_save_on_line(l)).count();
             assert_eq!(ons, 2);
@@ -2085,7 +2261,11 @@ done
         }
 
         fn connectable(port: u16) -> bool {
-            std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_ok()
+            std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+                Duration::from_millis(500),
+            )
+            .is_ok()
         }
 
         #[tokio::test]
@@ -2097,9 +2277,14 @@ done
             std::fs::create_dir_all(dir.join("config/bluemap")).unwrap();
             std::fs::write(dir.join("config/bluemap/other.conf"), format!("port: {port}\n")).unwrap();
             let java = listening_java(t.path(), "0.0.0.0", port);
-            let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.expect("le serveur démarre quand même");
+            let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir))
+                .await
+                .expect("le serveur démarre quand même");
             let msg = server.exposure_note().await.expect("écoute notée");
-            assert!(msg.starts_with(&format!("BlueMap écoute sur le port {port} de ton réseau ; le serveur continue")), "{msg}");
+            assert!(
+                msg.starts_with(&format!("BlueMap écoute sur le port {port} de ton réseau ; le serveur continue")),
+                "{msg}"
+            );
             assert!(connectable(port), "le serveur tourne toujours");
             server.kill().await;
         }
@@ -2110,7 +2295,9 @@ done
             let dir = t.path().join("srv");
             let port = free_port().unwrap();
             let java = listening_java(t.path(), "0.0.0.0", port);
-            let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.expect("le serveur démarre quand même");
+            let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir))
+                .await
+                .expect("le serveur démarre quand même");
             let msg = server.exposure_note().await.expect("écoute notée");
             assert!(msg.starts_with(&format!("Un mod du serveur écoute sur le port {port}")), "{msg}");
             assert!(connectable(port));
@@ -2139,10 +2326,17 @@ done
             std::fs::create_dir_all(dir.join("config/bluemap")).unwrap();
             std::fs::create_dir_all(dir.join("config/dynmap")).unwrap();
             std::fs::write(dir.join("config/bluemap/webserver.conf"), "ip: \"0.0.0.0\"\nport: 8100\n").unwrap();
-            std::fs::write(dir.join("config/dynmap/configuration.txt"), "webserver-bindaddress: 0.0.0.0\nwebserver-port: 8123\n").unwrap();
+            std::fs::write(
+                dir.join("config/dynmap/configuration.txt"),
+                "webserver-bindaddress: 0.0.0.0\nwebserver-port: 8123\n",
+            )
+            .unwrap();
             let java = fake_java(t.path(), WORKING);
             let server = DedicatedServer::start(&cfg(&dir, &java), &installed(&dir)).await.unwrap();
-            assert_eq!(std::fs::read_to_string(dir.join("config/bluemap/webserver.conf")).unwrap(), "ip: \"127.0.0.1\"\nport: 8100\n");
+            assert_eq!(
+                std::fs::read_to_string(dir.join("config/bluemap/webserver.conf")).unwrap(),
+                "ip: \"127.0.0.1\"\nport: 8100\n"
+            );
             assert_eq!(
                 std::fs::read_to_string(dir.join("config/dynmap/configuration.txt")).unwrap(),
                 "webserver-bindaddress: 127.0.0.1\nwebserver-port: 8123\n"

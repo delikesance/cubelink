@@ -1,17 +1,19 @@
 //! Préparation d'une instance : version vanilla, libraries, natives, assets, loader et Java.
 //! Idempotent : tout ce qui est déjà présent et valide est sauté.
 
-use std::path::{Path, PathBuf};
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use core_lib::java::{check_configured, default_search_dirs, find_installed, required_java_major, select_for, ConfiguredJava};
+use core_lib::java::{
+    check_configured, default_search_dirs, find_installed, required_java_major, select_for, ConfiguredJava,
+};
 use core_lib::java_install;
 use core_lib::launch_args::LaunchVersion;
+use core_lib::loader::fabric::FabricClient;
 use core_lib::loader::{fabric, forge, neoforge, quilt};
 use core_lib::mojang::assets::{download_assets_with, fetch_asset_index, DownloadOptions};
-use core_lib::loader::fabric::FabricClient;
 use core_lib::mojang::libraries::{self, Arch, Library, Os};
 use core_lib::mojang::natives::extract_natives;
 use core_lib::mojang::versions::{sha1_hex, VersionJson, VersionsClient};
@@ -153,7 +155,13 @@ async fn write_atomic(dest: &Path, data: &[u8]) -> Result<()> {
 }
 
 /// Télécharge `url` vers `dest` si absent ou de taille inattendue ; vérifie sha1 et taille.
-async fn download_verified(client: &reqwest::Client, url: &str, dest: &Path, sha1: Option<&str>, size: Option<u64>) -> Result<()> {
+async fn download_verified(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    sha1: Option<&str>,
+    size: Option<u64>,
+) -> Result<()> {
     if valid_on_disk(dest, size) {
         return Ok(());
     }
@@ -187,7 +195,8 @@ async fn vanilla_json(paths: &Paths, client: &reqwest::Client, mc: &str) -> Resu
     if !actual.eq_ignore_ascii_case(&entry.sha1) {
         return Err(Error::Integrity { expected: entry.sha1.to_lowercase(), actual });
     }
-    let parsed: VersionJson = serde_json::from_slice(&bytes).map_err(|_| Error::Network("JSON de version invalide".into()))?;
+    let parsed: VersionJson =
+        serde_json::from_slice(&bytes).map_err(|_| Error::Network("JSON de version invalide".into()))?;
     write_atomic(&file, &bytes).await?;
     Ok(parsed)
 }
@@ -256,10 +265,20 @@ async fn resolve_setting(setting: &JavaSetting, required: u32, mc: &str) -> Resu
     }
 }
 
-async fn resolve_java(paths: &Paths, required: u32, mc: &str, setting: Option<&JavaSetting>, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
+async fn resolve_java(
+    paths: &Paths,
+    required: u32,
+    mc: &str,
+    setting: Option<&JavaSetting>,
+    cancel: &Arc<AtomicBool>,
+) -> Result<PathBuf> {
     // Mode test : chemin de java imposé (faux java), pris tel quel, jamais sondé.
     if let Some(p) = crate::test_hooks::hooks().java_path.as_ref() {
-        return if p.is_file() { Ok(p.clone()) } else { Err(Error::NotFound("l'exécutable Java configuré est introuvable".into())) };
+        return if p.is_file() {
+            Ok(p.clone())
+        } else {
+            Err(Error::NotFound("l'exécutable Java configuré est introuvable".into()))
+        };
     }
     if let Some(s) = setting {
         if let Some(p) = resolve_setting(s, required, mc).await? {
@@ -354,18 +373,19 @@ async fn install_loader(
         Loader::Vanilla => Ok(LaunchVersion::Vanilla(vanilla.clone())),
         Loader::Fabric | Loader::Quilt => {
             let profile_file = dir.join("profile.json");
-            let profile: serde_json::Value = match tokio::fs::read(&profile_file).await.ok().and_then(|b| serde_json::from_slice(&b).ok()) {
-                Some(p) => p,
-                None => {
-                    let p = if spec.loader == Loader::Fabric {
-                        cancellable(cancel, fabric_client().fetch_profile(mc, &spec.version)).await?
-                    } else {
-                        cancellable(cancel, quilt_client().fetch_profile(mc, &spec.version)).await?
-                    };
-                    write_atomic(&profile_file, p.to_string().as_bytes()).await?;
-                    p
-                }
-            };
+            let profile: serde_json::Value =
+                match tokio::fs::read(&profile_file).await.ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+                    Some(p) => p,
+                    None => {
+                        let p = if spec.loader == Loader::Fabric {
+                            cancellable(cancel, fabric_client().fetch_profile(mc, &spec.version)).await?
+                        } else {
+                            cancellable(cancel, quilt_client().fetch_profile(mc, &spec.version)).await?
+                        };
+                        write_atomic(&profile_file, p.to_string().as_bytes()).await?;
+                        p
+                    }
+                };
             if spec.loader == Loader::Fabric {
                 cancellable(cancel, fabric_client().install(&profile, &paths.libraries, &versions_dir)).await?;
                 Ok(LaunchVersion::Merged(fabric::merge_with_vanilla(vanilla, &profile)))
@@ -408,7 +428,8 @@ async fn install_loader(
                     match inst.era {
                         forge::Era::Legacy => forge::extract_universal(&inst, &paths.libraries)?,
                         forge::Era::Modern => {
-                            cancellable(cancel, neoforge_client().install_libraries(&inst.profile, &paths.libraries)).await?
+                            cancellable(cancel, neoforge_client().install_libraries(&inst.profile, &paths.libraries))
+                                .await?
                         }
                     }
                     neoforge::write_version_json(&inst.profile, &versions_dir).await?;
@@ -424,7 +445,12 @@ async fn install_loader(
 }
 
 /// Les processeurs lancent des processus Java synchrones : hors du runtime async.
-async fn run_processors_blocking(installer: PathBuf, ctx: neoforge::ProcessContext, java: PathBuf, is_neo: bool) -> Result<()> {
+async fn run_processors_blocking(
+    installer: PathBuf,
+    ctx: neoforge::ProcessContext,
+    java: PathBuf,
+    is_neo: bool,
+) -> Result<()> {
     tokio::task::spawn_blocking(move || -> Result<()> {
         let runner = neoforge::JavaRunner { java };
         if is_neo {
@@ -443,7 +469,12 @@ async fn run_processors_blocking(installer: PathBuf, ctx: neoforge::ProcessConte
 }
 
 /// Prépare tout ce qu'il faut pour lancer `inst` (sans annulation possible : création, import, rejoindre un ami).
-pub async fn ensure_game(paths: &Paths, inst: &Instance, java_setting: Option<JavaSetting>, progress: Progress) -> Result<Prepared> {
+pub async fn ensure_game(
+    paths: &Paths,
+    inst: &Instance,
+    java_setting: Option<JavaSetting>,
+    progress: Progress,
+) -> Result<Prepared> {
     ensure_game_with(paths, inst, java_setting, progress, Arc::new(AtomicBool::new(false))).await
 }
 
@@ -458,7 +489,8 @@ pub async fn ensure_game_with(
     cancel: Arc<AtomicBool>,
 ) -> Result<Prepared> {
     check_cancel(&cancel)?;
-    if !safe_version(&inst.minecraft) || (inst.loader.loader != Loader::Vanilla && !safe_version(&inst.loader.version)) {
+    if !safe_version(&inst.minecraft) || (inst.loader.loader != Loader::Vanilla && !safe_version(&inst.loader.version))
+    {
         return Err(Error::Invalid("version de Minecraft ou de loader invalide".into()));
     }
     let client = http()?;
@@ -573,7 +605,8 @@ mod tests {
         assert!(matches!(r, Err(Error::Cancelled)));
         // `ensure_game_with` rend `Cancelled` avant tout accès réseau ou disque
         let store = core_lib::instance::InstanceStore::new(paths.instances.clone());
-        let inst = store.create("T", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let inst =
+            store.create("T", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
         let progress: Progress = Arc::new(|m| panic!("aucune étape ne doit démarrer : {m}"));
         let err = ensure_game_with(&paths, &inst, None, progress, cancel).await.unwrap_err();
         assert!(matches!(err, Error::Cancelled), "{err:?}");
@@ -620,13 +653,22 @@ mod tests {
         assert!(matches!(err, Error::Invalid(_)), "{err:?}");
         assert!(msg.contains("Java 17") && msg.contains("Java 21") && msg.contains("1.21.1"), "{msg}");
         // Un Java qui convient est gardé, dans les deux cas ; un Java 17 convient à un Minecraft 1.18 (Java 17).
-        assert_eq!(resolve_setting(&JavaSetting::Global(j17.clone()), 17, "1.18.2").await.unwrap(), Some(PathBuf::from(&j17)));
-        assert_eq!(resolve_setting(&JavaSetting::Instance(j17.clone()), 17, "1.18.2").await.unwrap(), Some(PathBuf::from(&j17)));
+        assert_eq!(
+            resolve_setting(&JavaSetting::Global(j17.clone()), 17, "1.18.2").await.unwrap(),
+            Some(PathBuf::from(&j17))
+        );
+        assert_eq!(
+            resolve_setting(&JavaSetting::Instance(j17.clone()), 17, "1.18.2").await.unwrap(),
+            Some(PathBuf::from(&j17))
+        );
         // Java 21 global pour un 1.12.2 (Java 8) : refusé.
         let j21 = fake_java(dir.path(), "j21", &says("21.0.2")).display().to_string();
         assert_eq!(resolve_setting(&JavaSetting::Global(j21.clone()), 8, "1.12.2").await.unwrap(), None);
         // Java d'instance plus récent pour un vieux Minecraft : choix explicite, gardé ; plus ancien que requis : échec.
-        assert_eq!(resolve_setting(&JavaSetting::Instance(j17.clone()), 8, "1.16.5").await.unwrap(), Some(PathBuf::from(&j17)));
+        assert_eq!(
+            resolve_setting(&JavaSetting::Instance(j17.clone()), 8, "1.16.5").await.unwrap(),
+            Some(PathBuf::from(&j17))
+        );
         let j8 = fake_java(dir.path(), "j8", &says("1.8.0_392")).display().to_string();
         assert!(matches!(resolve_setting(&JavaSetting::Instance(j8), 17, "1.18.2").await, Err(Error::Invalid(_))));
     }
@@ -637,7 +679,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // Sortie inhabituelle : on ne peut pas juger, le réglage est gardé tel quel (comportement d'avant).
         let odd = fake_java(dir.path(), "odd", "version inconnue").display().to_string();
-        assert_eq!(resolve_setting(&JavaSetting::Global(odd.clone()), 21, "1.21.1").await.unwrap(), Some(PathBuf::from(&odd)));
+        assert_eq!(
+            resolve_setting(&JavaSetting::Global(odd.clone()), 21, "1.21.1").await.unwrap(),
+            Some(PathBuf::from(&odd))
+        );
         // Introuvable : le global est ignoré, celui de l'instance fait échouer.
         let gone = dir.path().join("absent").display().to_string();
         assert_eq!(resolve_setting(&JavaSetting::Global(gone.clone()), 21, "1.21.1").await.unwrap(), None);
@@ -661,7 +706,8 @@ mod tests {
         let got = resolve_java(&paths, 21, "1.21.1", Some(&JavaSetting::Global(j17.clone())), &cancel).await.unwrap();
         assert_eq!(got, exe);
         // Le même Java 17, propre à l'instance : le lancement échoue au lieu de planter dans la JVM.
-        let err = resolve_java(&paths, 21, "1.21.1", Some(&JavaSetting::Instance(j17.clone())), &cancel).await.unwrap_err();
+        let err =
+            resolve_java(&paths, 21, "1.21.1", Some(&JavaSetting::Instance(j17.clone())), &cancel).await.unwrap_err();
         assert!(err.to_string().contains("Java 17"), "{err}");
         // Et pour une version de Minecraft qui accepte Java 17, le global est bien utilisé.
         let got = resolve_java(&paths, 17, "1.18.2", Some(&JavaSetting::Global(j17.clone())), &cancel).await.unwrap();
@@ -683,7 +729,9 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn mesure_ensure_game() {
-        let (Ok(dir), Ok(id)) = (std::env::var("CUBELINK_TIMING_DIR"), std::env::var("CUBELINK_TIMING_ID")) else { return };
+        let (Ok(dir), Ok(id)) = (std::env::var("CUBELINK_TIMING_DIR"), std::env::var("CUBELINK_TIMING_ID")) else {
+            return;
+        };
         let paths = Paths::new(std::path::Path::new(&dir));
         let inst = core_lib::instance::InstanceStore::new(paths.instances.clone()).get(&id).unwrap();
         for run in 1..=2 {
@@ -696,7 +744,11 @@ mod tests {
                 *g = std::time::Instant::now();
             });
             ensure_game(&paths, &inst, None, progress).await.unwrap();
-            eprintln!("run {run} : total {} ms (dernier palier : {} ms)", t.elapsed().as_millis(), last.lock().unwrap().elapsed().as_millis());
+            eprintln!(
+                "run {run} : total {} ms (dernier palier : {} ms)",
+                t.elapsed().as_millis(),
+                last.lock().unwrap().elapsed().as_millis()
+            );
         }
     }
 }

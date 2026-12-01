@@ -162,14 +162,22 @@ impl ModrinthClient {
 
     pub fn with_base_url(base_url: impl Into<String>, user_agent: impl Into<String>) -> Self {
         let user_agent: String = user_agent.into();
-        Self { http: super::http::api_client(&user_agent, true), base_url: base_url.into().trim_end_matches('/').to_string(), user_agent }
+        Self {
+            http: super::http::api_client(&user_agent, true),
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            user_agent,
+        }
     }
 
     /// Délais personnalisés (tests : un serveur muet doit échouer vite).
     #[cfg(test)]
     fn with_timeouts(base_url: impl Into<String>, user_agent: impl Into<String>, t: super::http::Timeouts) -> Self {
         let user_agent: String = user_agent.into();
-        Self { http: super::http::client_with(t, Some(&user_agent), true), base_url: base_url.into().trim_end_matches('/').to_string(), user_agent }
+        Self {
+            http: super::http::client_with(t, Some(&user_agent), true),
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            user_agent,
+        }
     }
 
     fn url(&self, path: &str) -> String {
@@ -348,8 +356,8 @@ mod tests {
 
     #[tokio::test]
     async fn silent_api_server_fails_with_network_error_instead_of_hanging() {
-        use tokio::io::AsyncReadExt;
         use super::super::http::Timeouts;
+        use tokio::io::AsyncReadExt;
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
         tokio::spawn(async move {
@@ -360,10 +368,15 @@ mod tests {
                 held.push(sock);
             }
         });
-        let t = Timeouts { connect: std::time::Duration::from_secs(2), read: std::time::Duration::from_millis(300), total: Some(std::time::Duration::from_millis(500)) };
+        let t = Timeouts {
+            connect: std::time::Duration::from_secs(2),
+            read: std::time::Duration::from_millis(300),
+            total: Some(std::time::Duration::from_millis(500)),
+        };
         let c = ModrinthClient::with_timeouts(format!("http://{addr}"), UA, t);
         let start = std::time::Instant::now();
-        let r = tokio::time::timeout(std::time::Duration::from_secs(5), c.versions_from_hashes(&["aa".to_string()])).await;
+        let r =
+            tokio::time::timeout(std::time::Duration::from_secs(5), c.versions_from_hashes(&["aa".to_string()])).await;
         assert!(matches!(r, Ok(Err(Error::Network(_)))), "{r:?}");
         assert!(start.elapsed() < std::time::Duration::from_secs(3));
     }
@@ -490,7 +503,11 @@ mod tests {
     #[tokio::test]
     async fn invalid_json_is_network() {
         let s = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/search")).respond_with(ResponseTemplate::new(200).set_body_string("{oops")).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{oops"))
+            .mount(&s)
+            .await;
         let err = client(&s).search("x", &SearchFilters::default()).await.unwrap_err();
         assert!(matches!(err, Error::Network(_)), "{err:?}");
     }
@@ -533,7 +550,10 @@ mod tests {
             project_type: Some("mod".into()),
             ..Default::default()
         };
-        assert_eq!(facets(&f).unwrap(), r#"[["versions:1.20.1"],["categories:quilt","categories:fabric"],["project_type:mod"]]"#);
+        assert_eq!(
+            facets(&f).unwrap(),
+            r#"[["versions:1.20.1"],["categories:quilt","categories:fabric"],["project_type:mod"]]"#
+        );
         let f = SearchFilters { loaders: vec!["fabric".into()], ..Default::default() };
         assert_eq!(facets(&f).unwrap(), r#"[["categories:fabric"]]"#);
     }

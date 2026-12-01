@@ -14,10 +14,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::loader::fabric::{InstalledProfile, LoaderVersion, MergedVersion};
-pub use crate::loader::neoforge::{
-    InstallerProfile, ProcessContext, ProcessReport, ProcessRunner, ProcessSpec,
-};
 use crate::loader::neoforge::{self, NeoForgeClient};
+pub use crate::loader::neoforge::{InstallerProfile, ProcessContext, ProcessReport, ProcessRunner, ProcessSpec};
 use crate::mojang::libraries::maven_path;
 use crate::mojang::versions::{sha1_hex, VersionJson};
 use crate::types::{Error, Result};
@@ -84,8 +82,8 @@ impl Promotions {
         struct Raw {
             promos: std::collections::BTreeMap<String, String>,
         }
-        let raw: Raw = serde_json::from_slice(bytes)
-            .map_err(|e| Error::Network(format!("promotions Forge invalides : {e}")))?;
+        let raw: Raw =
+            serde_json::from_slice(bytes).map_err(|e| Error::Network(format!("promotions Forge invalides : {e}")))?;
         Ok(Self { promos: raw.promos })
     }
 
@@ -227,11 +225,9 @@ impl ForgeClient {
                 Err(e) => return Err(e),
             }
         }
-        let (url, bytes) =
-            found.ok_or_else(|| Error::NotFound(format!("installeur Forge {minecraft}-{version}")))?;
+        let (url, bytes) = found.ok_or_else(|| Error::NotFound(format!("installeur Forge {minecraft}-{version}")))?;
         let sha_text = self.get_bytes(&format!("{url}.sha1"), 4096).await?;
-        let expected =
-            String::from_utf8_lossy(&sha_text).split_whitespace().next().unwrap_or("").to_lowercase();
+        let expected = String::from_utf8_lossy(&sha_text).split_whitespace().next().unwrap_or("").to_lowercase();
         let actual = sha1_hex(&bytes);
         if expected.is_empty() || actual != expected {
             return Err(Error::Integrity { expected, actual });
@@ -301,7 +297,10 @@ fn open_checked(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     for i in 0..ar.len() {
         let entry = ar.by_index(i).map_err(|e| Error::Invalid(format!("installeur corrompu : {e}")))?;
         if entry.enclosed_name().is_none() {
-            return Err(Error::Invalid(format!("installeur : entrée dangereuse « {} »", String::from_utf8_lossy(entry.name_raw()))));
+            return Err(Error::Invalid(format!(
+                "installeur : entrée dangereuse « {} »",
+                String::from_utf8_lossy(entry.name_raw())
+            )));
         }
     }
     Ok(ar)
@@ -341,10 +340,8 @@ pub fn parse_installer(jar: &Path) -> Result<ForgeInstaller> {
     let entry = field("filePath").ok_or_else(|| Error::Invalid("install.filePath manquant".into()))?;
     check_rel(entry)?;
     maven_path(coords)?;
-    let minecraft = field("minecraft")
-        .or_else(|| info.get("inheritsFrom").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string();
+    let minecraft =
+        field("minecraft").or_else(|| info.get("inheritsFrom").and_then(Value::as_str)).unwrap_or("").to_string();
     let libraries = info.get("libraries").and_then(Value::as_array).cloned().unwrap_or_default();
     let profile = InstallerProfile {
         installer_path: jar.to_path_buf(),
@@ -472,9 +469,10 @@ mod tests {
             .await;
         Mock::given(method("GET"))
             .and(path("/net/minecraftforge/forge/promotions_slim.json"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({"promos": {"1.20.1-recommended": "47.2.0", "1.20.1-latest": "47.3.0"}}),
-            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"promos": {"1.20.1-recommended": "47.2.0", "1.20.1-latest": "47.3.0"}})),
+            )
             .mount(&s)
             .await;
         let c = ForgeClient::with_urls(format!("{}/", s.uri()), s.uri());
@@ -489,8 +487,13 @@ mod tests {
         let body = b"fake-installer".to_vec();
         let s = MockServer::start().await;
         // Ancienne ère : seul `<mc>-<v>-<mc>` existe.
-        let base = "/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar";
-        Mock::given(method("GET")).and(path(base)).respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone())).mount(&s).await;
+        let base =
+            "/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar";
+        Mock::given(method("GET"))
+            .and(path(base))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+            .mount(&s)
+            .await;
         Mock::given(method("GET"))
             .and(path(format!("{base}.sha1")))
             .respond_with(ResponseTemplate::new(200).set_body_string(sha1_hex(&body)))
@@ -504,14 +507,19 @@ mod tests {
 
         let s2 = MockServer::start().await;
         let base2 = "/net/minecraftforge/forge/1.20.1-47.2.0/forge-1.20.1-47.2.0-installer.jar";
-        Mock::given(method("GET")).and(path(base2)).respond_with(ResponseTemplate::new(200).set_body_bytes(body)).mount(&s2).await;
+        Mock::given(method("GET"))
+            .and(path(base2))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .mount(&s2)
+            .await;
         Mock::given(method("GET"))
             .and(path(format!("{base2}.sha1")))
             .respond_with(ResponseTemplate::new(200).set_body_string("0".repeat(40)))
             .mount(&s2)
             .await;
         let bad = tmp.path().join("bad.jar");
-        let err = ForgeClient::with_urls(s2.uri(), s2.uri()).download_installer("1.20.1", "47.2.0", &bad).await.unwrap_err();
+        let err =
+            ForgeClient::with_urls(s2.uri(), s2.uri()).download_installer("1.20.1", "47.2.0", &bad).await.unwrap_err();
         assert!(matches!(err, Error::Integrity { .. }), "{err:?}");
         assert!(!bad.exists());
         assert!(matches!(c.download_installer("1.20.1", "../x", &bad).await, Err(Error::Invalid(_))));
@@ -540,11 +548,14 @@ mod tests {
             "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
             "arguments": {"game": ["--fml.forgeVersion", "47.2.0"], "jvm": ["-DX=1"]},
             "libraries": [{"name": "net.minecraftforge:forge:1.20.1-47.2.0"}]});
-        make_zip(&jar, &[
-            ("install_profile.json", profile.to_string().as_bytes()),
-            ("version.json", version.to_string().as_bytes()),
-            ("data/client.lzma", b"binpatch"),
-        ]);
+        make_zip(
+            &jar,
+            &[
+                ("install_profile.json", profile.to_string().as_bytes()),
+                ("version.json", version.to_string().as_bytes()),
+                ("data/client.lzma", b"binpatch"),
+            ],
+        );
         jar
     }
 
@@ -559,10 +570,13 @@ mod tests {
                 "libraries": [{"name": "net.minecraftforge:forge:1.7.10-10.13.4.1614-1.7.10"},
                               {"name": "net.minecraft:launchwrapper:1.12"}]}
         });
-        make_zip(&jar, &[
-            ("install_profile.json", profile.to_string().as_bytes()),
-            ("forge-1.7.10-10.13.4.1614-1.7.10-universal.jar", b"universal-bytes"),
-        ]);
+        make_zip(
+            &jar,
+            &[
+                ("install_profile.json", profile.to_string().as_bytes()),
+                ("forge-1.7.10-10.13.4.1614-1.7.10-universal.jar", b"universal-bytes"),
+            ],
+        );
         jar
     }
 
@@ -632,7 +646,8 @@ mod tests {
         let done = install(&i, &c, &vers, &fake).await.unwrap();
         assert!(fake.calls.borrow().is_empty());
         assert_eq!(done.json_path, vers.join("1.7.10-Forge10.13.4.1614-1.7.10/1.7.10-Forge10.13.4.1614-1.7.10.json"));
-        let uni = c.libs_dir.join("net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10.jar");
+        let uni =
+            c.libs_dir.join("net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10.jar");
         assert_eq!(std::fs::read(uni).unwrap(), b"universal-bytes");
 
         let vanilla: VersionJson = serde_json::from_value(json!({

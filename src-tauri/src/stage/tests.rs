@@ -1,5 +1,5 @@
-use super::*;
 use super::fake;
+use super::*;
 
 #[test]
 fn scene_linux_seulement_avec_x11() {
@@ -31,7 +31,11 @@ fn deux_replis_de_suite_coupent_la_session() {
     assert!(!h.off());
     h.begin();
     let cut = h.fallback(true, "adoption_failed");
-    assert_eq!(cut, Some(vec!["no_window".to_string(), "adoption_failed".to_string()]), "coupure annoncee une fois, avec les deux raisons");
+    assert_eq!(
+        cut,
+        Some(vec!["no_window".to_string(), "adoption_failed".to_string()]),
+        "coupure annoncee une fois, avec les deux raisons"
+    );
     h.finish();
     assert!(h.off());
     h.begin();
@@ -56,7 +60,11 @@ fn reessai_leve_la_coupure_et_recompte_depuis_zero() {
     h.finish();
     assert!(!h.off());
     h.begin();
-    assert_eq!(h.fallback(true, "d"), Some(vec!["c".to_string(), "d".to_string()]), "recoupe au deuxieme repli depuis le reessai");
+    assert_eq!(
+        h.fallback(true, "d"),
+        Some(vec!["c".to_string(), "d".to_string()]),
+        "recoupe au deuxieme repli depuis le reessai"
+    );
 }
 
 #[test]
@@ -152,8 +160,14 @@ fn repli_le_lancement_quitte_la_scene_et_l_interface_est_prevenue() {
     assert_eq!(*lock(&c.last), StageState::default(), "fermer le launcher ne ferme plus le jeu");
     let ev = lock(&events).clone();
     assert_eq!(ev.len(), 3);
-    assert_eq!(ev[1], ("stage://state".to_string(), serde_json::json!({"attached": false, "game": false, "panel": false})));
-    assert_eq!(ev[2], ("stage://fallback".to_string(), serde_json::json!({"reason": "no_window", "session_off": false})));
+    assert_eq!(
+        ev[1],
+        ("stage://state".to_string(), serde_json::json!({"attached": false, "game": false, "panel": false}))
+    );
+    assert_eq!(
+        ev[2],
+        ("stage://fallback".to_string(), serde_json::json!({"reason": "no_window", "session_off": false}))
+    );
     // une publication calculee juste avant le repli ne ressuscite pas l'etat « rattache »
     c.set_state(StageState { attached: true, game: true, panel: true }, false);
     assert_eq!(*lock(&c.last), StageState::default());
@@ -171,7 +185,8 @@ fn deuxieme_repli_annonce_la_coupure_de_session() {
         c.end_launch();
     }
     let ev = lock(&events).clone();
-    let falls: Vec<_> = ev.iter().filter(|(n, _)| n == "stage://fallback").map(|(_, v)| v["session_off"].as_bool().unwrap()).collect();
+    let falls: Vec<_> =
+        ev.iter().filter(|(n, _)| n == "stage://fallback").map(|(_, v)| v["session_off"].as_bool().unwrap()).collect();
     assert_eq!(falls, vec![false, true]);
     assert!(lock(&c.health).off());
 }
@@ -226,7 +241,10 @@ fn journal_decisions_et_evenements_de_l_hote() {
     assert!(lines[5].ends_with("[launcher] jeu termine (hors Scene apres repli), code de sortie -1"), "{text}");
     assert!(lines[6].ends_with("[hote] repli (no_window) : rien apres 240 s"));
     assert!(lines[7].contains("[launcher] Scene desactivee pour la session (jusqu'au reessai du joueur ou au redemarrage de Cubelink) : 2 replis de suite (hook_failed, puis no_window)"), "{text}");
-    assert!(lines[8].ends_with("[launcher] jeu termine (hors Scene apres repli)"), "sans code de sortie connu : {text}");
+    assert!(
+        lines[8].ends_with("[launcher] jeu termine (hors Scene apres repli)"),
+        "sans code de sortie connu : {text}"
+    );
 }
 
 #[test]
@@ -255,7 +273,11 @@ fn le_recalage_transmet_l_echelle_avant_le_rectangle() {
     stage.relayout_to(&**h, (1600, 900), 2.0);
     assert_eq!(fake.scale(), Some(2.0), "l'echelle de la fenetre part vers l'hote");
     assert_eq!(fake.rect(), Some((0, 72, 1600, 828)), "repli : barre de titre de 36 px CSS a l'echelle 2");
-    assert_eq!(fake.calls(), vec!["set_scale", "relayout"], "l'echelle d'abord : le redessin du recalage l'utilise deja");
+    assert_eq!(
+        fake.calls(),
+        vec!["set_scale", "relayout"],
+        "l'echelle d'abord : le redessin du recalage l'utilise deja"
+    );
     // l'echelle change (autre ecran, reglage du bureau) : elle repart au recalage suivant
     stage.relayout_to(&**h, (1600, 900), 1.0);
     assert_eq!(fake.scale(), Some(1.0));

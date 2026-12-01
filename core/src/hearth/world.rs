@@ -466,7 +466,10 @@ mod tests {
         copy_instance_save(t.path(), "Alpha", &dst).unwrap();
         assert!(dst.join("level.dat").is_file());
         for bad in ["", "..", ".", "a/b", "a\\b", "../x", " Alpha", "C:x"] {
-            assert!(matches!(copy_instance_save(t.path(), bad, &t.path().join("z")), Err(Error::Invalid(_))), "{bad:?}");
+            assert!(
+                matches!(copy_instance_save(t.path(), bad, &t.path().join("z")), Err(Error::Invalid(_))),
+                "{bad:?}"
+            );
         }
         assert!(matches!(copy_instance_save(t.path(), "Absent", &t.path().join("z")), Err(Error::NotFound(_))));
     }

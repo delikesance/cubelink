@@ -1022,25 +1022,33 @@ b"), None).is_err());
     }
 }
 
-/// Arguments JVM par défaut hors Windows (Linux, macOS) : tas fixe et G1 réglé pour des pauses courtes, afin d'éviter les
-/// saccades dues à la croissance du tas. Ils précèdent `jvm_args` de l'instance (`user`). La JVM refuse de démarrer si un
-/// `-Xms` dépasse le `-Xmx` final ou si deux ramasse-miettes sont choisis : le tas fixe est donc omis quand l'utilisateur
-/// règle lui-même `-Xms`/`-Xmx`, et les réglages G1 quand il choisit un ramasse-miettes. Windows : aucun (inchangé).
-pub fn default_jvm_args(windows: bool, ram_mb: u32, user: &[String]) -> Vec<String> {
+/// Arguments JVM par défaut hors Windows (Linux, macOS) : G1 réglé pour des pauses courtes. Le tas n'est pas réservé d'emblée
+/// (pas de `-Xms` égal à la mémoire de l'instance) : mesuré le 2026-12-01, un pack léger utilise 0,35 Go sur 4 Go réservés,
+/// ATM10 3,2 Go sur 8. Le tas grandit selon le besoin et revient au système au repos ([`idle_heap_release_args`]). Ils
+/// précèdent `jvm_args` de l'instance (`user`) ; un ramasse-miettes choisi par l'utilisateur retire les réglages G1 (la
+/// JVM refuse d'en avoir deux). Windows : aucun (inchangé).
+pub fn default_jvm_args(windows: bool, java_major: Option<u32>, user: &[String]) -> Vec<String> {
     if windows {
         return Vec::new();
     }
-    let user_heap = user.iter().any(|a| a.starts_with("-Xms") || a.starts_with("-Xmx"));
     let user_gc = user.iter().any(|a| a.starts_with("-XX:+Use") && a.ends_with("GC"));
     let mut a = Vec::new();
-    if !user_heap {
-        a.push(format!("-Xms{ram_mb}M"));
-    }
     if !user_gc {
         a.extend(["-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=130"].map(String::from));
+        a.extend(idle_heap_release_args(java_major));
     }
     a.push("-XX:+DisableExplicitGC".into());
     a
+}
+
+/// G1 rend au système la mémoire inutilisée quand aucun nettoyage n'a eu lieu depuis une minute (jeu ou serveur au
+/// repos). `G1PeriodicGCInterval` n'existe qu'à partir de Java 12 et une option inconnue empêche Java 8 de démarrer :
+/// rien quand la version est inconnue ou plus ancienne.
+pub fn idle_heap_release_args(java_major: Option<u32>) -> Vec<String> {
+    match java_major {
+        Some(m) if m >= 12 => vec!["-XX:G1PeriodicGCInterval=60000".into()],
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -1048,21 +1056,31 @@ mod default_jvm_args_tests {
     use super::*;
 
     #[test]
-    fn windows_untouched_and_linux_fixed_heap() {
-        assert!(default_jvm_args(true, 4096, &[]).is_empty());
-        let l = default_jvm_args(false, 4096, &[]);
-        assert_eq!(l[0], "-Xms4096M");
+    fn windows_untouched_and_linux_heap_not_reserved() {
+        assert!(default_jvm_args(true, Some(21), &[]).is_empty());
+        let l = default_jvm_args(false, Some(21), &[]);
+        assert!(!l.iter().any(|a| a.starts_with("-Xms") || a.starts_with("-Xmx")), "{l:?}");
         assert!(l.contains(&"-XX:+UseG1GC".to_string()));
+        assert!(l.contains(&"-XX:G1PeriodicGCInterval=60000".to_string()));
+    }
+
+    #[test]
+    fn idle_release_only_from_java_12() {
+        assert!(idle_heap_release_args(None).is_empty());
+        assert!(idle_heap_release_args(Some(8)).is_empty());
+        assert!(idle_heap_release_args(Some(11)).is_empty());
+        assert_eq!(idle_heap_release_args(Some(12)), vec!["-XX:G1PeriodicGCInterval=60000"]);
+        // Java 8 (Minecraft 1.12) : l'option l'empêcherait de démarrer.
+        assert!(!default_jvm_args(false, Some(8), &[]).iter().any(|a| a.contains("Periodic")));
     }
 
     #[test]
     fn user_heap_and_gc_win() {
         // `-Xms4096M ... -Xmx2G` ferait refuser le démarrage à la JVM ; idem pour deux ramasse-miettes.
-        let l = default_jvm_args(false, 4096, &split_jvm_args("-Xmx2G -XX:+UseZGC"));
+        let l = default_jvm_args(false, Some(21), &split_jvm_args("-Xmx2G -XX:+UseZGC"));
         assert!(!l.iter().any(|a| a.starts_with("-Xms")));
         assert!(!l.iter().any(|a| a.contains("G1") || a.contains("MaxGCPause")));
-        let l = default_jvm_args(false, 4096, &split_jvm_args("-XX:+UseG1GC"));
-        assert!(l.contains(&"-Xms4096M".to_string()));
+        let l = default_jvm_args(false, Some(21), &split_jvm_args("-XX:+UseG1GC"));
         assert!(!l.contains(&"-XX:+UseG1GC".to_string()));
     }
 }

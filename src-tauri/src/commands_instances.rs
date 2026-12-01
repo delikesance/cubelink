@@ -726,8 +726,9 @@ impl AppState {
         }
         // Partage / agent LAN : seulement pour nos propres instances, jamais en rejoignant un ami.
         let own = join_server.is_none() && self.instances.kind(&id).map(|k| k == core_lib::instance::InstanceKind::Own).unwrap_or(false);
+        let java_major = core_lib::java::probe_with(&prepared.java, core_lib::java::run_java_version).map(|i| i.major);
         let agent_arg = lan_agent_jar(self, own, join_server.as_ref()).and_then(|jar| {
-            let java = core_lib::java::probe_with(&prepared.java, core_lib::java::run_java_version).map(|i| i.major);
+            let java = java_major;
             let has_srg = core_lib::lan_map::srg_table(&inst.minecraft).is_some();
             match agent_supported(java, core_lib::lan_map::jar_min_java(&jar), &inst.minecraft, inst.loader.loader, join_server.is_some(), has_srg) {
                 Ok(()) => Some(lan_agent_arg(&jar, join_server.as_ref())),
@@ -758,7 +759,7 @@ impl AppState {
             launcher_version: env!("CARGO_PKG_VERSION").into(),
             extra_jvm_args: {
                 let user = core_lib::instance::split_jvm_args(&inst.jvm_args);
-                let mut a = core_lib::instance::default_jvm_args(cfg!(windows), ram_mb_eff, &user);
+                let mut a = core_lib::instance::default_jvm_args(cfg!(windows), java_major, &user);
                 a.extend(user);
                 a.extend(agent_arg.map(|arg| match &lan_map {
                     Some(m) => with_map(arg, m),

@@ -36,6 +36,7 @@ mod identify;
 mod names;
 mod need;
 mod plan;
+mod plan_update;
 mod resolve;
 mod stage;
 

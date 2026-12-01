@@ -57,6 +57,7 @@ export type InstanceArt = B.InstanceArt_Serialize;
 export type PackOrigin = B.PackOrigin;
 /** Mise à jour proposée pour un modpack installé depuis Modrinth. */
 export type ModpackUpdate = B.ModpackUpdate;
+export type ModpackVersion = B.ModpackVersion;
 /** Résumé d'une mise à jour appliquée : `kept` = fichiers du joueur gardés, `backup_id` pour l'annuler. */
 export type ModpackUpdateResult = B.ModpackUpdateResult;
 export type Invite = B.Invite_Serialize;
@@ -350,6 +351,8 @@ export interface Services {
   modpackUpdateApply(instanceId: string, versionId: string): Promise<ModpackUpdateResult>;
   /** Annule la mise à jour de `backupId` ; renvoie l'instance. */
   modpackUpdateUndo(instanceId: string, backupId: string): Promise<Instance>;
+  /** Versions du modpack compatibles avec l'instance, de la plus récente à la plus ancienne (la version installée porte `installed`). Échoue hors ligne. */
+  modpackVersions(instanceId: string): Promise<ModpackVersion[]>;
   modsRemove(instanceId: string, file: string): Promise<void>;
   modsAdd(instanceId: string, path: string): Promise<ModEntry>;
   /** Packs de ressources ou shaders de l'instance (fichiers .zip et dossiers). */

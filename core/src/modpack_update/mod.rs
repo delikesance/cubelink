@@ -2,6 +2,8 @@
 //!
 //! - [`check`] compare la version installée (`Instance.pack`) aux versions publiées compatibles avec l'instance
 //!   (même Minecraft, même loader) et renvoie la plus récente si elle est plus récente que l'installée.
+//! - [`versions`] liste toutes les versions compatibles (plus anciennes et pré-versions comprises) pour le menu
+//!   « Version du modpack » ; [`apply`] passe à l'une d'elles dans un sens comme dans l'autre.
 //! - [`apply`] compare l'ANCIEN et le NOUVEAU `.mrpack` (index et overrides) au contenu réel du disque :
 //!   un fichier du pack n'est remplacé ou retiré que s'il est encore identique à celui de l'ancien pack. Un fichier
 //!   que le joueur a modifié est gardé tel quel (décision : le joueur gagne, sans question) ; un fichier que le
@@ -56,6 +58,7 @@ mod duplicates;
 mod plan;
 mod state;
 mod undo;
+mod versions;
 pub use apply::*;
 use backup::*;
 pub use check::*;
@@ -64,6 +67,7 @@ use digest::*;
 use plan::*;
 use state::*;
 pub use undo::*;
+pub use versions::*;
 
 // ---------- Contrat (sérialisé vers l'interface) ----------
 
@@ -100,3 +104,5 @@ mod tests;
 mod tests_cf;
 #[cfg(test)]
 mod tests_record;
+#[cfg(test)]
+mod tests_versions;

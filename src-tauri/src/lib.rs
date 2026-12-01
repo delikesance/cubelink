@@ -14,6 +14,7 @@ pub mod commands_hearth;
 pub mod commands_identity;
 pub mod commands_host;
 pub mod commands_instances;
+pub mod commands_pack_versions;
 pub mod commands_packs;
 pub mod commands_join;
 pub mod join_progress;
@@ -119,6 +120,7 @@ macro_rules! commands {
             commands_browse::modpack_update_check,
             commands_browse::modpack_update_apply,
             commands_browse::modpack_update_undo,
+            commands_pack_versions::modpack_versions,
             commands_browse::mods_toggle,
             commands_browse::mods_remove,
             commands_browse::mods_add,

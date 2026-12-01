@@ -145,7 +145,7 @@ impl AppState {
     }
 
     /// L'instance existe ; son dossier de jeu.
-    fn instance_game_dir(&self, id: &str) -> Result<(Instance, PathBuf), String> {
+    pub(crate) fn instance_game_dir(&self, id: &str) -> Result<(Instance, PathBuf), String> {
         if !valid_id(id) {
             return Err("identifiant d'instance invalide".into());
         }
@@ -361,6 +361,9 @@ impl AppState {
         };
         if !valid_version_id(&pack.source, version_id) {
             return Err("identifiant de version invalide".into());
+        }
+        if version_id == pack.version_id {
+            return Err("Cette version du modpack est déjà installée.".into());
         }
         let _guard = PackUpdateGuard::take(instance_id)?;
         let tmp = self.paths.root.join("tmp").join(format!("modpack-update-{}", uuid_like()));
@@ -705,6 +708,8 @@ mod tests {
         st.instances.set_pack(&inst.id, Some(core_lib::types::PackOrigin { source: "modrinth".into(), project_id: "P".into(), version_id: "v1".into() })).unwrap();
         assert!(st.modpack_update_apply(&inst.id, "../x").await.unwrap_err().contains("invalide"));
         assert!(st.modpack_update_apply(&inst.id, "").await.unwrap_err().contains("invalide"));
+        // La version déjà installée : rien à faire (double clic, liste pas encore rechargée).
+        assert!(st.modpack_update_apply(&inst.id, "v1").await.unwrap_err().contains("déjà installée"));
         assert!(st.modpack_update_undo(&inst.id, "../x").await.is_err());
         // CurseForge : l'identifiant de version ne contient que des chiffres.
         st.instances.set_pack(&inst.id, Some(core_lib::types::PackOrigin { source: "curseforge".into(), project_id: "100".into(), version_id: "1".into() })).unwrap();

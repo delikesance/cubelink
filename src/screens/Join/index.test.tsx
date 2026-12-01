@@ -5,7 +5,8 @@ import { createFakeServices, FAKE_MANIFEST_HASH } from "../../services/fake";
 import type { Services } from "../../services";
 import type { TransferProgress } from "../../services/types";
 import { goBack as routerGoBack, resetHistory } from "../../app/router";
-import Join, { ramHint } from "./index";
+import Join from "./index";
+import { ramHint } from "./planFormat";
 
 afterEach(() => { cleanup(); resetHistory(); });
 

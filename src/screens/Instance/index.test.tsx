@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { ShellContext, type ShellContextValue } from "../../app/context";
 import { createFakeServices } from "../../services/fake";
 import type { Instance, LaunchLogEvent, LaunchState, Services } from "../../services";
-import { UNDO_MS } from "../Main/ModsPanel";
+import { UNDO_MS } from "../Main/modsFormat";
 import { isLinuxHost } from "../Main/SettingsDialog";
 import InstancePage from "./index";
 

@@ -4,14 +4,14 @@ import "./instance.css";
 import { useScreenTitle, useShell } from "../../app/context";
 import { errMsg, useLaunch } from "../../app/useLaunch";
 import { canInviteFrom, useHostState, useInvites } from "../../app/useInvites";
-import type { Instance, InstancePatch, Services } from "../../services";
+import type { Instance, InstancePatch } from "../../services";
 import { Button, IconButton, StatusDot } from "../../ui";
 import { Avatar, ThumbStrip, sourceLabel } from "../Main/ArtParts";
-import { clearArtCache, useArtImage } from "../Main/artImage";
+import { clearArtCache } from "../Main/artImage";
 import { ContextMenu, type MenuItem } from "../Main/ContextMenu";
 import { useContextMenu } from "../../app/useContextMenu";
 import { useModCheckGate } from "../../app/useModCheck";
-import { sessionsFrom } from "../Main/index";
+import { sessionsFrom } from "../Main/sessions";
 import { LogsPanel } from "../Main/LogsPanel";
 import { Modal } from "../Main/Modal";
 import { ModsPanel } from "../Main/ModsPanel";
@@ -20,67 +20,10 @@ import { PacksPanel } from "./PacksPanel";
 import { ICONS, Icon } from "../../ui";
 import { SettingsDialog } from "../Main/SettingsDialog";
 import { Viewer } from "../Main/Viewer";
-
-const LOADERS: Record<string, string> = { vanilla: "Vanilla", neoforge: "NeoForge", fabric: "Fabric", quilt: "Quilt", forge: "Forge" };
-const loaderLabel = (i: Instance) => LOADERS[i.loader.loader] ?? i.loader.loader;
-const modsLabel = (n: number) => `${n} mod${n > 1 ? "s" : ""}`;
-/** « Minecraft 1.21.1 · NeoForge 21.1.250 · 329 mods ». */
-const metaLine = (i: Instance) =>
-  [`Minecraft ${i.minecraft}`, `${loaderLabel(i)}${i.loader.loader !== "vanilla" && i.loader.version ? ` ${i.loader.version}` : ""}`, modsLabel(i.mod_count)].join(" · ");
-
-const clock = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
-};
-
-const TABS = [
-  { id: "apercu", label: "Aperçu" },
-  { id: "mods", label: "Mods" },
-  { id: "packs", label: "Packs & shaders" },
-  { id: "reglages", label: "Réglages" },
-  { id: "logs", label: "Logs" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
-
-/**
- * Bannière d'ambiance en haut de la page : première capture du pack (sinon son icône), floutée et estompée vers le fond.
- * Sans image : rien (le fond reste uni).
- */
-function Hero({ services, inst }: { services: Parameters<typeof useArtImage>[0]; inst: Instance }) {
-  const shot = useArtImage(services, inst.id, inst.art?.screenshots[0] ?? null, false, 1280);
-  const icon = useArtImage(services, inst.id, shot.status === "error" || !inst.art?.screenshots[0] ? inst.art?.icon : null, false);
-  const src = shot.status === "ready" ? shot.src : icon.status === "ready" ? icon.src : null;
-  if (!src) return null;
-  return (
-    <div className={`ipg-hero${shot.status === "ready" ? "" : " is-icon"}`} aria-hidden="true">
-      <img src={src} alt="" onError={shot.status === "ready" ? shot.markError : icon.markError} />
-    </div>
-  );
-}
-
-/**
- * Description complète du modpack (page Modrinth / CurseForge), HTML nettoyé côté Rust (ammonia) :
- * pas de script ni d'attribut d'événement, liens en target=_blank ouverts dans le navigateur par externalLinks.
- */
-function LongDescription({ services, id, project }: { services: Pick<Services, "instancesDescription">; id: string; project: string }) {
-  const [state, setState] = useState<{ html: string | null; error: boolean } | null>(null);
-  // Images de l'hébergeur introuvables (lien vers une page au lieu d'une image…) : masquées plutôt qu'une icône cassée.
-  const hideBroken = (e: React.SyntheticEvent<HTMLDivElement>) => { if (e.target instanceof HTMLImageElement) e.target.hidden = true; };
-  useEffect(() => {
-    let alive = true;
-    setState(null);
-    services.instancesDescription(id).then(
-      (html) => { if (alive) setState({ html, error: false }); },
-      () => { if (alive) setState({ html: null, error: true }); },
-    );
-    return () => { alive = false; };
-  }, [services, id, project]);
-  if (state && !state.html && !state.error) return null;
-  return state === null ? <p className="ipg-meta" role="status">Chargement de la description…</p>
-    : state.error ? <p className="ipg-meta" role="status">Description complète indisponible pour le moment (hors ligne ?).</p>
-    : <div className="ipg-prose" onErrorCapture={hideBroken} dangerouslySetInnerHTML={{ __html: state.html! }} />;
-}
+import { LongDescription } from "./LongDescription";
+import { Hero } from "./Hero";
+import { metaLine, clock, TABS } from "./instanceMeta";
+import type { TabId } from "./instanceMeta";
 
 type ArtKind = "lookup" | "banner" | "icon";
 type ArtMsg = { kind: "ok" | "error"; text: string } | null;
@@ -232,7 +175,6 @@ export default function InstancePage() {
     { key: "folder", label: "Ouvrir le dossier", icon: <Icon d={ICONS.folder} />, onSelect: () => { void run(() => services.instancesOpenFolder(id)); } },
     { key: "delete", label: "Supprimer", icon: <Icon d={ICONS.trash} />, danger: true, separator: true, onSelect: () => setConfirmDel(true) },
   ];
-
 
   return (
     <div className="ipg">

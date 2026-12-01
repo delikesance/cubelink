@@ -98,7 +98,7 @@ impl AppState {
     // --- modpack du groupe ------------------------------------------------------------------------------
 
     /// Empreinte du modpack d'une instance : mods et versions, sans le nom de l'instance.
-    async fn pack_pin_of(&self, instance_id: &str) -> Result<PackPin, String> {
+    pub(crate) async fn pack_pin_of(&self, instance_id: &str) -> Result<PackPin, String> {
         let inst = self.instances.get(instance_id).map_err(|e| user_msg(&e))?;
         let dir = self.instances.game_dir(instance_id).map_err(|e| user_msg(&e))?;
         let i2 = inst.clone();

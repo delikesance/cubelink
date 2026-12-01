@@ -48,6 +48,28 @@ async fn install(n: &Node, g: &GroupId, from: &Node) -> String {
     card.instance_id.unwrap()
 }
 
+/// Bob a déjà le même modpack dans une de ses instances : il est lié sans transfert ; une instance aux mods différents
+/// n'est pas retenue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn une_instance_identique_ici_est_liee_sans_transfert() {
+    let (da, db) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, b) = (Node::start(da.path(), "Alice").await, Node::start(db.path(), "Bob").await);
+    enable(&a);
+    enable(&b);
+    befriend(&a, &b).await;
+    let card = a.st.hearth_create("Les copains", &world(&a), None, vec![b.key()]).await.unwrap();
+    let g = GroupId::from_hex(&card.id).unwrap();
+    accept(&b, &g).await;
+    assert_eq!(b.st.hearth_pack_link_local(&card.id).await.unwrap(), None, "aucune instance ici");
+    let other = world(&b);
+    std::fs::write(b.st.instances.game_dir(&other).unwrap().join("mods/b.jar"), b"autre mod").unwrap();
+    assert_eq!(b.st.hearth_pack_link_local(&card.id).await.unwrap(), None, "mods différents : pas retenue");
+    let same = world(&b);
+    assert_eq!(b.st.hearth_pack_link_local(&card.id).await.unwrap().as_deref(), Some("Monde"));
+    assert_eq!(b.st.hearth.card(&g).unwrap().instance_id.as_deref(), Some(same.as_str()));
+    assert!(b.progress().is_empty(), "aucun transfert");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
 async fn installer_le_modpack_du_groupe_depuis_un_membre_en_ligne() {
     let (da, db, dc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

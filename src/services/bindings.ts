@@ -225,6 +225,8 @@ export const commands = {
 	hearthExportSolo: (id: string, versionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<HearthExport>("hearth_export_solo", { id, version_id: versionId }, options),
 	/**  Associe l'instance locale du modpack au groupe. */
 	hearthSetInstance: (id: string, instanceId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hearth_set_instance", { id, instance_id: instanceId }, options),
+	/**  Lie au groupe une de mes instances qui a déjà son modpack (même empreinte) ; rend son nom, ou `null` s'il faut le recevoir. */
+	hearthPackLinkLocal: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("hearth_pack_link_local", { id }, options),
 	/**  Cherche un membre en ligne qui a le modpack du groupe (`pack_missing`) et rend son plan de réception. */
 	hearthPackPlan: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HearthPackPlan_Serialize>("hearth_pack_plan", { id }, options),
 	/**  Reçoit le modpack du groupe depuis le membre `from` (plan montré, case de confiance), puis lie l'instance au groupe. */

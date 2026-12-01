@@ -157,6 +157,7 @@ macro_rules! commands {
             commands_hearth::hearth_play_from_version,
             commands_hearth::hearth_export_solo,
             commands_hearth::hearth_set_instance,
+            commands_hearth_pack::hearth_pack_link_local,
             commands_hearth_pack::hearth_pack_plan,
             commands_hearth_pack::hearth_pack_install,
             commands_hearth::hearth_add_member,

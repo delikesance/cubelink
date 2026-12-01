@@ -802,12 +802,6 @@ describe("Page du serveur", () => {
     expect(screen.queryByText(/Chat vocal/)).toBeNull();
   });
 
-  it("modpack absent : associer une instance locale", async () => {
-    const { services } = page({ id: "g1" }, { id: "g1", name: "Les copains", state: "pack_missing", can_host: false, instance_id: null });
-    fireEvent.click(await screen.findByRole("button", { name: /Utiliser Create: Aeronautics/ }));
-    await waitFor(() => expect(services.hearthCalls).toEqual([{ kind: "SetInstance", args: ["g1", "inst-aeronautics"] }]));
-    await screen.findByText("Personne ne joue");
-  });
 
   it("groupe inconnu : message et retour à l'accueil", async () => {
     const { navigate } = page({ id: "absent" });

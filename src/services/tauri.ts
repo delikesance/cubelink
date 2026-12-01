@@ -193,6 +193,7 @@ export function createTauriServices(): Services {
     hearthExportSolo: (id, versionId) => commands.hearthExportSolo(id, versionId ?? null),
     hearthUncleanChoice: (id, choice) => done(commands.hearthUncleanChoice(id, choice)),
     hearthSetInstance: (id, instanceId) => done(commands.hearthSetInstance(id, instanceId)),
+    hearthPackLinkLocal: (id) => commands.hearthPackLinkLocal(id),
     hearthPackPlan: (id) => commands.hearthPackPlan(id),
     hearthPackInstall: (id, from, manifestHash, acceptUnknown) => done(commands.hearthPackInstall(id, from, manifestHash, acceptUnknown)),
     hearthAddMember: (id, publicKey) => done(commands.hearthAddMember(id, publicKey)),

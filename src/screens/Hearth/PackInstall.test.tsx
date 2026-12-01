@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ShellContext, type ShellContextValue } from "../../app/context";
 import { createFakeServices, FAKE_MANIFEST_HASH } from "../../services/fake";
 import { HearthSection } from "./HearthSection";

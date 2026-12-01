@@ -1,5 +1,5 @@
 // Page d'un modpack (route `instance?id=…&tab=…`) : en-tête (jouer, amis sur le pack), onglets Aperçu · Mods · Packs & shaders · Réglages · Logs.
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import "./instance.css";
 import { useScreenTitle, useShell } from "../../app/context";
 import { errMsg, useLaunch } from "../../app/useLaunch";

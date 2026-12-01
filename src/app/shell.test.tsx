@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Shell, useScreenTitle } from "./shell";
-import { buildHash, navigate, parseHash, goBack, canGoBack, resetHistory, ROUTES } from "./router";
+import { buildHash, navigate, parseHash, goBack, resetHistory, ROUTES } from "./router";
 import { ShellContext, type ShellContextValue } from "./context";
 import { createFakeServices } from "../services/fake";
 import { resetFriendLink } from "./friendLink";

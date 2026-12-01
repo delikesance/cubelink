@@ -104,7 +104,7 @@ Le premier build Rust est long (plusieurs minutes) et le dossier `target/` peut 
 
 ### Vérifier son travail
 
-Du moins cher au plus cher, comme le fait la CI :
+Du moins cher au plus cher. La CI ne vérifie rien : tout se fait en local, avant d'ouvrir la PR.
 
 ```bash
 # Rapide, pendant qu'on code
@@ -112,10 +112,8 @@ cargo test -p cubelink-core --lib        # ou -p cubelink-p2p, -p cubelink, -p c
 npx tsc --noEmit
 npx vitest run src/chemin/du/fichier.test.tsx
 
-# Une fois, avant d'ouvrir la PR (c'est ce que lance la CI)
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-npx vitest run
+# Une fois, avant d'ouvrir la PR : tailles, doublons, code mort, format, clippy (Linux et Windows), tests
+bash scripts/verify.sh --pr
 ```
 
 Les scénarios Playwright (`npm run e2e`) et les tests Win32 de `host/tests/` ouvrent de vraies fenêtres : lance-les volontairement, un seul à la fois.
@@ -131,29 +129,30 @@ Cubelink est un projet jeune, ouvert, et il y a de la place pour tout le monde :
 - **Catalogues** : vérifier et compléter la couverture CurseForge (`core/src/providers/`).
 - **Interface** : états vides, messages d'erreur en langage courant, accessibilité. Le guide [`docs/ux-guidelines.md`](docs/ux-guidelines.md) liste les principes appliqués.
 - **Documentation** : traduction en anglais, captures d'écran, tutoriels.
-- **Réseau** : robustesse du hole punching, du transfert et de la reconnexion (`p2p/`). Lis d'abord [`docs/architecture.md`](docs/architecture.md), §3 et §4.
+- **Réseau** : robustesse du transfert et de la reconnexion (`p2p/`). Lis d'abord [`docs/architecture.md`](docs/architecture.md), §3 et §4.
 
 Pas sûr que ton idée rentre dans le projet ? Ouvre une issue pour en discuter avant de coder : c'est plus rapide pour tout le monde.
 
 ### Le flux, en quatre étapes
 
 1. **Une branche par sujet**, depuis `canary` : `git fetch && git switch -c <type>/<sujet-court> origin/canary`. Types : `feat`, `fix`, `chore`, `docs`, `refactor`.
-2. **Reste ciblé** : un changement = un sujet. Teste en local avec les commandes ci-dessus, puis lance une fois clippy, `cargo test --workspace` et `npx vitest run`.
+2. **Reste ciblé** : un changement = un sujet. Teste en local avec les commandes ci-dessus, puis lance une fois `bash scripts/verify.sh --pr`.
 3. **Ouvre une pull request vers `canary`** (jamais directement vers `main`). Titre et description **en français** : ce qui change, comment c'est vérifié, ce qui reste à faire.
 4. **Relecture et fusion** par le mainteneur. Pas de push forcé. Chaque fusion dans `canary` publie une pré-version de test ; `canary` est fusionnée dans `main` par le mainteneur au moment d'une release.
 
 ### Règles de la maison
 
-- **Pas de logique sans test** : un correctif de bug vient avec le test qui l'aurait attrapé. La CI exécute clippy en `-D warnings` et les tests Rust sous Windows et Linux, `tsc`, vitest, les E2E Playwright simulés, `cargo deny`, et un essai réel Linux non bloquant (`e2e/linux/` : liaisons par WebDriver, tray, autostart, instance unique).
+- **Pas de logique sans test** : un correctif de bug vient avec le test qui l'aurait attrapé.
+- **Simple d'abord** : fichiers de 400 lignes au plus, pas d'abstraction sans deuxième usage, pas de code mort ni de doublon. La liste complète est dans [`AGENTS.md`](AGENTS.md) et `scripts/verify.sh --pr` la fait respecter.
 - **Pas de réseau réel dans les tests** : Microsoft, Mojang et Modrinth sont simulés ; le P2P se teste entre deux nœuds locaux.
 - **Pas d'entrée réelle non plus** : un test ne pilote jamais la vraie souris, le vrai clavier ou le focus de ta machine ; on simule dans l'application.
 - **Touche peu aux fichiers partagés** (`Cargo.toml`, `Cargo.lock`, `package.json`, `core/src/types.rs`, `docs/contrats.md`) et mentionne-le dans la PR si tu le fais : ce sont eux qui créent des conflits.
 - **Vocabulaire sans jargon dans l'interface** : le joueur n'a pas à savoir ce qu'est un manifeste, un hash ou un relais.
 - **Sécurité d'abord** : tout ce qui touche à l'authentification, au transfert de fichiers entre amis ou à l'exécution du code d'un ami est relu avec une attention particulière. Pour une faille, évite de publier les détails d'exploitation dans une issue publique : contacte d'abord le mainteneur.
 
-### Contribuer avec Claude Code
+### Contribuer avec un agent
 
-Le dépôt est prêt pour les agents : [`CLAUDE.md`](CLAUDE.md) décrit le flux git, la boucle de vérification et les agents dédiés (`.claude/agents/`). Les règles ci-dessus s'appliquent de la même façon à une contribution assistée par IA : relis ce que tu soumets, et dis-le dans la PR.
+Le dépôt est prêt pour les agents : [`AGENTS.md`](AGENTS.md) contient toutes les règles (flux git, vérification, simplicité) ; `CLAUDE.md`, `.claude/` et `.agents/` n'ajoutent que ce qui est propre à Claude Code ou à Antigravity. Les règles ci-dessus s'appliquent de la même façon à une contribution assistée par IA : relis ce que tu soumets, et dis-le dans la PR.
 
 ## Feuille de route
 

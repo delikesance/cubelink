@@ -1,21 +1,22 @@
 ---
 name: cubelink-verify
-description: "Exécute la procédure de vérification officielle de Cubelink via scripts/verify.sh (--quick ou --full), inspecte le tampon .git/cubelink-verify.stamp et produit le rapport de validation obligatoire."
+description: "Avant de déclarer une tâche Cubelink terminée, de committer ou d'ouvrir une PR : lance scripts/verify.sh et rapporte la sortie réelle."
 ---
 
-# Cubelink Verify
+# cubelink-verify
 
-Utiliser cette skill avant de déclarer une tâche Cubelink terminée, avant un commit ou avant d'ouvrir une PR.
-Note : les anciens fichiers `.agents/workflows/*.md` sont obsolètes depuis le 19 octobre 2026 ; utiliser `/migrate-workflows` si d'anciens workflows doivent être convertis en skills ou en scripts `/run-workflow`.
+Avant d'écrire « terminé », de committer ou d'ouvrir une PR. Le contenu des modes est dans `AGENTS.md`, section « Vérification ».
 
-## Procédure
-1. Après une modification ciblée : exécuter `bash scripts/verify.sh --quick` (`tsc --noEmit`, `vitest run`, `cargo check -p <crate>` sur les crates modifiées).
-2. Avant commit final ou PR : exécuter `bash scripts/verify.sh --full` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `tsc --noEmit`, `vitest run`, `cargo deny check` si installé).
-3. Si le script affiche `déjà vert pour cet arbre` (tampon `.git/cubelink-verify.stamp`), citer cette ligne sans relancer inutilement.
-4. Ne jamais exécuter `host/tests/` ni `E2E_REAL*` dans ce flux sans accord explicite de l'utilisateur.
-5. En cas d'échec, rapporter la commande exacte et corriger uniquement le problème lié au chantier (ne jamais supprimer ou contourner un test).
+1. Pendant le travail : `bash scripts/verify.sh --quick`. Avant la PR : `bash scripts/verify.sh --pr`.
+2. « déjà vert pour cet arbre » : le tampon `.git/cubelink-verify.stamp` correspond à l'arbre actuel ; citer cette ligne, ne pas relancer.
+3. Jamais ici les scénarios `host/tests/` ni `E2E_REAL*` : ils ouvrent des fenêtres ou le jeu.
+4. Un échec se rapporte tel quel (commande, cause) ; ne jamais contourner, désactiver ni reformater un test étranger au chantier pour passer.
+5. Les fichiers non suivis ne sont couverts par la signature que par leur nom : le signaler si le script en liste.
 
-## Vérification finale
-- Commandes exactes exécutées et code de sortie.
-- Liste des fichiers modifiés (`git status -s` / `git diff --stat`).
-- Ce qui reste non vérifié (tests réels éventuels).
+## Rapport final (obligatoire)
+- Commandes lancées et leur code de sortie.
+- Fichiers modifiés (`git diff --stat`).
+- Tests ignorés et pourquoi ; risques restants.
+- Ce qui n'a pas été vérifié, tests réels compris : sans test réel, « non vérifiée en réel ».
+
+Interdit : « devrait fonctionner », « sans doute corrigé », toute affirmation « terminé » sans sortie de commande, diff ou tampon à l'appui.

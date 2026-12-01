@@ -165,7 +165,7 @@ Workspace Rust `core` (logique), `p2p` (réseau), `host` (la Scène, §6.1), `sr
 | Mise à jour automatique | fait | `src-tauri/src/commands_update.rs`, `scripts/make-latest-json.mjs` |
 | Paquets | `.msi` (updater) + `.msix` (Microsoft Store, `scripts/make-msix.ps1`), AppImage + `.rpm` (Linux, `scripts/rpm-smoke.sh`), Nix | `.github/workflows/release.yml`, `canary.yml`, `docs/release.md` |
 
-Tests : `npm test` (clippy `-D warnings`, `cargo test --workspace`, `tsc`, vitest) ; `npm run e2e` (Playwright, Windows seulement : 20 specs, `01` à `19` plus `05b`). Les specs `12`, `14`, `15` et `16` jouent sur le vrai jeu ou le vrai réseau (`E2E_REAL*`) et ne tournent pas dans la CI simulée.
+Tests : `AGENTS.md`, section « Vérification » ; `npm run e2e` (Playwright, Windows seulement). Les specs `12`, `14`, `15` et `16` jouent sur le vrai jeu ou le vrai réseau (`E2E_REAL*`).
 
 Refonte d'interface « clay doux » appliquée (fond `#131116`, accent cyan `#4FC3E8`) : tokens dans `src/styles/tokens.css` (polices Inter et Space Grotesk embarquées), composants dans `src/ui/`, écrans dans `src/screens/` ; le design Hearth la prolonge (`docs/hearth.md`).
 

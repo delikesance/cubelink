@@ -1,27 +1,20 @@
 ---
 trigger: always_on
-description: "Hygiène de contexte, gestion des quotas Gemini 4, boucles de vérification et migration des modèles au 30 novembre 2026."
+description: "Antigravity : hygiène de contexte, quotas et modèles autorisés. Les règles du projet sont dans AGENTS.md."
 ---
 
-# Hygiène de Contexte, Quotas & Vérification
+# Antigravity sur Cubelink
 
-## Boucle de vérification obligatoire
-- Toujours terminer chaque prompt de travail sur le code par une **commande exécutable de vérification** :
-  - Édition locale : `bash scripts/verify.sh --quick` (ou test ciblé `cargo test -p <crate> --lib <module>` / `npx vitest run <fichier>`).
-  - Fin de chantier / avant PR : `bash scripts/verify.sh --full`.
+Les règles du projet (code, simplicité, vérification, Git) sont dans `AGENTS.md` ; ce fichier ne garde que ce qui est propre à Antigravity.
 
-## Discipline de contexte et d'économie de quota
-- **`/plan` ou `/plan /grill-me`** : avant toute modification complexe ou multi-crates.
-- **`/btw <question>`** : pour les questions annexes en lecture seule sans polluer le fil principal.
-- **`/rewind` (CLI) ou Revert (App)** : immédiatement en cas d'impasse plutôt que d'empiler les essais ratés.
-- **`/compact <focus>`** : à chaque jalon franchi (fin d'exploration, fin d'un lot de tests).
-- **`/clear`** : entre deux tâches sans lien.
-- **`/context` et `/usage`** : pour surveiller la consommation tokens et quota.
-- **Seuil critique de cache** : traiter **150k–250k tokens** comme zone d'alerte de dégradation du cache ; éviter de laisser dormir une longue session > 60 s avant une micro-question ; ajuster `AGY_CLI_AUTO_COMPACT_OVERRIDE` (ex. `180000`) si besoin.
-- **Commandes coûteuses** : réserver `/boost`, `/swarm` et `/teamwork` aux cas qui le justifient réellement (fort impact quota).
-- **Benchmark A/B recommandé** : comparer `/usage` avant et après sur 3 tâches comparables entre `Orchestrator (Neon) + Hydrogen`, `Hydrogen` direct et `Neon` direct.
+## Contexte et quota
+- `/plan` avant toute modification complexe ou multi-crates ; `/btw <question>` pour une question annexe en lecture seule.
+- `/rewind` (CLI) ou Revert (App) dès une impasse, plutôt que d'empiler les essais ratés.
+- `/compact <focus>` à chaque jalon ; `/clear` entre deux tâches sans lien ; `/context` et `/usage` pour surveiller.
+- Au-delà de 150k à 250k tokens, le cache se dégrade : compacter ; ajuster `AGY_CLI_AUTO_COMPACT_OVERRIDE` (ex. `180000`) si besoin.
+- `/boost`, `/swarm` et `/teamwork` seulement quand le gain le justifie (fort impact quota).
 
-## Migration des modèles (échéance 30 novembre 2026)
-- Ne jamais utiliser `Argon`, `Gemini 3.8 Flash`, `GPT-OSS-120b` ni `Claude 4.6`.
-- Utiliser Gemini 4 (`Neon`, `Hydrogen`, `Carbon`) ou `Claude Sonnet/Opus 5.5` (plan payant).
-- Conformité ToS : passer uniquement par les voies officielles Antigravity (aucun proxy/wrapper OAuth tiers, risque 403 / suspension).
+## Modèles (depuis le 30 novembre 2026)
+- Autorisés : Gemini 4 (`Neon`, `Hydrogen`, `Carbon`), Claude Sonnet ou Opus 5.5.
+- Interdits : `Argon`, `Gemini 3.8 Flash`, `GPT-OSS-120b`, `Claude 4.6`.
+- Uniquement par les voies officielles d'Antigravity (aucun proxy ni wrapper OAuth tiers : risque 403 ou suspension).

@@ -1,0 +1,32 @@
+{
+  "path": [
+    "core",
+    "p2p",
+    "host",
+    "src-tauri/src",
+    "src-tauri/tests",
+    "src",
+    "e2e",
+    "scripts",
+    "tests-fixtures"
+  ],
+  "minLines": 30,
+  "minTokens": 100,
+  "threshold": 0,
+  "reporters": [
+    "console"
+  ],
+  "gitignore": true,
+  "ignore": [
+    "**/node_modules/**",
+    "**/target/**",
+    "**/dist/**",
+    "src/services/bindings.ts",
+    "**/*.json",
+    "**/*.md",
+    "**/*.txt",
+    "**/*.lock",
+    "**/*.map",
+    "core/resources/**"
+  ]
+}

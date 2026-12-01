@@ -167,11 +167,7 @@ impl Host {
     /// Le `Permit` renvoyé réserve un créneau de concurrence jusqu'à sa libération.
     pub fn authorize(self: &Arc<Self>, peer: &str, sha256: &str) -> Result<Permit> {
         self.check_peer(peer)?;
-        let file = self
-            .index
-            .get(sha256)
-            .ok_or_else(|| Error::NotFound("contenu absent du manifeste".into()))?
-            .clone();
+        let file = self.index.get(sha256).ok_or_else(|| Error::NotFound("contenu absent du manifeste".into()))?.clone();
         if file.size > self.limits.max_file_bytes {
             return Err(Error::Invalid(format!(
                 "fichier trop volumineux : {} octets (maximum : {})",
@@ -512,7 +508,11 @@ mod iroh_impl {
         }
 
         /// Comme [`Self::new`], avec la fréquence du ramasse-miettes (tests).
-        pub async fn with_gc(endpoint: Endpoint, store_dir: impl AsRef<Path>, gc_interval: std::time::Duration) -> Result<Self> {
+        pub async fn with_gc(
+            endpoint: Endpoint,
+            store_dir: impl AsRef<Path>,
+            gc_interval: std::time::Duration,
+        ) -> Result<Self> {
             let protected = Arc::new(Protected::default());
             let p = protected.clone();
             let add_protected: ProtectCb = Arc::new(move |live| {
@@ -733,7 +733,8 @@ mod iroh_impl {
         /// de groupe) : chaque requête va au premier hôte qui autorise le pair et sert le fichier demandé.
         pub fn handlers_multi(&self, hosts: HostsProvider) -> (ControlHandler, GatedBlobsHandler) {
             *lock(&self.protected.host) = Some(hosts.clone());
-            let control = ControlHandler { hosts: hosts.clone(), store: self.store.clone(), known: self.protected.known.clone() };
+            let control =
+                ControlHandler { hosts: hosts.clone(), store: self.store.clone(), known: self.protected.known.clone() };
             let blobs = GatedBlobsHandler { hosts, inner: BlobsProtocol::new(&self.store, None) };
             (control, blobs)
         }
@@ -867,7 +868,10 @@ mod iroh_impl {
                 let peer = peer.clone();
                 tokio::spawn(async move {
                     let mut sha = [0u8; 64];
-                    if !matches!(tokio::time::timeout(CONTROL_READ_TIMEOUT, recv.read_exact(&mut sha)).await, Ok(Ok(()))) {
+                    if !matches!(
+                        tokio::time::timeout(CONTROL_READ_TIMEOUT, recv.read_exact(&mut sha)).await,
+                        Ok(Ok(()))
+                    ) {
                         return;
                     }
                     let sha = String::from_utf8_lossy(&sha).into_owned();
@@ -937,10 +941,8 @@ mod iroh_impl {
             on_bytes: &(dyn Fn(u64) + Send + Sync),
             cancel: &AtomicBool,
         ) -> Result<()> {
-            let addr = lock(&self.peers)
-                .get(peer)
-                .cloned()
-                .ok_or_else(|| Error::Network(format!("pair inconnu : {peer}")))?;
+            let addr =
+                lock(&self.peers).get(peer).cloned().ok_or_else(|| Error::Network(format!("pair inconnu : {peer}")))?;
             if req.resume_from > req.size {
                 return Err(Error::Invalid("reprise hors bornes".into()));
             }
@@ -978,7 +980,13 @@ mod iroh_impl {
                 minecraft: "1.21.1".into(),
                 loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() },
                 java_major: 21,
-                files: vec![ManifestFile { path: "mods/a.jar".into(), size: good.len() as u64, sha256: sha.clone(), sha1: None, cf_fingerprint: None }],
+                files: vec![ManifestFile {
+                    path: "mods/a.jar".into(),
+                    size: good.len() as u64,
+                    sha256: sha.clone(),
+                    sha1: None,
+                    cf_fingerprint: None,
+                }],
             };
             let host = Host::new(
                 ServeIndex::from_manifest(&m, dir.path()).unwrap(),
@@ -1016,7 +1024,11 @@ mod iroh_impl {
             let solo = Host::new(idx1, Arc::new(AllowList(vec!["ami".into()])), ServeLimits::default());
             let group = Host::new(idx2, Arc::new(AllowList(vec!["membre".into()])), ServeLimits::default());
             let store = FsStore::load(d1.path().join("blobs")).await.unwrap();
-            let ctl = ControlHandler { hosts: Arc::new(move || vec![solo.clone(), group.clone()]), store, known: Arc::default() };
+            let ctl = ControlHandler {
+                hosts: Arc::new(move || vec![solo.clone(), group.clone()]),
+                store,
+                known: Arc::default(),
+            };
             assert!(ctl.answer("ami", &r1.sha256).await.is_ok());
             assert!(ctl.answer("membre", &r2.sha256).await.is_ok());
             assert!(ctl.answer("ami", &r2.sha256).await.is_err(), "l'ami n'obtient pas le modpack du groupe");
@@ -1040,7 +1052,13 @@ mod iroh_impl {
                 minecraft: "1.21.1".into(),
                 loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() },
                 java_major: 21,
-                files: vec![ManifestFile { path: "mods/a.jar".into(), size: data.len() as u64, sha256: sha.clone(), sha1: None, cf_fingerprint: None }],
+                files: vec![ManifestFile {
+                    path: "mods/a.jar".into(),
+                    size: data.len() as u64,
+                    sha256: sha.clone(),
+                    sha1: None,
+                    cf_fingerprint: None,
+                }],
             };
             let req = FetchRequest { sha256: sha, size: data.len() as u64, dest: dir.join("recu.jar"), resume_from: 0 };
             (ServeIndex::from_manifest(&m, dir).unwrap(), req)
@@ -1082,7 +1100,10 @@ mod iroh_impl {
         fn serve_dynamic(a: &IrohTransport, slot: &Slot) {
             let slot = slot.clone();
             let (control, blobs) = a.handlers_dynamic(Arc::new(move || lock(&slot).clone()));
-            let router = Router::builder(a.endpoint.clone()).accept(CONTROL_ALPN, control).accept(iroh_blobs::ALPN, blobs).spawn();
+            let router = Router::builder(a.endpoint.clone())
+                .accept(CONTROL_ALPN, control)
+                .accept(iroh_blobs::ALPN, blobs)
+                .spawn();
             *lock(&a.router) = Some(router);
         }
 
@@ -1171,9 +1192,12 @@ mod iroh_impl {
             let (ea, eb) = (ep(true).await, ep(false).await);
             let a = IrohTransport::new(ea, dir.path().join("a")).await.unwrap();
             let b = IrohTransport::new(eb.clone(), dir.path().join("b")).await.unwrap();
-            a.serve(Host::new(idx, Arc::new(AllowList(vec!["quelqu-un-d-autre".into()])), ServeLimits::default())).await.unwrap();
+            a.serve(Host::new(idx, Arc::new(AllowList(vec!["quelqu-un-d-autre".into()])), ServeLimits::default()))
+                .await
+                .unwrap();
             let conn = eb.connect(a.addr(), CONTROL_ALPN).await.unwrap();
-            let closed = tokio::time::timeout(Duration::from_secs(10), conn.closed()).await.expect("connexion non fermée");
+            let closed =
+                tokio::time::timeout(Duration::from_secs(10), conn.closed()).await.expect("connexion non fermée");
             assert!(format!("{closed:?}").contains("unauthorized"), "{closed:?}");
             let peer = b.add_peer(a.addr());
             assert!(b.fetch(&peer, &req, &|_| {}, &AtomicBool::new(false)).await.is_err());
@@ -1211,11 +1235,23 @@ pub(crate) mod tests {
         std::fs::create_dir_all(dir.path().join("mods")).unwrap();
         std::fs::write(dir.path().join("mods/a.jar"), b"aaa").unwrap();
         std::fs::write(dir.path().join("secret.txt"), b"secret").unwrap();
-        let m = manifest(vec![ManifestFile { path: "mods/a.jar".into(), size: 3, sha256: sha(b"aaa"), sha1: None, cf_fingerprint: None }]);
+        let m = manifest(vec![ManifestFile {
+            path: "mods/a.jar".into(),
+            size: 3,
+            sha256: sha(b"aaa"),
+            sha1: None,
+            cf_fingerprint: None,
+        }]);
         let idx = ServeIndex::from_manifest(&m, dir.path()).unwrap();
         assert!(idx.get(&sha(b"aaa")).is_some());
         assert!(idx.get(&sha(b"secret")).is_none());
-        let bad = manifest(vec![ManifestFile { path: "../x".into(), size: 1, sha256: sha(b"x"), sha1: None, cf_fingerprint: None }]);
+        let bad = manifest(vec![ManifestFile {
+            path: "../x".into(),
+            size: 1,
+            sha256: sha(b"x"),
+            sha1: None,
+            cf_fingerprint: None,
+        }]);
         assert!(ServeIndex::from_manifest(&bad, dir.path()).is_err());
     }
 
@@ -1251,7 +1287,13 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("mods")).unwrap();
         std::fs::write(dir.path().join("mods/a.jar"), data).unwrap();
-        let m = manifest(vec![ManifestFile { path: "mods/a.jar".into(), size: data.len() as u64, sha256: sha(data), sha1: None, cf_fingerprint: None }]);
+        let m = manifest(vec![ManifestFile {
+            path: "mods/a.jar".into(),
+            size: data.len() as u64,
+            sha256: sha(data),
+            sha1: None,
+            cf_fingerprint: None,
+        }]);
         let idx = ServeIndex::from_manifest(&m, dir.path()).unwrap();
         let host = Host::new(idx, Arc::new(AllowList(vec!["guest".into()])), ServeLimits::default());
         (dir, host, MemNetwork::new())

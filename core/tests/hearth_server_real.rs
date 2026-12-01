@@ -104,7 +104,12 @@ async fn run_loader(loader: Loader, root: &Path, cache: &Path) {
     assert!(!snap1.files.contains_key("session.lock"));
     if let Some(s0) = snap0 {
         let (diff, _) = changed_since(&s0, &world).expect("diff");
-        println!("[{name}] depuis l'instantané initial : +{} ~{} -{}", diff.added.len(), diff.modified.len(), diff.removed.len());
+        println!(
+            "[{name}] depuis l'instantané initial : +{} ~{} -{}",
+            diff.added.len(),
+            diff.modified.len(),
+            diff.removed.len()
+        );
     }
 
     // Un second point de reprise consécutif fonctionne aussi (la sauvegarde automatique a bien été rétablie).

@@ -22,7 +22,8 @@ pub fn free_space(path: &Path) -> Option<u64> {
         let mut available = 0u64;
         // SAFETY : `wide` est une chaîne terminée par zéro qui vit pendant l'appel ; les pointeurs de sortie inutiles sont nuls
         // (permis par l'API) et `available` est un entier valide.
-        let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
+        let ok =
+            unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
         (ok != 0).then_some(available)
     }
     #[cfg(not(windows))]

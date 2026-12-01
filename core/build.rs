@@ -22,7 +22,10 @@ fn embed_srg_tables() {
         }
     }
     items.sort();
-    let out = format!("/// (version Minecraft, table SRG) embarquées.\npub const SRG_TABLES: &[(&str, &str)] = &[\n{}];\n", items.concat());
+    let out = format!(
+        "/// (version Minecraft, table SRG) embarquées.\npub const SRG_TABLES: &[(&str, &str)] = &[\n{}];\n",
+        items.concat()
+    );
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("srg_tables.rs"), out).unwrap();
 }
 

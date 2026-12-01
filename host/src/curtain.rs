@@ -6,12 +6,12 @@
 
 use std::time::{Duration, Instant};
 
-use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use crate::flow::{bar_fraction, Content, Machine};
 use crate::progress::{Closer, Phase, Tracker};
+use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, Point, RadialGradient, SpreadMode, Stroke,
-    Transform,
+    Color, FillRule, GradientStop, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, Point, RadialGradient,
+    SpreadMode, Stroke, Transform,
 };
 
 // ---- tokens.css
@@ -36,7 +36,8 @@ const PIECE_SLAB: &str = "M172 76Q172 56 192 56L208 56Q228 56 228 76L228 92Q228 
 
 const BODY_SLAB_SMALL: &str = "M24 128Q24 108 44 108L104 108Q118 108 118 122L118 142Q118 164 140 164L160 164Q174 164 174 178L174 238Q174 258 154 258L44 258Q24 258 24 238Z";
 const PIECE_SMALL: &str = "M168 48Q168 28 188 28L212 28Q232 28 232 48L232 72Q232 92 212 92L188 92Q168 92 168 72Z";
-const PIECE_SLAB_SMALL: &str = "M168 72Q168 52 188 52L212 52Q232 52 232 72L232 96Q232 116 212 116L188 116Q168 116 168 96Z";
+const PIECE_SLAB_SMALL: &str =
+    "M168 72Q168 52 188 52L212 52Q232 52 232 72L232 96Q232 116 212 116L188 116Q168 116 168 96Z";
 
 /// Tout ce que montre le rideau.
 pub struct Model<'a> {
@@ -77,7 +78,14 @@ impl Frame {
     /// Tout ce que montre le rideau maintenant, a partir de l'etat de la Scene (une seule prise du verrou) : `t0` est l'apparition
     /// du rideau, `title` et `caption` ses textes fixes ; la phrase, la ligne rassurante et la barre viennent du suivi de
     /// `content` (fermeture de l'ancien jeu ou lancement du nouveau).
-    pub fn capture(machine: &Machine, closer: &mut Option<Closer>, tracker: &mut Option<Tracker>, title: &str, caption: &str, t0: Option<Instant>) -> Frame {
+    pub fn capture(
+        machine: &Machine,
+        closer: &mut Option<Closer>,
+        tracker: &mut Option<Tracker>,
+        title: &str,
+        caption: &str,
+        t0: Option<Instant>,
+    ) -> Frame {
         let now = Instant::now();
         let t = t0.map_or(0.0, |t0| now.saturating_duration_since(t0).as_secs_f32());
         let (cover, card) = machine.levels(now);
@@ -86,11 +94,25 @@ impl Frame {
             Some((sentence, note, raw)) => (sentence, note, bar_fraction(content, raw)),
             None => ("Un instant…", None, bar_fraction(Content::Wait, 0.0)),
         };
-        Frame { title: title.to_string(), caption: caption.to_string(), sentence: sentence.to_string(), note: note.map(str::to_string), fraction, t, cover, card, calm: machine.calm() }
+        Frame {
+            title: title.to_string(),
+            caption: caption.to_string(),
+            sentence: sentence.to_string(),
+            note: note.map(str::to_string),
+            fraction,
+            t,
+            cover,
+            card,
+            calm: machine.calm(),
+        }
     }
 
     /// Phrase, ligne rassurante et avancement brut du suivi correspondant a `content` ; `None` : rien a suivre.
-    fn progress(content: Content, closer: &mut Option<Closer>, tracker: &mut Option<Tracker>) -> Option<(&'static str, Option<&'static str>, f32)> {
+    fn progress(
+        content: Content,
+        closer: &mut Option<Closer>,
+        tracker: &mut Option<Tracker>,
+    ) -> Option<(&'static str, Option<&'static str>, f32)> {
         match content {
             Content::Wait => None,
             Content::Close => closer.as_mut().map(|c| {
@@ -120,7 +142,17 @@ impl Frame {
 
     /// Le modele a dessiner.
     pub fn model(&self) -> Model<'_> {
-        Model { title: &self.title, caption: &self.caption, sentence: &self.sentence, note: self.note.as_deref(), fraction: self.fraction, cover: self.cover, card: self.card, t: self.t, calm: self.calm }
+        Model {
+            title: &self.title,
+            caption: &self.caption,
+            sentence: &self.sentence,
+            note: self.note.as_deref(),
+            fraction: self.fraction,
+            cover: self.cover,
+            card: self.card,
+            t: self.t,
+            calm: self.calm,
+        }
     }
 }
 
@@ -415,7 +447,12 @@ impl Curtain {
         let k = width / 232.0; // cadre serre du composant : viewBox « 16 10 232 248 »
         let base = Transform::from_row(k, 0.0, 0.0, k, x - 16.0 * k, y - 10.0 * k).pre_translate(6.0, -12.0);
         let piece_t = base.pre_translate(lift.0, lift.1);
-        let stroke = Stroke { width: if small { 10.0 } else { 12.0 }, line_join: LineJoin::Round, line_cap: LineCap::Round, ..Stroke::default() };
+        let stroke = Stroke {
+            width: if small { 10.0 } else { 12.0 },
+            line_join: LineJoin::Round,
+            line_cap: LineCap::Round,
+            ..Stroke::default()
+        };
         (small, base, piece_t, stroke)
     }
 
@@ -431,7 +468,11 @@ impl Curtain {
     fn logo(&self, pm: &mut Pixmap, x: f32, y: f32, width: f32, lift: (f32, f32), alpha: f32) {
         let (small, base, piece_t, stroke) = Self::logo_xf(x, y, width, lift);
         let p = &self.paths;
-        let (bs, ps, pc) = if small { (&p.body_slab_small, &p.piece_slab_small, &p.piece_small) } else { (&p.body_slab, &p.piece_slab, &p.piece) };
+        let (bs, ps, pc) = if small {
+            (&p.body_slab_small, &p.piece_slab_small, &p.piece_small)
+        } else {
+            (&p.body_slab, &p.piece_slab, &p.piece)
+        };
         Self::draw_shape(pm, bs, ACCENT_EDGE, alpha, base, &stroke);
         Self::draw_shape(pm, ps, ACCENT_EDGE, alpha, piece_t, &stroke);
         Self::draw_shape(pm, &p.body, ACCENT, alpha, base, &stroke);
@@ -454,7 +495,8 @@ impl Curtain {
 
     /// Mise en page (pixels) pour une taille / echelle / opacite de carte.
     fn geo(w: u32, h: u32, scale: f32, card: f32) -> Geo {
-        let (logo_w, gap1, cap_h, gap2, title_h, gap3, bar_h, gap4, line_h, gap5, note_h) = (84.0, 26.0, 14.0, 8.0, 32.0, 30.0, 14.0, 16.0, 22.0, 6.0, 18.0);
+        let (logo_w, gap1, cap_h, gap2, title_h, gap3, bar_h, gap4, line_h, gap5, note_h) =
+            (84.0, 26.0, 14.0, 8.0, 32.0, 30.0, 14.0, 16.0, 22.0, 6.0, 18.0);
         let logo_h = logo_w * 248.0 / 232.0;
         let content = logo_h + gap1 + cap_h + gap2 + title_h + gap3 + bar_h + gap4 + line_h + gap5 + note_h;
         let fit = ((h as f32 - 48.0) / (content * scale)).clamp(0.6, 1.0);
@@ -624,7 +666,15 @@ impl Curtain {
 
     /// Barre de titre de la fenetre hote (36 px comme `.titlebar` du launcher) : logo a gauche, titre centre, trois boutons.
     /// `hover` : 0 reduire, 1 agrandir, 2 fermer.
-    pub fn render_titlebar(&mut self, title: &str, w: u32, h: u32, scale: f32, hover: Option<u8>, maximized: bool) -> Pixmap {
+    pub fn render_titlebar(
+        &mut self,
+        title: &str,
+        w: u32,
+        h: u32,
+        scale: f32,
+        hover: Option<u8>,
+        maximized: bool,
+    ) -> Pixmap {
         let mut pm = Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
         pm.fill(col(BG, 1.0));
         let (wf, hf) = (w as f32, h as f32);
@@ -718,7 +768,8 @@ fn apply_cover_into(scene: &Pixmap, out: &mut Pixmap, cover: f32, scale: f32) {
     let shadow = (28.0 * scale) as usize;
     let strip_a = 1.0 - ((c - 0.9) / 0.1).clamp(0.0, 1.0); // le liseré s'efface quand les panneaux se touchent
     let sh_a = 0.38 * strip_a;
-    let shadow_a: Vec<u8> = (0..shadow).map(|k| (sh_a * (1.0 - k as f32 / shadow as f32).powi(2) * 255.0) as u8).collect();
+    let shadow_a: Vec<u8> =
+        (0..shadow).map(|k| (sh_a * (1.0 - k as f32 / shadow as f32).powi(2) * 255.0) as u8).collect();
     let src = scene.data();
     let data = out.data_mut();
     for y in 0..h {

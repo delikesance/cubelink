@@ -19,7 +19,10 @@ use super::curtain_window::{self, TIMER_CURTAIN};
 use super::debug::dbg;
 use super::game_window::{self, FRAME_BITS, STRIP};
 use super::util::{hw, rect_differs, register_class, wide};
-use super::{guard_tick, on_reveal, Exposed, run_if, shared, watch, Shared, WM_APP_CURTAIN_ON, WM_APP_RAISE, WM_APP_REVEAL, WM_APP_SYNC};
+use super::{
+    guard_tick, on_reveal, run_if, shared, watch, Exposed, Shared, WM_APP_CURTAIN_ON, WM_APP_RAISE, WM_APP_REVEAL,
+    WM_APP_SYNC,
+};
 use crate::flow::{Cadence, Effect};
 
 /// Cree la zone du jeu (fenetre fille de la fenetre du launcher : cible des messages de l'API) et le rideau. Sur le fil du launcher.
@@ -29,7 +32,20 @@ pub(super) unsafe fn create(s: &Shared) -> Result<(), String> {
     register_class("CubelinkStage", Some(stage_proc), GetStockObject(BLACK_BRUSH) as isize);
     register_class("CubelinkCurtain", Some(curtain_proc), 0);
     let scls = wide("CubelinkStage");
-    let stage = CreateWindowExW(0, scls.as_ptr(), null(), WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 10, 10, parent, null_mut(), hinst, null());
+    let stage = CreateWindowExW(
+        0,
+        scls.as_ptr(),
+        null(),
+        WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+        0,
+        0,
+        10,
+        10,
+        parent,
+        null_mut(),
+        hinst,
+        null(),
+    );
     if stage.is_null() {
         return Err("CreateWindowExW (zone du jeu) a echoue".into());
     }
@@ -146,7 +162,13 @@ unsafe extern "system" fn curtain_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             curtain_window::finish_tick(s, hwnd, &todo);
             let t4 = t0.elapsed();
             if t4.as_millis() >= 30 {
-                dbg(&format!("battement lent : machine {} ms, effets {} ms, calage {} ms, dessin {} ms", t1.as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis(), (t4 - t3).as_millis()));
+                dbg(&format!(
+                    "battement lent : machine {} ms, effets {} ms, calage {} ms, dessin {} ms",
+                    t1.as_millis(),
+                    (t2 - t1).as_millis(),
+                    (t3 - t2).as_millis(),
+                    (t4 - t3).as_millis()
+                ));
             }
             // au repos : filet de securite lent (adoption tardive, styles reposes par le jeu) ; en animation : 16 ms ; ni animation ni
             // jeu : plus aucun reveil (relance par la fermeture du rideau / `watch`)
@@ -216,10 +238,21 @@ unsafe fn cover_exposed(s: &Shared) {
     let covering = IsWindowVisible(curtain) != 0;
     for w in wins {
         let g = hw(w);
-        let exposed = IsWindow(g) != 0 && IsWindowVisible(g) != 0 && GetWindow(g, GW_OWNER) as isize != s.parent && !MonitorFromWindow(g, MONITOR_DEFAULTTONULL).is_null();
+        let exposed = IsWindow(g) != 0
+            && IsWindowVisible(g) != 0
+            && GetWindow(g, GW_OWNER) as isize != s.parent
+            && !MonitorFromWindow(g, MONITOR_DEFAULTTONULL).is_null();
         if exposed && covering && !above(curtain, g) {
             let prev = GetWindow(g, GW_HWNDPREV);
-            SetWindowPos(curtain, if prev.is_null() { HWND_TOP } else { prev }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SetWindowPos(
+                curtain,
+                if prev.is_null() { HWND_TOP } else { prev },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
         let report = {
             let mut st = s.lock();
@@ -280,7 +313,8 @@ pub(super) unsafe fn on_moved(s: &Shared, hwnd: HWND) {
         let placed = st.machine.flow().placed() && !st.pose_pending && st.current == Some(h);
         // Pas encore posee, et le jeu lui a remis son cadre (il change ses attributs de fenetre pendant son demarrage) : il est
         // retire tout de suite, la ou elle est garee, et la pose attendra le calme (`guard::pose_waits`).
-        let reframed = !placed && st.adopted.contains(&h) && GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & FRAME_BITS != 0;
+        let reframed =
+            !placed && st.adopted.contains(&h) && GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & FRAME_BITS != 0;
         if reframed {
             st.reframed_at = Some(std::time::Instant::now());
             let closing = st.close_asked;
@@ -350,7 +384,8 @@ unsafe fn note_fullscreen(s: &Shared, g: HWND, moved: bool) {
             return;
         }
         let settled = st.fullscreen_at.is_none_or(|t| t.elapsed() >= FULLSCREEN_SETTLE);
-        let elsewhere = to_screen(s, st.view).is_none_or(|(x, y, w, h)| (r.left, r.top, r.right - r.left, r.bottom - r.top) != (x, y, w, h));
+        let elsewhere = to_screen(s, st.view)
+            .is_none_or(|(x, y, w, h)| (r.left, r.top, r.right - r.left, r.bottom - r.top) != (x, y, w, h));
         let on = match st.fullscreen {
             false => !caption && (topmost || (moved && settled && covers && elsewhere)),
             true => !caption,
@@ -364,7 +399,11 @@ unsafe fn note_fullscreen(s: &Shared, g: HWND, moved: bool) {
         on
     };
     let why = if topmost { "marque GLFW" } else { "fenetre a la taille de l'ecran" };
-    s.log(if on { format!("plein ecran demande par le jeu ({why}) : le launcher passe en plein ecran") } else { "plein ecran quitte par le jeu".to_string() });
+    s.log(if on {
+        format!("plein ecran demande par le jeu ({why}) : le launcher passe en plein ecran")
+    } else {
+        "plein ecran quitte par le jeu".to_string()
+    });
     s.emit(crate::HostEvent::Fullscreen(on));
 }
 
@@ -377,7 +416,8 @@ unsafe fn monitor_sized(g: HWND, r: &RECT) -> bool {
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(mon, &mut mi) != 0
-        && (mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top) == (r.right - r.left, r.bottom - r.top)
+        && (mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top)
+            == (r.right - r.left, r.bottom - r.top)
 }
 
 /// En plein ecran, GLFW REDUIT sa fenetre des qu'elle perd le focus (mesure : 26.2 Fabric, quand le launcher passe en plein
@@ -397,7 +437,11 @@ unsafe fn unminimize(s: &Shared, g: HWND) {
     }
     let (closing, panel, ours) = {
         let st = s.lock();
-        (st.close_asked, st.machine.panel_width() > 0, fg.is_null() || fg_pid == std::process::id() || st.pids.contains(&fg_pid))
+        (
+            st.close_asked,
+            st.machine.panel_width() > 0,
+            fg.is_null() || fg_pid == std::process::id() || st.pids.contains(&fg_pid),
+        )
     };
     if closing || !ours {
         return;
@@ -507,7 +551,14 @@ pub(super) unsafe fn sync(s: &Shared) {
     let (view, placed, cur, pw, applied, closing) = {
         let st = s.lock();
         // premiere pose en attente : la fenetre est garee hors ecran, rien ne la cale sur la zone
-        (st.view, st.machine.flow().placed() && !st.pose_pending, st.current, st.machine.panel_width(), st.region, st.close_asked)
+        (
+            st.view,
+            st.machine.flow().placed() && !st.pose_pending,
+            st.current,
+            st.machine.panel_width(),
+            st.region,
+            st.close_asked,
+        )
     };
     let Some((x, y, w, h)) = to_screen(s, view) else { return };
     let curtain = s.curtain();
@@ -546,7 +597,7 @@ pub(super) unsafe fn sync(s: &Shared) {
         let need_ex = ((ex & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW) != ex; // le jeu peut reposer ses styles (plein ecran)
         let need_owner = GetWindow(g, GW_OWNER) as isize != s.parent; // adoption incomplete (fil du jeu occupe)
         let need_style = style & FRAME_BITS != 0 || style & WS_POPUP == 0; // F11 : le jeu rend son cadre
-        // jamais apres une demande de fermeture : la fenetre se defait, ses styles ne sont plus a corriger
+                                                                           // jamais apres une demande de fermeture : la fenetre se defait, ses styles ne sont plus a corriger
         if !closing && (need_ex || need_owner || need_style || need_region) {
             game_window::request_fix(s, g as isize, s.parent, need_region.then_some((w, h, pw)));
         }

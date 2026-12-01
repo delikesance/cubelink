@@ -68,7 +68,10 @@ fn install(e: &Env, game: &Path, name: &str, sha: &str, path: &Path) {
 }
 
 fn instance(e: &Env, name: &str) -> (String, PathBuf) {
-    let i = e.instances.create(name, "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() }, 4096).unwrap();
+    let i = e
+        .instances
+        .create(name, "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() }, 4096)
+        .unwrap();
     let game = e.instances.game_dir(&i.id).unwrap();
     (i.id, game)
 }

@@ -124,9 +124,13 @@ impl Outbox {
     pub fn flush(&self, max: std::time::Duration) {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         // La file execute les taches dans l'ordre, apres avoir ecrit les lignes qui les precedent.
-        if self.tx.try_send(Job::Run(Box::new(move || {
-            let _ = tx.send(());
-        }))).is_ok() {
+        if self
+            .tx
+            .try_send(Job::Run(Box::new(move || {
+                let _ = tx.send(());
+            })))
+            .is_ok()
+        {
             let _ = rx.recv_timeout(max);
         }
     }
@@ -187,7 +191,10 @@ mod tests {
     fn ligne_horodatee_sur_une_seule_ligne() {
         assert_eq!(format_line(0, "launcher", "debut"), "1970-01-01 00:00:00.000Z [launcher] debut\n");
         // 2026-11-12 14:03:22.123 UTC
-        assert_eq!(format_line(1_794_492_202_123, "hote", "fenetre adoptee"), "2026-11-12 14:03:22.123Z [hote] fenetre adoptee\n");
+        assert_eq!(
+            format_line(1_794_492_202_123, "hote", "fenetre adoptee"),
+            "2026-11-12 14:03:22.123Z [hote] fenetre adoptee\n"
+        );
         // annee bissextile : 2024-02-29 23:59:59.999 UTC
         assert_eq!(format_line(1_709_251_199_999, "hote", "x"), "2024-02-29 23:59:59.999Z [hote] x\n");
         let l = format_line(0, "hote", "a\r\nb\tc\n");

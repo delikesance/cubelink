@@ -1,0 +1,5 @@
+# Style du dépôt : lignes de 120 colonnes, constructions courtes gardées sur une ligne.
+# Vérifié par scripts/verify.sh (cargo fmt --all --check).
+edition = "2021"
+max_width = 120
+use_small_heuristics = "Max"

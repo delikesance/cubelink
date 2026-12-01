@@ -59,7 +59,10 @@ fn check_image_url(url: &str, allow_loopback: bool) -> Result<()> {
         return Err(invalid("URL d'image refusée"));
     }
     let host = u.host_str().unwrap_or("").to_ascii_lowercase();
-    if allow_loopback && matches!(u.scheme(), "http" | "https") && matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
+    if allow_loopback
+        && matches!(u.scheme(), "http" | "https")
+        && matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+    {
         return Ok(());
     }
     if u.scheme() != "https" || !ART_HOSTS.contains(&host.as_str()) {
@@ -184,14 +187,21 @@ async fn remote_curseforge(p: &Providers, id: &str) -> Result<Remote> {
 /// Récupère l'art d'un projet et écrit les images dans `stage` (dossier vide, créé par l'appelant), sans dépasser
 /// `deadline`. Seul l'échec des métadonnées (y compris leur dépassement) est une erreur : une image refusée,
 /// inaccessible ou trop lente est ignorée, et à l'échéance on garde ce qui est déjà arrivé.
-pub async fn fetch_art(p: &Providers, source: BrowseSource, project_id: &str, stage: &Path, deadline: Instant) -> Result<InstanceArt> {
+pub async fn fetch_art(
+    p: &Providers,
+    source: BrowseSource,
+    project_id: &str,
+    stage: &Path,
+    deadline: Instant,
+) -> Result<InstanceArt> {
     let meta = async {
         match source {
             BrowseSource::Modrinth => remote_modrinth(p, project_id).await,
             BrowseSource::Curseforge => remote_curseforge(p, project_id).await,
         }
     };
-    let r = timeout_at(deadline, meta).await.map_err(|_| Error::Network("délai dépassé pour les métadonnées".into()))??;
+    let r =
+        timeout_at(deadline, meta).await.map_err(|_| Error::Network("délai dépassé pour les métadonnées".into()))??;
     // L'icône d'abord : c'est l'image la plus utile, elle ne doit pas attendre les captures.
     let icon = match &r.icon_url {
         Some(u) => match timeout_at(deadline, download_image(u, p.allow_loopback, stage, "icon")).await {
@@ -225,7 +235,12 @@ pub async fn fetch_art(p: &Providers, source: BrowseSource, project_id: &str, st
 /// noms de fichiers dans l'ordre d'affichage, numérotés sans trou (`shot-1`, `shot-2`…). Une capture introuvable
 /// est remplacée par la suivante de la galerie (au plus `2 * MAX_SCREENSHOTS` tentatives). À l'échéance, les
 /// téléchargements en cours sont abandonnés et seules les captures complètes sont gardées.
-async fn download_screenshots(urls: &[(String, Option<String>)], allow_loopback: bool, stage: &Path, deadline: Instant) -> Vec<String> {
+async fn download_screenshots(
+    urls: &[(String, Option<String>)],
+    allow_loopback: bool,
+    stage: &Path,
+    deadline: Instant,
+) -> Vec<String> {
     // Le nom (`shot-<rang>`) est fixé d'avance : pas de collision entre téléchargements parallèles.
     let mut stream = futures_util::stream::iter(urls.iter().take(2 * MAX_SCREENSHOTS).cloned().enumerate())
         // URL possédées : un `&String` dans le future le rendait non `Send` pour le compilateur (commande Tauri async).
@@ -314,7 +329,12 @@ fn clean_stages_older_than(art_dir: &Path, max_age: Duration) {
         if !e.file_name().to_string_lossy().starts_with("art.tmp") {
             continue;
         }
-        let stale = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > max_age);
+        let stale = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > max_age);
         if stale {
             let _ = std::fs::remove_dir_all(e.path());
         }
@@ -322,7 +342,13 @@ fn clean_stages_older_than(art_dir: &Path, max_age: Duration) {
 }
 
 /// Récupère l'art et remplace entièrement le dossier `art/` de l'instance, puis met à jour `instance.json`.
-pub async fn apply_art(p: &Providers, store: &InstanceStore, instance_id: &str, source: BrowseSource, project_id: &str) -> Result<Instance> {
+pub async fn apply_art(
+    p: &Providers,
+    store: &InstanceStore,
+    instance_id: &str,
+    source: BrowseSource,
+    project_id: &str,
+) -> Result<Instance> {
     apply_art_within(p, store, instance_id, source, project_id, FETCH_BUDGET).await
 }
 
@@ -355,7 +381,13 @@ async fn apply_art_within(
 
 /// Meilleur effort (installation d'un modpack) : ne renvoie jamais d'erreur, journalise l'échec et
 /// rend l'instance inchangée. Borné dans le temps par `FETCH_BUDGET` ; au dépassement, l'art déjà reçu est appliqué.
-pub async fn try_apply_art(p: &Providers, store: &InstanceStore, instance: Instance, source: BrowseSource, project_id: &str) -> Instance {
+pub async fn try_apply_art(
+    p: &Providers,
+    store: &InstanceStore,
+    instance: Instance,
+    source: BrowseSource,
+    project_id: &str,
+) -> Instance {
     try_apply_art_within(p, store, instance, source, project_id, FETCH_BUDGET).await
 }
 
@@ -434,7 +466,9 @@ pub async fn lookup_modpack(p: &Providers, name: &str, exact: bool) -> Result<(B
     }
     match first_err {
         Some(e) => Err(e),
-        None => Err(Error::NotFound(format!("Aucun modpack correspondant à « {name} » trouvé. Choisis une image à la main."))),
+        None => Err(Error::NotFound(format!(
+            "Aucun modpack correspondant à « {name} » trouvé. Choisis une image à la main."
+        ))),
     }
 }
 
@@ -460,7 +494,8 @@ pub async fn lookup_and_apply(p: &Providers, store: &InstanceStore, instance_id:
 // ---------- Lecture et choix manuel ----------
 
 fn check_file_name(file: &str) -> Result<()> {
-    if file.is_empty() || file.len() > 64 || file == "." || file.contains("..") || file.contains(['/', '\\', ':', '\0']) {
+    if file.is_empty() || file.len() > 64 || file == "." || file.contains("..") || file.contains(['/', '\\', ':', '\0'])
+    {
         return Err(invalid("nom de fichier d'illustration invalide"));
     }
     Ok(())
@@ -509,11 +544,8 @@ pub fn make_thumbnail(bytes: &[u8], max: u32) -> Option<(&'static str, Vec<u8>)>
 
 /// Empreinte d'invalidation d'un fichier source : taille + date de modification (ns).
 fn source_stamp(meta: &std::fs::Metadata) -> String {
-    let ns = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
+    let ns =
+        meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
     format!("{}-{ns}", meta.len())
 }
 
@@ -575,8 +607,17 @@ pub fn image_data_url_sized(store: &InstanceStore, instance_id: &str, file: &str
                     // Un `.tmp` récent est l'écriture en cours d'un appel concurrent : on n'y touche pas ; un vieux est
                     // le reste d'un arrêt brutal.
                     let tmp_in_progress = n.ends_with(".tmp")
-                        && !e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > STALE_STAGE);
-                    if n.starts_with(&prefix) && !tmp_in_progress && n != format!("{cached}.jpg") && n != format!("{cached}.png") {
+                        && !e
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .and_then(|t| t.elapsed().ok())
+                            .is_some_and(|age| age > STALE_STAGE);
+                    if n.starts_with(&prefix)
+                        && !tmp_in_progress
+                        && n != format!("{cached}.jpg")
+                        && n != format!("{cached}.png")
+                    {
                         let _ = std::fs::remove_file(e.path());
                     }
                 }
@@ -691,7 +732,9 @@ fn drop_empty_blocks(html: &str) -> String {
                 out = out.replace(&format!("<{tag}>{inner}</{tag}>"), "");
             }
         }
-        if out.len() == before { return out; }
+        if out.len() == before {
+            return out;
+        }
     }
 }
 
@@ -699,7 +742,10 @@ fn drop_empty_blocks(html: &str) -> String {
 fn markdown_to_html(md: &str) -> String {
     use pulldown_cmark::{Options, Parser};
     let mut out = String::new();
-    pulldown_cmark::html::push_html(&mut out, Parser::new_ext(md, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH));
+    pulldown_cmark::html::push_html(
+        &mut out,
+        Parser::new_ext(md, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH),
+    );
     out
 }
 
@@ -736,7 +782,11 @@ pub async fn instance_description(p: &Providers, store: &InstanceStore, instance
     let dir = store.art_dir(instance_id)?;
     let path = dir.join(DESCRIPTION_FILE);
     let cached = std::fs::read_to_string(&path).ok();
-    let fresh = std::fs::metadata(&path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age < DESCRIPTION_TTL);
+    let fresh = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < DESCRIPTION_TTL);
     if let (Some(c), true) = (&cached, fresh) {
         return Ok(Some(c.clone()));
     }
@@ -763,7 +813,9 @@ mod description_tests {
 
     #[test]
     fn nettoyage_garde_le_centrage_et_rien_d_autre_dans_style() {
-        let h = sanitize_description(r#"<p style="text-align: center; background: url(https://e.vil/x)">a</p><div align="center">b</div>"#);
+        let h = sanitize_description(
+            r#"<p style="text-align: center; background: url(https://e.vil/x)">a</p><div align="center">b</div>"#,
+        );
         assert!(h.contains("text-align"), "{h}");
         assert!(!h.contains("background") && !h.contains("e.vil"), "{h}");
         assert!(h.contains(r#"align="center""#), "{h}");
@@ -771,22 +823,34 @@ mod description_tests {
 
     #[test]
     fn nettoyage_retire_les_blocs_vides() {
-        let h = sanitize_description(r#"<p>a</p><p>&nbsp;</p><h2><span style="color:red">&nbsp;</span></h2><p><br></p><p>b</p>"#);
+        let h = sanitize_description(
+            r#"<p>a</p><p>&nbsp;</p><h2><span style="color:red">&nbsp;</span></h2><p><br></p><p>b</p>"#,
+        );
         assert_eq!(h, "<p>a</p><p>b</p>");
     }
 
     #[test]
     fn nettoyage_retire_le_dangereux_et_garde_la_mise_en_forme() {
-        let h = sanitize_description(r#"<h2>Titre</h2><p onclick="x()">Texte <b>gras</b></p><script>alert(1)</script><iframe src="https://e.vil"></iframe><a href="javascript:alert(1)">j</a><a href="https://modrinth.com">ok</a><img src="https://cdn.modrinth.com/a.png" onerror="x()">"#);
+        let h = sanitize_description(
+            r#"<h2>Titre</h2><p onclick="x()">Texte <b>gras</b></p><script>alert(1)</script><iframe src="https://e.vil"></iframe><a href="javascript:alert(1)">j</a><a href="https://modrinth.com">ok</a><img src="https://cdn.modrinth.com/a.png" onerror="x()">"#,
+        );
         assert!(h.contains("<h2>Titre</h2>") && h.contains("<b>gras</b>"));
-        assert!(!h.contains("script") && !h.contains("iframe") && !h.contains("onclick") && !h.contains("onerror") && !h.contains("javascript"));
+        assert!(
+            !h.contains("script")
+                && !h.contains("iframe")
+                && !h.contains("onclick")
+                && !h.contains("onerror")
+                && !h.contains("javascript")
+        );
         assert!(h.contains(r#"href="https://modrinth.com""#) && h.contains(r#"target="_blank""#));
         assert!(h.contains(r#"src="https://cdn.modrinth.com/a.png""#));
     }
 
     #[test]
     fn markdown_devient_html() {
-        let h = sanitize_description(&markdown_to_html("# Pack\n\n**Fort** et [lien](https://x.org)\n\n<center>ok</center>"));
+        let h = sanitize_description(&markdown_to_html(
+            "# Pack\n\n**Fort** et [lien](https://x.org)\n\n<center>ok</center>",
+        ));
         assert!(h.contains("<h1>Pack</h1>") && h.contains("<strong>Fort</strong>") && h.contains("https://x.org"));
     }
 }
@@ -815,38 +879,56 @@ mod tests {
     fn store() -> (tempfile::TempDir, InstanceStore, Instance) {
         let t = tempfile::tempdir().unwrap();
         let s = InstanceStore::new(t.path().join("instances"));
-        let i = s
-            .create("Mon Pack", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.1".into() }, 2048)
-            .unwrap();
+        let i =
+            s.create("Mon Pack", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.1".into() }, 2048).unwrap();
         (t, s, i)
     }
 
     /// Aucun dossier de préparation `art.tmp*` à côté de `art/`.
     fn no_stage_left(art_dir: &Path) -> bool {
-        std::fs::read_dir(art_dir.parent().unwrap()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("art.tmp"))
+        std::fs::read_dir(art_dir.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .all(|e| !e.file_name().to_string_lossy().starts_with("art.tmp"))
     }
 
     /// Sert `body` sur `p` après `delay_ms` millisecondes.
     async fn serve_slow(s: &MockServer, p: &str, body: &[u8], delay_ms: u64) {
         Mock::given(method("GET"))
             .and(path(p.to_string()))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()).set_delay(Duration::from_millis(delay_ms)))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_bytes(body.to_vec()).set_delay(Duration::from_millis(delay_ms)),
+            )
             .mount(s)
             .await;
     }
 
     /// Projet Modrinth `id` avec une icône (`/img/icon`) et `n` captures `/img/0`…
     async fn project_with_shots(mr: &MockServer, id: &str, n: usize) {
-        let gallery: Vec<_> = (0..n).map(|k| json!({"url": format!("{}/img/{k}", mr.uri()), "featured": false, "ordering": k})).collect();
-        modrinth_project(mr, id, json!({"id": id, "title": "T", "icon_url": format!("{}/img/icon", mr.uri()), "gallery": gallery})).await;
+        let gallery: Vec<_> =
+            (0..n).map(|k| json!({"url": format!("{}/img/{k}", mr.uri()), "featured": false, "ordering": k})).collect();
+        modrinth_project(
+            mr,
+            id,
+            json!({"id": id, "title": "T", "icon_url": format!("{}/img/icon", mr.uri()), "gallery": gallery}),
+        )
+        .await;
     }
 
     async fn serve(s: &MockServer, p: &str, body: &[u8]) {
-        Mock::given(method("GET")).and(path(p.to_string())).respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec())).mount(s).await;
+        Mock::given(method("GET"))
+            .and(path(p.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()))
+            .mount(s)
+            .await;
     }
 
     async fn modrinth_project(mr: &MockServer, id: &str, body: serde_json::Value) {
-        Mock::given(method("GET")).and(path(format!("/v2/project/{id}"))).respond_with(ResponseTemplate::new(200).set_body_json(body)).mount(mr).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v2/project/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(mr)
+            .await;
     }
 
     #[test]
@@ -899,7 +981,10 @@ mod tests {
         let p = providers(&mr, &cf, true);
         let u = apply_art(&p, &s, &i.id, BrowseSource::Modrinth, "P1").await.unwrap();
         let a = u.art.unwrap();
-        assert_eq!((a.source.as_str(), a.title.as_str(), a.author.as_str(), a.summary.as_str()), ("modrinth", "Mon Pack", "alice", "résumé"));
+        assert_eq!(
+            (a.source.as_str(), a.title.as_str(), a.author.as_str(), a.summary.as_str()),
+            ("modrinth", "Mon Pack", "alice", "résumé")
+        );
         assert_eq!(a.color.as_deref(), Some("#00aabb"));
         assert_eq!(a.icon.as_deref(), Some("icon.png"));
         // featured d'abord, puis ordering croissant.
@@ -941,12 +1026,17 @@ mod tests {
         serve(&mr, "/img/big", &big).await;
         serve(&mr, "/img/ok", PNG).await;
         let (_t, s, i) = store();
-        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P2").await.unwrap().art.unwrap();
+        let a =
+            apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P2").await.unwrap().art.unwrap();
         assert_eq!(a.icon, None);
         assert_eq!(a.color, None);
         assert_eq!(a.author, "");
         assert_eq!(a.screenshots, vec!["shot-1.png"]);
-        let names: Vec<_> = std::fs::read_dir(s.art_dir(&i.id).unwrap()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = std::fs::read_dir(s.art_dir(&i.id).unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, vec!["shot-1.png"], "aucun résidu (tmp, image refusée)");
     }
 
@@ -956,7 +1046,8 @@ mod tests {
         modrinth_project(&mr, "P3", json!({"id": "P3", "title": "T", "icon_url": format!("{}/img/i", mr.uri())})).await;
         serve(&mr, "/img/i", PNG).await;
         let (_t, s, i) = store();
-        let a = apply_art(&providers(&mr, &cf, false), &s, &i.id, BrowseSource::Modrinth, "P3").await.unwrap().art.unwrap();
+        let a =
+            apply_art(&providers(&mr, &cf, false), &s, &i.id, BrowseSource::Modrinth, "P3").await.unwrap().art.unwrap();
         assert_eq!(a.icon, None);
     }
 
@@ -977,8 +1068,15 @@ mod tests {
         serve(&cf, "/cdn/s1", JPG).await;
         serve(&cf, "/cdn/s2", PNG).await;
         let (_t, s, i) = store();
-        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Curseforge, "42").await.unwrap().art.unwrap();
-        assert_eq!((a.source.as_str(), a.title.as_str(), a.author.as_str(), a.summary.as_str()), ("curseforge", "CF Pack", "zed", "sum"));
+        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Curseforge, "42")
+            .await
+            .unwrap()
+            .art
+            .unwrap();
+        assert_eq!(
+            (a.source.as_str(), a.title.as_str(), a.author.as_str(), a.summary.as_str()),
+            ("curseforge", "CF Pack", "zed", "sum")
+        );
         assert_eq!(a.color, None);
         assert_eq!(a.icon.as_deref(), Some("icon.png"));
         assert_eq!(a.screenshots, vec!["shot-1.jpg", "shot-2.png"]);
@@ -988,13 +1086,15 @@ mod tests {
     #[tokio::test]
     async fn at_most_six_screenshots() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        let gallery: Vec<_> = (0..9).map(|n| json!({"url": format!("{}/img/{n}", mr.uri()), "featured": false, "ordering": n})).collect();
+        let gallery: Vec<_> =
+            (0..9).map(|n| json!({"url": format!("{}/img/{n}", mr.uri()), "featured": false, "ordering": n})).collect();
         modrinth_project(&mr, "P4", json!({"id": "P4", "title": "T", "gallery": gallery})).await;
         for n in 0..9 {
             serve(&mr, &format!("/img/{n}"), PNG).await;
         }
         let (_t, s, i) = store();
-        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P4").await.unwrap().art.unwrap();
+        let a =
+            apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P4").await.unwrap().art.unwrap();
         assert_eq!(a.screenshots.len(), 6);
     }
 
@@ -1014,7 +1114,8 @@ mod tests {
         serve(&mr, "/img/a_350", PNG).await;
         serve(&mr, "/img/b_350", PNG).await; // original de la 2e introuvable : version réduite
         let (_t, s, i) = store();
-        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P5").await.unwrap().art.unwrap();
+        let a =
+            apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P5").await.unwrap().art.unwrap();
         assert_eq!(a.screenshots, vec!["shot-1.jpg", "shot-2.png"]);
     }
 
@@ -1028,9 +1129,14 @@ mod tests {
             serve(&mr, &format!("/img/{k}"), PNG).await;
         }
         let (_t, s, i) = store();
-        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P12").await.unwrap().art.unwrap();
+        let a =
+            apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P12").await.unwrap().art.unwrap();
         assert_eq!(a.screenshots.len(), MAX_SCREENSHOTS);
-        let on_disk = std::fs::read_dir(s.art_dir(&i.id).unwrap()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("shot-")).count();
+        let on_disk = std::fs::read_dir(s.art_dir(&i.id).unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("shot-"))
+            .count();
         assert_eq!(on_disk, MAX_SCREENSHOTS);
     }
 
@@ -1049,14 +1155,16 @@ mod tests {
         let (_t, s, i) = store();
         let p = providers(&mr, &cf, true);
         let t0 = std::time::Instant::now();
-        let u = apply_art_within(&p, &s, &i.id, BrowseSource::Modrinth, "P6", Duration::from_millis(800)).await.unwrap();
+        let u =
+            apply_art_within(&p, &s, &i.id, BrowseSource::Modrinth, "P6", Duration::from_millis(800)).await.unwrap();
         assert!(t0.elapsed() < Duration::from_secs(3), "l'échéance coupe les captures lentes");
         let a = u.art.unwrap();
         assert_eq!(a.icon.as_deref(), Some("icon.png"));
         // Les captures arrivées sont appliquées, dans l'ordre, numérotées sans trou.
         assert_eq!(a.screenshots, vec!["shot-1.png", "shot-2.jpg"]);
         let dir = s.art_dir(&i.id).unwrap();
-        let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut names: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names, vec!["icon.png", "shot-1.png", "shot-2.jpg"], "aucun résidu");
         assert!(no_stage_left(&dir));
@@ -1072,7 +1180,15 @@ mod tests {
             serve_slow(&mr, &format!("/img/{k}"), PNG, 30_000).await;
         }
         let (_t, s, i) = store();
-        let out = try_apply_art_within(&providers(&mr, &cf, true), &s, i.clone(), BrowseSource::Modrinth, "P7", Duration::from_millis(600)).await;
+        let out = try_apply_art_within(
+            &providers(&mr, &cf, true),
+            &s,
+            i.clone(),
+            BrowseSource::Modrinth,
+            "P7",
+            Duration::from_millis(600),
+        )
+        .await;
         let a = out.art.expect("l'art partiel est appliqué, l'instance n'est pas rendue inchangée");
         assert_eq!(a.icon.as_deref(), Some("icon.png"));
         assert!(a.screenshots.is_empty());
@@ -1088,7 +1204,8 @@ mod tests {
         }
         let (_t, s, i) = store();
         let t0 = std::time::Instant::now();
-        let a = apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P8").await.unwrap().art.unwrap();
+        let a =
+            apply_art(&providers(&mr, &cf, true), &s, &i.id, BrowseSource::Modrinth, "P8").await.unwrap().art.unwrap();
         let took = t0.elapsed();
         assert_eq!(a.screenshots.len(), 6);
         // 6 × 300 ms en série = 1,8 s ; par paquets de 3 : environ 600 ms.
@@ -1098,10 +1215,15 @@ mod tests {
     #[tokio::test]
     async fn metadata_timeout_is_an_error_without_leftovers() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10))).mount(&mr).await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
+            .mount(&mr)
+            .await;
         let (_t, s, i) = store();
         let p = providers(&mr, &cf, true);
-        assert!(apply_art_within(&p, &s, &i.id, BrowseSource::Modrinth, "P9", Duration::from_millis(300)).await.is_err());
+        assert!(apply_art_within(&p, &s, &i.id, BrowseSource::Modrinth, "P9", Duration::from_millis(300))
+            .await
+            .is_err());
         assert!(!s.art_dir(&i.id).unwrap().exists() && no_stage_left(&s.art_dir(&i.id).unwrap()));
     }
 
@@ -1116,7 +1238,9 @@ mod tests {
         let p = providers(&mr, &cf, true);
         let dir = s.art_dir(&i.id).unwrap();
         // L'appelant abandonne le future en plein téléchargement : le garde nettoie.
-        let r = tokio::time::timeout(Duration::from_millis(500), apply_art(&p, &s, &i.id, BrowseSource::Modrinth, "P10")).await;
+        let r =
+            tokio::time::timeout(Duration::from_millis(500), apply_art(&p, &s, &i.id, BrowseSource::Modrinth, "P10"))
+                .await;
         assert!(r.is_err());
         assert!(no_stage_left(&dir) && !dir.exists());
         assert_eq!(s.get(&i.id).unwrap().art, None);
@@ -1139,7 +1263,8 @@ mod tests {
         assert!(a.is_ok() && b.is_ok(), "{a:?} / {b:?}");
         let dir = s.art_dir(&i.id).unwrap();
         assert!(no_stage_left(&dir));
-        let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut names: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names, vec!["icon.png", "shot-1.png", "shot-2.png", "shot-3.png", "shot-4.png"]);
         assert_eq!(s.get(&i.id).unwrap().art.unwrap().screenshots.len(), 4);
@@ -1193,13 +1318,22 @@ mod tests {
                 {"project_id": "B", "slug": "b", "title": "mon-pack", "author": "x"}], "total_hits": 2})))
             .mount(&mr)
             .await;
-        Mock::given(method("GET")).and(path("/v1/mods/search")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []}))).mount(&cf).await;
+        Mock::given(method("GET"))
+            .and(path("/v1/mods/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+            .mount(&cf)
+            .await;
         let p = providers(&mr, &cf, true);
         assert_eq!(lookup_modpack(&p, "Mon Pack", false).await.unwrap(), (BrowseSource::Modrinth, "B".to_string()));
         // Contenant : « Mon Pack Deluxe Edition » contient « Mon Pack Deluxe ».
-        assert_eq!(lookup_modpack(&p, "Mon Pack Deluxe", false).await.unwrap(), (BrowseSource::Modrinth, "A".to_string()));
+        assert_eq!(
+            lookup_modpack(&p, "Mon Pack Deluxe", false).await.unwrap(),
+            (BrowseSource::Modrinth, "A".to_string())
+        );
         match lookup_modpack(&p, "Totalement Autre", false).await.unwrap_err() {
-            Error::NotFound(m) => assert_eq!(m, "Aucun modpack correspondant à « Totalement Autre » trouvé. Choisis une image à la main."),
+            Error::NotFound(m) => {
+                assert_eq!(m, "Aucun modpack correspondant à « Totalement Autre » trouvé. Choisis une image à la main.")
+            }
             e => panic!("{e:?}"),
         }
     }
@@ -1207,7 +1341,11 @@ mod tests {
     #[tokio::test]
     async fn lookup_falls_back_to_curseforge_and_applies() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        Mock::given(method("GET")).and(path("/v2/search")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"hits": [], "total_hits": 0}))).mount(&mr).await;
+        Mock::given(method("GET"))
+            .and(path("/v2/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"hits": [], "total_hits": 0})))
+            .mount(&mr)
+            .await;
         Mock::given(method("GET"))
             .and(path("/v1/mods/search"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [{"id": 7, "name": "Mon Pack"}]})))
@@ -1215,7 +1353,10 @@ mod tests {
             .await;
         Mock::given(method("GET"))
             .and(path("/v1/mods/7"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"id": 7, "name": "Mon Pack", "summary": "s"}})))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"data": {"id": 7, "name": "Mon Pack", "summary": "s"}})),
+            )
             .mount(&cf)
             .await;
         let (_t, s, i) = store();
@@ -1237,11 +1378,18 @@ mod tests {
             .await;
         modrinth_project(&mr, "VRAI", json!({"id": "VRAI", "title": "Le vrai pack"})).await;
         let (_t, s, i) = store();
-        s.set_pack(&i.id, Some(PackOrigin { source: "modrinth".into(), project_id: "VRAI".into(), version_id: "V1".into() })).unwrap();
+        s.set_pack(
+            &i.id,
+            Some(PackOrigin { source: "modrinth".into(), project_id: "VRAI".into(), version_id: "V1".into() }),
+        )
+        .unwrap();
         for auto in [true, false] {
             let u = lookup_and_apply(&providers(&mr, &cf, true), &s, &i.id, auto).await.unwrap();
             let a = u.art.unwrap();
-            assert_eq!((a.source.as_str(), a.project_id.as_str(), a.title.as_str()), ("modrinth", "VRAI", "Le vrai pack"));
+            assert_eq!(
+                (a.source.as_str(), a.project_id.as_str(), a.title.as_str()),
+                ("modrinth", "VRAI", "Le vrai pack")
+            );
             // apply_art relit puis réécrit instance.json : l'origine reste.
             assert_eq!(u.pack.unwrap().version_id, "V1");
         }
@@ -1250,11 +1398,24 @@ mod tests {
     #[tokio::test]
     async fn lookup_with_pack_does_not_fall_back_to_name_on_network_error() {
         let (mr, cf) = (MockServer::start().await, MockServer::start().await);
-        Mock::given(method("GET")).and(path("/v2/project/VRAI")).respond_with(ResponseTemplate::new(500)).mount(&mr).await;
-        Mock::given(method("GET")).and(path("/v2/search")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"hits": [
-            {"project_id": "HOMONYME", "slug": "h", "title": "Mon Pack", "author": "x"}], "total_hits": 1}))).expect(0).mount(&mr).await;
+        Mock::given(method("GET"))
+            .and(path("/v2/project/VRAI"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&mr)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v2/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"hits": [
+            {"project_id": "HOMONYME", "slug": "h", "title": "Mon Pack", "author": "x"}], "total_hits": 1})))
+            .expect(0)
+            .mount(&mr)
+            .await;
         let (_t, s, i) = store();
-        s.set_pack(&i.id, Some(PackOrigin { source: "modrinth".into(), project_id: "VRAI".into(), version_id: "V1".into() })).unwrap();
+        s.set_pack(
+            &i.id,
+            Some(PackOrigin { source: "modrinth".into(), project_id: "VRAI".into(), version_id: "V1".into() }),
+        )
+        .unwrap();
         assert!(lookup_and_apply(&providers(&mr, &cf, true), &s, &i.id, false).await.is_err());
         assert_eq!(s.get(&i.id).unwrap().art, None);
     }
@@ -1297,7 +1458,9 @@ mod tests {
         };
         s.set_art(&i.id, Some(art)).unwrap();
         assert!(image_data_url(&s, &i.id, "icon.png").is_ok());
-        for bad in ["secret.png", "../instance.json", "..", "a/b.png", "a\\b.png", "", "..\\x", "C:\\x.png", "/etc/passwd"] {
+        for bad in
+            ["secret.png", "../instance.json", "..", "a/b.png", "a\\b.png", "", "..\\x", "C:\\x.png", "/etc/passwd"]
+        {
             assert!(image_data_url(&s, &i.id, bad).is_err(), "{bad:?}");
         }
         assert!(image_data_url(&s, "../x", "icon.png").is_err());
@@ -1320,8 +1483,14 @@ mod tests {
         assert!(set_custom_image(&s, &i.id, "a.png", "icon").is_err());
         assert!(set_custom_image(&s, &i.id, &f("a.gif", b"GIF89a.."), "icon").is_err());
         assert!(set_custom_image(&s, &i.id, &f("b.png", b"pas une image"), "icon").is_err());
-        assert!(set_custom_image(&s, &i.id, &f("c.jpg", PNG), "icon").is_ok(), "le type vient des octets, pas de l'extension");
-        let big = vec![0xFFu8, 0xD8, 0xFF].into_iter().chain(std::iter::repeat_n(0u8, MAX_LOCAL_IMAGE_BYTES as usize)).collect::<Vec<_>>();
+        assert!(
+            set_custom_image(&s, &i.id, &f("c.jpg", PNG), "icon").is_ok(),
+            "le type vient des octets, pas de l'extension"
+        );
+        let big = vec![0xFFu8, 0xD8, 0xFF]
+            .into_iter()
+            .chain(std::iter::repeat_n(0u8, MAX_LOCAL_IMAGE_BYTES as usize))
+            .collect::<Vec<_>>();
         assert!(set_custom_image(&s, &i.id, &f("big.jpg", &big), "banner").is_err());
         assert!(set_custom_image(&s, &i.id, &t.path().join("absent.png").display().to_string(), "icon").is_err());
         assert!(set_custom_image(&s, "../x", &png, "icon").is_err());
@@ -1347,7 +1516,9 @@ mod tests {
     fn encode_img(w: u32, h: u32, alpha: bool, fmt: image::ImageFormat) -> Vec<u8> {
         let mut out = std::io::Cursor::new(Vec::new());
         if alpha {
-            let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x % 256) as u8, (y % 256) as u8, 7, if x % 2 == 0 { 255 } else { 90 }]));
+            let img = image::RgbaImage::from_fn(w, h, |x, y| {
+                image::Rgba([(x % 256) as u8, (y % 256) as u8, 7, if x % 2 == 0 { 255 } else { 90 }])
+            });
             image::DynamicImage::ImageRgba8(img).write_to(&mut out, fmt).unwrap();
         } else {
             let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 7]));

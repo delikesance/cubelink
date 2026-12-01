@@ -233,6 +233,8 @@ export interface Services {
   hearthVote(id: string, proposalId: string): Promise<void>;
   hearthContinueWithout(id: string, publicKey: string): Promise<void>;
   hearthPackUpdate(id: string, instanceId: string): Promise<void>;
+  /** Lie au groupe une de mes instances qui a déjà son modpack (même empreinte), sans transfert ; rend son nom, ou `null`. */
+  hearthPackLinkLocal(id: string): Promise<string | null>;
   /** Cherche un membre en ligne qui a le modpack du groupe et rend son plan de réception (rejette si personne n'est joignable). */
   hearthPackPlan(id: string): Promise<HearthPackPlan>;
   /** Démarre le transfert du modpack depuis `from` ; progression par les mêmes événements transfer://progress que `joinStart`. À la fin, l'instance est créée et liée au groupe (hearth://state). */

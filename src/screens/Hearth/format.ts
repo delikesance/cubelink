@@ -27,16 +27,19 @@ export function parseHeadUnavailable(e: unknown): HeadUnavailable | null {
 
 /** Héberger sans la majorité du groupe demande une confirmation : personne d'autre n'est joignable, ou seulement une partie. */
 export type ConfirmHost =
-  | { kind: "alone"; offline: string[] }
+  | { kind: "alone"; offline: string[]; unclean: string | null }
   | { kind: "best_effort"; acks: number; members: number; needed: number };
 
-/** Lit l'erreur `confirm_host|alone|<noms ;>` ou `confirm_host|best_effort|<accusés>|<membres>|<nécessaires>` ; `null` pour toute autre erreur. */
+/** Lit l'erreur `confirm_host|alone|<noms ;>|<partie mal terminée>` ou `confirm_host|best_effort|<accusés>|<membres>|<nécessaires>` ; `null` pour toute autre erreur. */
 export function parseConfirmHost(e: unknown): ConfirmHost | null {
   const text = errText(e);
   const at = text.indexOf(`${HEARTH_CONFIRM_HOST}|`);
   if (at < 0) return null;
   const [kind, ...rest] = text.slice(at + HEARTH_CONFIRM_HOST.length + 1).split("|");
-  if (kind === "alone") return { kind, offline: (rest.join("|") || "").split(";").map((n) => n.trim()).filter(Boolean) };
+  if (kind === "alone") {
+    const [names = "", unclean = ""] = rest;
+    return { kind, offline: names.split(";").map((n) => n.trim()).filter(Boolean), unclean: unclean.trim() || null };
+  }
   if (kind === "best_effort") {
     const [acks, members, needed] = rest.map(Number);
     if ([acks, members, needed].every(Number.isInteger)) return { kind, acks, members, needed };
@@ -97,7 +100,7 @@ export function stateHint(c: HearthCard, offline: string[] = []): string | null 
     }
     case "unclean": return c.unclean ? `La partie de ${c.unclean.holder.name} ne s'est pas terminée proprement.` : null;
     case "fork": return "Deux membres ont joué en même temps : le groupe choisit la version à garder.";
-    case "pack_missing": return "Installe le modpack du groupe pour pouvoir jouer.";
+    case "pack_missing": return `Installe le modpack du groupe pour pouvoir jouer.${c.host ? ` ${c.host.name} joue en ce moment.` : ""}`;
     default: return null;
   }
 }

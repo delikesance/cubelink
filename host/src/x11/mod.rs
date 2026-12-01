@@ -37,13 +37,12 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
 
-use crate::flow::{CAPTION_TO_LAUNCHER, Cadence, Effect, Event};
+use crate::flow::{Cadence, Effect, Event, CAPTION_TO_LAUNCHER};
 use crate::guard::{self, Watched, ADOPTION_RETRY};
 use crate::health::{FallbackReason, HostEvent, Observer};
 use crate::scene::{Backend, Common};
 use embedded::Origin;
 use util::Atoms;
-
 
 /// Journal de diagnostic (`CUBELINK_STAGE_DEBUG`) : stderr, horodate.
 fn dbg_on() -> bool {
@@ -331,7 +330,12 @@ fn on_reveal(s: &Shared, cancel: bool) {
         if cancel {
             st.close_asked = false; // le jeu ne s'est pas ferme : il reste dans la Scene, corrections comprises
         }
-        dbg(&format!("ouverture demandee : vue={:?} adoptees={} courante={:?}", st.machine.view(), st.adopted.len(), st.current));
+        dbg(&format!(
+            "ouverture demandee : vue={:?} adoptees={} courante={:?}",
+            st.machine.view(),
+            st.adopted.len(),
+            st.current
+        ));
         dispatch(&mut st, if cancel { Event::CancelClose } else { Event::Reveal })
     };
     run(s, &todo);
@@ -354,7 +358,12 @@ fn fallback(s: &Shared, reason: FallbackReason, detail: String) -> bool {
         let mut wins: Vec<embedded::Returned> = st
             .origin
             .drain()
-            .map(|(win, origin)| embedded::Returned { win, origin, main: current == Some(win) || (hidden && current.is_none() && guard::main_sized(origin.rect.2, origin.rect.3)) })
+            .map(|(win, origin)| embedded::Returned {
+                win,
+                origin,
+                main: current == Some(win)
+                    || (hidden && current.is_none() && guard::main_sized(origin.rect.2, origin.rect.3)),
+            })
             .collect();
         wins.sort_by_key(|r| r.main); // LA fenetre du jeu en dernier : elle finit au-dessus des autres
         st.released = match current {
@@ -386,13 +395,15 @@ fn promote_hidden(s: &Shared, now: Instant) -> Option<u32> {
         }
         let mut mains = st.origin.iter().filter(|(_, o)| guard::main_sized(o.rect.2, o.rect.3)).map(|(w, _)| *w);
         let (win, None) = (mains.next()?, mains.next()) else { return None };
-        let settled = st.adopted_at.get(&win).is_some_and(|t| now.saturating_duration_since(*t) >= guard::HIDDEN_SETTLE);
+        let settled =
+            st.adopted_at.get(&win).is_some_and(|t| now.saturating_duration_since(*t) >= guard::HIDDEN_SETTLE);
         if !settled {
             return None;
         }
         win
     };
-    let ready = util::exists(&s.conn, win) && !util::is_mapped(&s.conn, win) && util::parent_of(&s.conn, win) == Some(s.stage);
+    let ready =
+        util::exists(&s.conn, win) && !util::is_mapped(&s.conn, win) && util::parent_of(&s.conn, win) == Some(s.stage);
     if !ready {
         return None;
     }
@@ -418,7 +429,10 @@ fn guard_tick(s: &Shared) {
     // refus a oublier : fenetre disparue, ou tenue dans la scene depuis assez longtemps
     let gone: Vec<u32> = {
         let st = s.lock();
-        let held = |w: &u32, bad_at: Instant| now.saturating_duration_since(bad_at) >= Duration::from_secs(1) && util::parent_of(&s.conn, *w) == Some(s.stage);
+        let held = |w: &u32, bad_at: Instant| {
+            now.saturating_duration_since(bad_at) >= Duration::from_secs(1)
+                && util::parent_of(&s.conn, *w) == Some(s.stage)
+        };
         st.refused.iter().filter(|(w, r)| !util::exists(&s.conn, **w) || held(w, r.bad_at)).map(|(w, _)| *w).collect()
     };
     let (verdict, retry, detail) = {
@@ -426,23 +440,42 @@ fn guard_tick(s: &Shared) {
         // Ne restent que les refus qui comptent : fenetre toujours la, et qui est (ou peut encore etre) LA fenetre du jeu.
         let current = st.current;
         st.refused.retain(|w, _| !gone.contains(w) && (current.is_none() || current == Some(*w)));
-        let refused = st.refused.values().map(|r| (now.saturating_duration_since(r.since), r.attempts)).max_by_key(|(since, attempts)| (*attempts >= guard::ADOPTION_MIN_ATTEMPTS, *since));
-        let watched = Watched { active: true, since_watch: st.started.map(|t| now.saturating_duration_since(t)), window_shown: current.is_some(), refused };
+        let refused = st
+            .refused
+            .values()
+            .map(|r| (now.saturating_duration_since(r.since), r.attempts))
+            .max_by_key(|(since, attempts)| (*attempts >= guard::ADOPTION_MIN_ATTEMPTS, *since));
+        let watched = Watched {
+            active: true,
+            since_watch: st.started.map(|t| now.saturating_duration_since(t)),
+            window_shown: current.is_some(),
+            refused,
+        };
         let verdict = guard::verdict(&st.guards, &watched);
         let detail = match verdict {
             Some(FallbackReason::AdoptionFailed) => {
                 let (since, attempts) = watched.refused.unwrap_or_default();
-                format!("fenetre du jeu toujours pas dans la scene du launcher apres {attempts} tentatives en {} s", since.as_secs())
+                format!(
+                    "fenetre du jeu toujours pas dans la scene du launcher apres {attempts} tentatives en {} s",
+                    since.as_secs()
+                )
             }
-            Some(_) => format!("aucune fenetre de jeu affichee {} s apres le lancement", watched.since_watch.unwrap_or_default().as_secs()),
+            Some(_) => format!(
+                "aucune fenetre de jeu affichee {} s apres le lancement",
+                watched.since_watch.unwrap_or_default().as_secs()
+            ),
             None => String::new(),
         };
         // une tentative a la fois : la fenetre qui attend depuis le plus longtemps
         let retry = if verdict.is_none() {
-            st.refused.iter_mut().filter(|(_, r)| now.saturating_duration_since(r.asked) >= ADOPTION_RETRY).min_by_key(|(_, r)| r.asked).map(|(w, r)| {
-                r.asked = now;
-                *w
-            })
+            st.refused
+                .iter_mut()
+                .filter(|(_, r)| now.saturating_duration_since(r.asked) >= ADOPTION_RETRY)
+                .min_by_key(|(_, r)| r.asked)
+                .map(|(w, r)| {
+                    r.asked = now;
+                    *w
+                })
         } else {
             None
         };
@@ -575,27 +608,4 @@ impl Backend for Shared {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{initial_scale, sanitize_scale};
-
-    #[test]
-    fn echelle_de_depart_depuis_gdk_scale() {
-        assert_eq!(initial_scale(None), 1.0);
-        assert_eq!(initial_scale(Some("2")), 2.0);
-        assert_eq!(initial_scale(Some(" 1.5 ")), 1.5);
-        assert_eq!(initial_scale(Some("0.5")), 1.0);
-        assert_eq!(initial_scale(Some("abc")), 1.0);
-        assert_eq!(initial_scale(Some("nan")), 1.0);
-    }
-
-    #[test]
-    fn echelle_aberrante_ramenee_dans_les_bornes() {
-        assert_eq!(sanitize_scale(f32::NAN), 1.0);
-        assert_eq!(sanitize_scale(f32::INFINITY), 1.0);
-        assert_eq!(sanitize_scale(0.0), 1.0);
-        assert_eq!(sanitize_scale(-2.0), 1.0);
-        assert_eq!(sanitize_scale(1.5), 1.5);
-        assert_eq!(sanitize_scale(2.0), 2.0);
-        assert_eq!(sanitize_scale(9.0), 4.0);
-    }
-}
+mod tests;

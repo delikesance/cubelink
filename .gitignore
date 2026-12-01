@@ -22,3 +22,4 @@ test-results/
 .vitest/
 *.bak
 *.bak-*
+__pycache__/

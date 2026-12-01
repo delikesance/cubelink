@@ -53,7 +53,12 @@ impl Node {
             lookup: p2p_lib::relay::Lookup::Dir(std::env::temp_dir().join("cubelink-test-lookup-tests")),
             unknown_finder: unknown,
             resume: ResumeConfig {
-                retry: RetryPolicy { max_retries: 5, base: Duration::from_millis(20), cap: Duration::from_millis(100), jitter: 0.0 },
+                retry: RetryPolicy {
+                    max_retries: 5,
+                    base: Duration::from_millis(20),
+                    cap: Duration::from_millis(100),
+                    jitter: 0.0,
+                },
                 ..ResumeConfig::default()
             },
             presence: PresenceConfig {
@@ -159,7 +164,10 @@ async fn amis_presence_partage_join_coupure_et_refus() {
     assert!(plan.unknown_unchecked.is_empty());
     a.be.inject_cut_at_fetch(2);
     a.st.join_start(&b.key(), None, &plan.manifest_hash, true).await.unwrap();
-    wait_for("transfert terminé", || a.progress().iter().any(|p| matches!(p.phase, TransferPhase::Done | TransferPhase::Failed))).await;
+    wait_for("transfert terminé", || {
+        a.progress().iter().any(|p| matches!(p.phase, TransferPhase::Done | TransferPhase::Failed))
+    })
+    .await;
     let prog = a.progress();
     let last = prog.last().unwrap();
     assert_eq!(last.phase, TransferPhase::Done, "{last:?}");
@@ -238,7 +246,10 @@ async fn join_handlers_partages_instance_dynamique() {
     assert_eq!(a.st.join_plan(&b.key()).await.unwrap().manifest.files.len(), 3);
 
     // Seconde instance (1 fichier) partagée sans recréer le Router.
-    let inst2 = b.st.instances.create("Autre", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() }, 4096).unwrap();
+    let inst2 =
+        b.st.instances
+            .create("Autre", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() }, 4096)
+            .unwrap();
     let gd2 = b.st.instances.game_dir(&inst2.id).unwrap();
     std::fs::create_dir_all(gd2.join("mods")).unwrap();
     let data: Vec<u8> = (0..50_000u32).map(|x| (x % 199) as u8).collect();
@@ -249,7 +260,10 @@ async fn join_handlers_partages_instance_dynamique() {
 
     // RAM choisie avant de rejoindre : appliquée à l'instance invitée.
     a.st.join_start(&b.key(), Some(6144), &plan.manifest_hash, true).await.unwrap();
-    wait_for("transfert terminé", || a.progress().iter().any(|p| matches!(p.phase, TransferPhase::Done | TransferPhase::Failed))).await;
+    wait_for("transfert terminé", || {
+        a.progress().iter().any(|p| matches!(p.phase, TransferPhase::Done | TransferPhase::Failed))
+    })
+    .await;
     assert_eq!(a.progress().last().unwrap().phase, TransferPhase::Done);
     let guests = a.st.instances.list();
     assert_eq!(guests.len(), 1);
@@ -276,7 +290,8 @@ async fn demande_ami_refusee_annulee_puis_acceptee() {
     a.st.friend_send_request(&code_b).await.unwrap();
     wait_for("demande chez B", || b.events("friend://request").len() == 1).await;
     b.st.friend_refuse(&a.key()).await.unwrap();
-    wait_for("friend://refused chez A", || a.events("friend://refused").iter().any(|e| e["public_key"] == b.key())).await;
+    wait_for("friend://refused chez A", || a.events("friend://refused").iter().any(|e| e["public_key"] == b.key()))
+        .await;
     assert!(!a.st.friends.is_friend(&b.key()).unwrap());
 
     // 2. A redemande, puis annule : la carte disparaît chez B, A n'a reçu aucune réponse.
@@ -288,7 +303,10 @@ async fn demande_ami_refusee_annulee_puis_acceptee() {
     let e = a.st.friend_send_request(&code_b).await.unwrap_err();
     assert!(e.contains("déjà en cours"), "{e}");
     a.st.friend_cancel_request(&code_b).unwrap();
-    wait_for("friend://request_removed chez B", || b.events("friend://request_removed").iter().any(|e| e["public_key"] == a.key())).await;
+    wait_for("friend://request_removed chez B", || {
+        b.events("friend://request_removed").iter().any(|e| e["public_key"] == a.key())
+    })
+    .await;
     assert_eq!(b.st.friend_requests(0, 10, None).unwrap().total, 0);
     assert_eq!(a.events("friend://refused").len(), 1, "l'annulation n'émet ni refus ni acceptation");
     assert!(a.events("friend://accepted").is_empty());

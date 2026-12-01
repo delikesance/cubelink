@@ -9,7 +9,7 @@ type Keys =
   | "hearthList" | "hearthDetail" | "hearthWorlds" | "hearthCreate" | "hearthInvites" | "hearthInviteAccept"
   | "hearthInviteDismiss" | "hearthPlay" | "hearthConfirmHost" | "hearthPlayFromPrevious" | "hearthPlayFromVersion"
   | "hearthExportSolo" | "hearthStop" | "hearthUncleanChoice" | "hearthSetInstance" | "hearthAddMember"
-  | "hearthRemoveMember" | "hearthLeave" | "hearthForget" | "hearthVote" | "hearthContinueWithout" | "hearthPackPlan"
+  | "hearthRemoveMember" | "hearthLeave" | "hearthForget" | "hearthVote" | "hearthContinueWithout" | "hearthPackLinkLocal" | "hearthPackPlan"
   | "hearthPackInstall" | "hearthPackUpdate" | "hearthRestore" | "hearthResolveFork" | "hearthOrphanPublish"
   | "hearthOrphanDiscard" | "hearthSetBackground" | "hearthEula" | "hearthEulaAccept" | "hearthEnabled"
   | "hearthSetEnabled" | "onHearthState" | "onHearthInvites" | "onHearthHandover" | "onHearthHostPrompt"
@@ -19,7 +19,7 @@ type Keys =
   | "setPackVersions";
 
 export function hearthService(c: FakeContext): Pick<Services & FakeControls, Keys> {
-  const { ME, noExtras, box, tickMs, instances, friends, listeners, sub, emit, hearthGroups, hearthConfirmed, hearthCalls, packUpdates, packVersions, packUpdateCalls, hearthExports, liteOf, hearthCard, hearthCards, hearthEmit, hearthSync, hearthPatch, newVersion, makeHearth, hearthLaunch, need, TOTAL_STEPS, progress, startTimer, makeJoinPlan } = c;
+  const { opts, ME, noExtras, box, tickMs, instances, friends, listeners, sub, emit, hearthGroups, hearthConfirmed, hearthCalls, packUpdates, packVersions, packUpdateCalls, hearthExports, liteOf, hearthCard, hearthCards, hearthEmit, hearthSync, hearthPatch, newVersion, makeHearth, hearthLaunch, need, TOTAL_STEPS, progress, startTimer, makeJoinPlan } = c;
 
   return {
     hearthList: async () => hearthCards(),
@@ -199,6 +199,15 @@ export function hearthService(c: FakeContext): Pick<Services & FakeControls, Key
       const g = hearthCard(id);
       g.proposals = [...g.proposals, { id: `prop-${++box.hearthN}`, kind: "continue_without", subject: liteOf(pk), approvals: 1, needed: Math.floor(g.members.length / 2) + 1, i_voted: true, can_vote: true }];
       hearthEmit();
+    },
+    hearthPackLinkLocal: async (id) => {
+      hearthCalls.push({ kind: "PackLinkLocal", args: [id] });
+      const g = hearthCard(id);
+      const inst = instances.find((i) => i.id === opts.hearthLocalPack);
+      if (!inst) return null;
+      g.settings.instance_name = inst.name;
+      hearthPatch(id, { instance_id: inst.id, can_host: true, state: "idle" });
+      return inst.name;
     },
     hearthPackPlan: async (id): Promise<HearthPackPlan> => {
       const from = hearthCard(id).members.find((m) => !m.is_me && m.online);

@@ -58,8 +58,11 @@ fn from_modrinth(v: &Version, installed_id: &str) -> ModpackVersion {
 }
 
 async fn modrinth_versions(p: &Providers, inst: &Instance, pack: &PackOrigin) -> Result<Vec<ModpackVersion>> {
-    let list = browse::modrinth_versions(p, &pack.project_id, BrowseKind::Modpack, Some(&inst.minecraft), loader_filter(inst)).await?;
-    let mut out: Vec<ModpackVersion> = list.iter().filter(|v| !v.files.is_empty()).map(|v| from_modrinth(v, &pack.version_id)).collect();
+    let list =
+        browse::modrinth_versions(p, &pack.project_id, BrowseKind::Modpack, Some(&inst.minecraft), loader_filter(inst))
+            .await?;
+    let mut out: Vec<ModpackVersion> =
+        list.iter().filter(|v| !v.files.is_empty()).map(|v| from_modrinth(v, &pack.version_id)).collect();
     if !out.iter().any(|v| v.installed) {
         match p.modrinth.version(&pack.version_id).await {
             Ok(v) => out.push(from_modrinth(&v, &pack.version_id)),
@@ -95,7 +98,9 @@ async fn curseforge_versions(p: &Providers, inst: &Instance, pack: &PackOrigin) 
     if !p.cf.has_key() {
         return Ok(vec![]);
     }
-    let list = browse::cf_versions(p, &pack.project_id, BrowseKind::Modpack, Some(&inst.minecraft), loader_filter(inst)).await?;
+    let list =
+        browse::cf_versions(p, &pack.project_id, BrowseKind::Modpack, Some(&inst.minecraft), loader_filter(inst))
+            .await?;
     let mut out: Vec<ModpackVersion> =
         list.iter().filter(|f| !f.is_server_pack && f.url().is_some()).map(|f| from_curseforge(f, file_id)).collect();
     if !out.iter().any(|v| v.installed) {

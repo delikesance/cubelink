@@ -25,7 +25,15 @@ pub fn stage_state(state: State<'_, Arc<AppState>>) -> StageState {
 /// Zone de jeu mesuree par l'interface (element reserve du DOM), en pixels physiques dans la zone cliente de la fenetre.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub fn stage_layout(state: State<'_, Arc<AppState>>, window: tauri::WebviewWindow, x: i32, y: i32, w: i32, h: i32, panel_w: i32) {
+pub fn stage_layout(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    panel_w: i32,
+) {
     state.stage.set_layout(&window, x, y, w, h, panel_w);
 }
 

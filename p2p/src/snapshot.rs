@@ -63,7 +63,13 @@ mod tests {
     use core_lib::types::{Loader, LoaderSpec, ManifestFile};
 
     fn mf(path: &str, data: &[u8]) -> ManifestFile {
-        ManifestFile { path: path.into(), size: data.len() as u64, sha256: hex::encode(Sha256::digest(data)), sha1: None, cf_fingerprint: None }
+        ManifestFile {
+            path: path.into(),
+            size: data.len() as u64,
+            sha256: hex::encode(Sha256::digest(data)),
+            sha1: None,
+            cf_fingerprint: None,
+        }
     }
 
     #[test]
@@ -80,7 +86,12 @@ mod tests {
             minecraft: "1.21.1".into(),
             loader: LoaderSpec { loader: Loader::Vanilla, version: String::new() },
             java_major: 21,
-            files: vec![mf("config/a.json", b"old"), mf("config/gone.json", b"x"), mf("config/sub/b.json", b"b"), mf("mods/m.jar", b"jar")],
+            files: vec![
+                mf("config/a.json", b"old"),
+                mf("config/gone.json", b"x"),
+                mf("config/sub/b.json", b"b"),
+                mf("mods/m.jar", b"jar"),
+            ],
         };
         snapshot_config(&mut m, game.path(), snap.path()).unwrap();
         let paths: Vec<_> = m.files.iter().map(|f| f.path.as_str()).collect();

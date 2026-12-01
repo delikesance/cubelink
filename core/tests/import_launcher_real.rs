@@ -27,7 +27,8 @@ fn jar(path: &Path, id: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
     w.start_file("fabric.mod.json", SimpleFileOptions::default()).unwrap();
-    w.write_all(format!("{{\"schemaVersion\":1,\"id\":\"{id}\",\"version\":\"1.0.0\",\"name\":\"{id}\"}}").as_bytes()).unwrap();
+    w.write_all(format!("{{\"schemaVersion\":1,\"id\":\"{id}\",\"version\":\"1.0.0\",\"name\":\"{id}\"}}").as_bytes())
+        .unwrap();
     w.start_file("data.bin", SimpleFileOptions::default()).unwrap();
     w.write_all(&vec![7u8; 200_000]).unwrap();
     w.finish().unwrap();
@@ -80,7 +81,10 @@ fn prism_et_curseforge_importes_depuis_un_home_reel() {
     let found = scan_known(&roots);
     assert_eq!(found.len(), 2, "{found:?}");
     let p = found.iter().find(|d| d.launcher == Launcher::Prism).unwrap();
-    assert_eq!((p.name.as_str(), p.minecraft.as_str(), p.mod_count, p.has_saves), ("Aventure entre amis", "1.21.1", 2, true));
+    assert_eq!(
+        (p.name.as_str(), p.minecraft.as_str(), p.mod_count, p.has_saves),
+        ("Aventure entre amis", "1.21.1", 2, true)
+    );
     assert_eq!(p.loader.loader, Loader::Fabric);
 
     let before_prism = tree_hash(&prism);
@@ -94,7 +98,16 @@ fn prism_et_curseforge_importes_depuis_un_home_reel() {
     let go = |d: &core_lib::import_launcher::DetectedInstance| {
         // Comme la commande : on relit depuis le chemin, pas depuis l'objet reçu.
         let det = load_instance(Path::new(&d.path), d.launcher).unwrap();
-        import_instance(&det, &ImportParams::default(), &instances, &store, &index, None, Arc::new(AtomicBool::new(false))).unwrap()
+        import_instance(
+            &det,
+            &ImportParams::default(),
+            &instances,
+            &store,
+            &index,
+            None,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap()
     };
     let a = go(p);
     let b = go(found.iter().find(|d| d.launcher == Launcher::Curseforge).unwrap());

@@ -4,6 +4,8 @@ import type { AccountInfo, ModpackUpdate, ModpackVersion, DetectedInstance, Host
 export interface FakeOptions {
   /** Durée d'un pas de simulation (transfert, lancement). 0 = aucune minuterie. */
   tickMs?: number;
+  /** Instance locale qui a déjà le modpack des groupes (`hearthPackLinkLocal` la lie) ; absente : aucune. */
+  hearthLocalPack?: string;
   /** Délai de validation du faux login. */
   loginDelayMs?: number;
   /** Nombre de demandes d'amis initiales. */

@@ -21,7 +21,8 @@ type Cache = Mutex<HashMap<String, (String, Option<String>)>>;
 static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
 
 fn stamp(meta: &std::fs::Metadata) -> String {
-    let ns = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let ns =
+        meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
     format!("{}-{ns}", meta.len())
 }
 
@@ -60,7 +61,8 @@ fn json_icon(v: &serde_json::Value) -> Option<String> {
     match v {
         serde_json::Value::String(s) => Some(s.clone()),
         serde_json::Value::Object(m) => {
-            let mut sizes: Vec<(u32, &str)> = m.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()?))).collect();
+            let mut sizes: Vec<(u32, &str)> =
+                m.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()?))).collect();
             sizes.sort_by_key(|(k, _)| *k);
             sizes.iter().rev().find(|(k, _)| *k <= 256).or(sizes.first()).map(|(_, p)| p.to_string())
         }
@@ -145,11 +147,20 @@ mod tests {
     #[test]
     fn icones_fabric_neoforge_mcmod_et_repli() {
         let d = tempfile::tempdir().unwrap();
-        let fab = jar(d.path(), "f.jar", &[("fabric.mod.json", br#"{"icon":{"16":"s.png","128":"assets/m/icon.png"}}"#), ("assets/m/icon.png", PNG)]);
+        let fab = jar(
+            d.path(),
+            "f.jar",
+            &[("fabric.mod.json", br#"{"icon":{"16":"s.png","128":"assets/m/icon.png"}}"#), ("assets/m/icon.png", PNG)],
+        );
         assert!(icon_data_url(&fab).unwrap().starts_with("data:image/png;base64,"));
-        let neo = jar(d.path(), "n.jar", &[("META-INF/neoforge.mods.toml", b"[[mods]]\n  logoFile = \"logo.png\"\n"), ("logo.png", PNG)]);
+        let neo = jar(
+            d.path(),
+            "n.jar",
+            &[("META-INF/neoforge.mods.toml", b"[[mods]]\n  logoFile = \"logo.png\"\n"), ("logo.png", PNG)],
+        );
         assert!(icon_data_url(&neo).is_some());
-        let old = jar(d.path(), "o.jar", &[("mcmod.info", br#"[{"modid":"x","logoFile":"/logo.png"}]"#), ("logo.png", PNG)]);
+        let old =
+            jar(d.path(), "o.jar", &[("mcmod.info", br#"[{"modid":"x","logoFile":"/logo.png"}]"#), ("logo.png", PNG)]);
         assert!(icon_data_url(&old).is_some());
         let pack = jar(d.path(), "p.jar", &[("pack.png", PNG)]);
         assert!(icon_data_url(&pack).is_some());

@@ -83,7 +83,12 @@ pub enum PackSource {
     Friend(String),
     /// `label` : nom du membre, qui nomme l'instance reçue ; `pin` : empreinte du modpack épinglé par le groupe, que le
     /// manifeste du membre doit avoir (`pack_pin_hash`) avant tout transfert.
-    Member { key: String, group: [u8; 16], label: String, pin: String },
+    Member {
+        key: String,
+        group: [u8; 16],
+        label: String,
+        pin: String,
+    },
 }
 
 impl PackSource {
@@ -102,8 +107,10 @@ impl PackSource {
     }
 }
 
-/// Étape finale d'un transfert, une fois l'instance reçue (`String` : son identifiant), avant d'annoncer « terminé ».
-pub type Finish = Box<dyn FnOnce(Arc<AppState>, String) -> crate::p2p_backend::BoxFuture<'static, Result<(), String>> + Send>;
+/// Étape finale d'un transfert, une fois l'instance reçue (son identifiant et le manifeste reçu), avant d'annoncer « terminé ».
+pub type Finish = Box<
+    dyn FnOnce(Arc<AppState>, String, Manifest) -> crate::p2p_backend::BoxFuture<'static, Result<(), String>> + Send,
+>;
 
 /// Script KubeJS, exécuté par le jeu.
 fn is_script(path: &str) -> bool {
@@ -122,7 +129,8 @@ pub enum Stage {
 }
 
 fn disk_full(e: &std::io::Error) -> bool {
-    e.kind() == std::io::ErrorKind::StorageFull || matches!(e.raw_os_error(), Some(112) | Some(28) | Some(39) | Some(122))
+    e.kind() == std::io::ErrorKind::StorageFull
+        || matches!(e.raw_os_error(), Some(112) | Some(28) | Some(39) | Some(122))
 }
 
 /// Message d'échec reconnaissable par l'interface (phase `failed`).
@@ -131,7 +139,9 @@ pub fn failure_message(e: &Error, stage: Stage) -> String {
         Error::Io(io) if disk_full(io) => "disque plein : libérez de l'espace puis reprenez".into(),
         Error::Integrity { .. } => "fichier corrompu : le contenu reçu ne correspond pas à l'empreinte annoncée".into(),
         Error::Cancelled => "annulé".into(),
-        Error::Network(_) if stage == Stage::Receive => "l'ami s'est déconnecté : réessayez quand il est en ligne".into(),
+        Error::Network(_) if stage == Stage::Receive => {
+            "l'ami s'est déconnecté : réessayez quand il est en ligne".into()
+        }
         Error::Auth(_) if stage == Stage::Receive => "l'ami a refusé le transfert".into(),
         Error::NotFound(m) | Error::Other(m) | Error::Invalid(m) if m.to_lowercase().contains("java") => {
             "Java introuvable : installez-le ou indiquez son chemin dans les paramètres".into()
@@ -142,7 +152,8 @@ pub fn failure_message(e: &Error, stage: Stage) -> String {
 
 /// Date UTC `AAAA-MM-JJ hh:mm:ss` (sans dépendance), pour le journal des échecs.
 fn utc_now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let secs =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Algorithme de Howard Hinnant (jours depuis 1970 -> date civile).
     let z = days + 719_468;
@@ -214,7 +225,8 @@ impl AppState {
                 return Err(format!("{label} n'a pas le même modpack que le groupe : une mise à jour du modpack est peut-être en attente."));
             }
         }
-        let plan = compute_plan(&hm.manifest, &DiskCache { index: &self.store, root: &self.paths.store }).map_err(|e| user_msg(&e))?;
+        let plan = compute_plan(&hm.manifest, &DiskCache { index: &self.store, root: &self.paths.store })
+            .map_err(|e| user_msg(&e))?;
         Ok((hm, plan))
     }
 
@@ -247,13 +259,16 @@ impl AppState {
         if self.friend_trusts_mods(friend_public_key) {
             unknown_friend_trusted.append(&mut unknown_mods);
             unknown_friend_trusted.append(&mut unknown_unchecked);
-            friend_jars = files.iter().filter(|f| unknown_friend_trusted.contains(&f.path)).map(|f| f.sha256.clone()).collect();
+            friend_jars =
+                files.iter().filter(|f| unknown_friend_trusted.contains(&f.path)).map(|f| f.sha256.clone()).collect();
         }
         // Ce que l'utilisateur accepte en cochant la case : vérifié et enregistré au `join_start`.
         let needs: Vec<&String> = unknown_mods.iter().chain(&unknown_unchecked).chain(&unknown_scripts).collect();
-        let needs_consent: Vec<String> = files.iter().filter(|f| needs.contains(&&f.path)).map(|f| f.sha256.clone()).collect();
+        let needs_consent: Vec<String> =
+            files.iter().filter(|f| needs.contains(&&f.path)).map(|f| f.sha256.clone()).collect();
         let manifest_hash = core_lib::manifest::manifest_hash(&hm.manifest);
-        lock(&self.pending_trust).insert(src.slot(), PendingConsent { manifest_hash: manifest_hash.clone(), needs_consent, friend_jars });
+        lock(&self.pending_trust)
+            .insert(src.slot(), PendingConsent { manifest_hash: manifest_hash.clone(), needs_consent, friend_jars });
         // Espace libre du disque qui porte le magasin (les instances sont en général sur le même volume ; approximation
         // assumée). Mesure impossible : pas d'avertissement.
         let profile = self.active_profile_offline_read();
@@ -278,9 +293,16 @@ impl AppState {
 
     /// Vérifie, côté Rust, que `join_start` part sur le manifeste montré par le dernier `join_plan` (`manifest_hash`) et
     /// que l'utilisateur a donné son accord (`accept_unknown`) s'il y avait des fichiers à accepter. Enregistre l'accord.
-    fn check_consent(&self, src: &PackSource, hm: &HostManifest, manifest_hash: &str, accept_unknown: bool) -> Result<(), String> {
+    fn check_consent(
+        &self,
+        src: &PackSource,
+        hm: &HostManifest,
+        manifest_hash: &str,
+        accept_unknown: bool,
+    ) -> Result<(), String> {
         let key = src.key();
-        const CHANGED: &str = "La partie de ton ami a changé depuis l'affichage du plan : vérifie le nouveau plan avant de rejoindre.";
+        const CHANGED: &str =
+            "La partie de ton ami a changé depuis l'affichage du plan : vérifie le nouveau plan avant de rejoindre.";
         let live = core_lib::manifest::manifest_hash(&hm.manifest);
         if !live.eq_ignore_ascii_case(manifest_hash) {
             return Err(CHANGED.into());
@@ -322,10 +344,19 @@ impl AppState {
     ) -> Result<(), String> {
         self.check_friend(friend_public_key)?;
         let ram_mb = ram_mb.unwrap_or(core_lib::instance::RAM_DEFAULT);
-        if ram_mb != core_lib::instance::RAM_DEFAULT && !(core_lib::instance::MIN_RAM_MB..=core_lib::instance::MAX_RAM_MB).contains(&ram_mb) {
+        if ram_mb != core_lib::instance::RAM_DEFAULT
+            && !(core_lib::instance::MIN_RAM_MB..=core_lib::instance::MAX_RAM_MB).contains(&ram_mb)
+        {
             return Err("mémoire invalide".into());
         }
-        self.start_transfer(PackSource::Friend(friend_public_key.to_string()), ram_mb, manifest_hash, accept_unknown, None).await
+        self.start_transfer(
+            PackSource::Friend(friend_public_key.to_string()),
+            ram_mb,
+            manifest_hash,
+            accept_unknown,
+            None,
+        )
+        .await
     }
 
     /// Démarre le transfert du plan montré (`manifest_hash`) depuis `src` : réception, instance invitée, installation,
@@ -344,8 +375,13 @@ impl AppState {
         let friend_public_key = src.key();
         let (hm, plan) = self.host_plan(&src).await?;
         // Fichiers déjà acceptés AVANT ce « Rejoindre » : ne sont plus signalés après l'installation.
-        let mut trusted_before: std::collections::HashSet<String> =
-            hm.manifest.files.iter().filter(|f| self.trusted_mods.contains(&f.sha256)).map(|f| f.sha256.clone()).collect();
+        let mut trusted_before: std::collections::HashSet<String> = hm
+            .manifest
+            .files
+            .iter()
+            .filter(|f| self.trusted_mods.contains(&f.sha256))
+            .map(|f| f.sha256.clone())
+            .collect();
         self.check_consent(&src, &hm, manifest_hash, accept_unknown)?;
         // Jars dispensés d'accord par la confiance en cet ami : pas signalés non plus après l'installation.
         if self.friend_trusts_mods(friend_public_key) {
@@ -377,10 +413,11 @@ impl AppState {
         });
         tokio::spawn(async move {
             me.emit_event("transfer://progress", &progress(TransferPhase::Preparing));
+            let received = finish.as_ref().map(|_| hm.manifest.clone());
             let mut outcome = me.run_join(&src, hm, plan, cb, control, &last, &trusted_before).await;
-            if let (Ok(()), Some(finish)) = (&outcome, finish) {
+            if let (Ok(()), Some(finish), Some(m)) = (&outcome, finish, received) {
                 let id = lock(&me.last_join_instance).clone().unwrap_or_default();
-                outcome = finish(me.clone(), id).await;
+                outcome = finish(me.clone(), id, m).await;
             }
             // RAM choisie avant de rejoindre (aussi pour une instance invitée réutilisée : même ami, même pack).
             if outcome.is_ok() {
@@ -392,7 +429,10 @@ impl AppState {
             match outcome {
                 Ok(()) => {
                     let base = last_p.unwrap_or_else(|| progress(TransferPhase::Done));
-                    me.emit_event("transfer://progress", &TransferProgress { phase: TransferPhase::Done, speed_bps: 0, error: None, ..base });
+                    me.emit_event(
+                        "transfer://progress",
+                        &TransferProgress { phase: TransferPhase::Done, speed_bps: 0, error: None, ..base },
+                    );
                 }
                 Err(msg) => me.emit_event("transfer://progress", &failed(msg, last_p)),
             }
@@ -422,21 +462,34 @@ impl AppState {
         if control.is_cancelled() {
             return Err(failure_message(&Error::Cancelled, Stage::Receive));
         }
-        res.map_err(|e| self.join_fail("Réception des fichiers", &format!("{} fichier(s) du plan", manifest.files.len()), &e, Stage::Receive))?;
+        res.map_err(|e| {
+            self.join_fail(
+                "Réception des fichiers",
+                &format!("{} fichier(s) du plan", manifest.files.len()),
+                &e,
+                Stage::Receive,
+            )
+        })?;
         // Filet : un objet que l'index croit présent mais absent du disque est purgé puis re-reçu UNE fois.
         let missing = compute_plan(&manifest, &DiskCache { index: &self.store, root: &self.paths.store })
             .map_err(|e| self.join_fail("Contrôle du cache", "plan après réception", &e, Stage::Install))?;
         if missing.to_receive_count > 0 {
-            tracing::warn!("join : {} objet(s) manquant(s) dans le cache après réception, nouvelle réception", missing.to_receive_count);
+            tracing::warn!(
+                "join : {} objet(s) manquant(s) dans le cache après réception, nouvelle réception",
+                missing.to_receive_count
+            );
             // Seconde passe rapportée au premier plan : la barre ne repart pas de zéro (crate::join_progress).
             let shown = crate::join_progress::Shown::from_last(lock(last).as_ref(), plan_bytes, plan_files);
             let first_cb = cb.clone();
             let cb2: ProgressFn = Arc::new(move |p| first_cb(crate::join_progress::continue_from(p, shown)));
-            let again = self.backend().receive_files(key.to_string(), format!("{id}-r"), missing, cb2, control.clone()).await;
+            let again =
+                self.backend().receive_files(key.to_string(), format!("{id}-r"), missing, cb2, control.clone()).await;
             if control.is_cancelled() {
                 return Err(failure_message(&Error::Cancelled, Stage::Receive));
             }
-            again.map_err(|e| self.join_fail("Réception des fichiers (reprise)", "objets manquants du cache", &e, Stage::Receive))?;
+            again.map_err(|e| {
+                self.join_fail("Réception des fichiers (reprise)", "objets manquants du cache", &e, Stage::Receive)
+            })?;
         }
 
         let phase = |ph: TransferPhase| {
@@ -446,13 +499,35 @@ impl AppState {
         phase(TransferPhase::Verifying);
         let host_label = match src {
             PackSource::Member { label, .. } => label.clone(),
-            PackSource::Friend(_) => self.friends.get_friend(key).ok().flatten().map(|f| f.name).unwrap_or_else(|| "ami".into()),
+            PackSource::Friend(_) => {
+                self.friends.get_friend(key).ok().flatten().map(|f| f.name).unwrap_or_else(|| "ami".into())
+            }
         };
-        let inst = guest::create_guest_instance_from_host(&self.instances, &manifest, &host_label, key, &self.paths.store, &self.store)
-            .map_err(|e| self.join_fail("Création de l'instance invitée", &format!("monde {:?}, minecraft {}", manifest.name, manifest.minecraft), &e, Stage::Install))?;
-        if let Err(e) = guest::install_manifest_files(&self.instances, &inst, &manifest, &self.paths.store, &self.store) {
+        let inst = guest::create_guest_instance_from_host(
+            &self.instances,
+            &manifest,
+            &host_label,
+            key,
+            &self.paths.store,
+            &self.store,
+        )
+        .map_err(|e| {
+            self.join_fail(
+                "Création de l'instance invitée",
+                &format!("monde {:?}, minecraft {}", manifest.name, manifest.minecraft),
+                &e,
+                Stage::Install,
+            )
+        })?;
+        if let Err(e) = guest::install_manifest_files(&self.instances, &inst, &manifest, &self.paths.store, &self.store)
+        {
             let _ = guest::remove_guest_instance(&self.instances, &inst.id, &self.store);
-            return Err(self.join_fail("Installation des fichiers", &format!("instance {}, {} fichier(s) du manifeste", inst.id, manifest.files.len()), &e, Stage::Install));
+            return Err(self.join_fail(
+                "Installation des fichiers",
+                &format!("instance {}, {} fichier(s) du manifeste", inst.id, manifest.files.len()),
+                &e,
+                Stage::Install,
+            ));
         }
         // Touches et options du joueur : reprises de sa précédente instance invitée de ce modpack (sinon remises à zéro).
         match core_lib::guest_settings::carry_personal_settings(&self.instances, &inst.id, key, &manifest) {
@@ -468,7 +543,10 @@ impl AppState {
                 .into_iter()
                 .filter(|p| !manifest.files.iter().any(|f| &f.path == p && trusted_before.contains(&f.sha256)))
                 .collect();
-            self.emit_event("transfer://unknown_mods", &serde_json::json!({ "instance_id": inst.id, "unknown_mods": unknown }));
+            self.emit_event(
+                "transfer://unknown_mods",
+                &serde_json::json!({ "instance_id": inst.id, "unknown_mods": unknown }),
+            );
         }
         if !self.skip_game_install.load(Ordering::SeqCst) {
             phase(TransferPhase::Launching);
@@ -476,7 +554,12 @@ impl AppState {
             let prog: crate::install::Progress = Arc::new(|_| {});
             if let Err(e) = crate::install::ensure_game(&self.paths, &inst, java, prog).await {
                 let _ = guest::remove_guest_instance(&self.instances, &inst.id, &self.store);
-                return Err(self.join_fail("Installation du jeu (loader, Java)", &format!("instance {}, minecraft {}", inst.id, inst.minecraft), &e, Stage::Install));
+                return Err(self.join_fail(
+                    "Installation du jeu (loader, Java)",
+                    &format!("instance {}, minecraft {}", inst.id, inst.minecraft),
+                    &e,
+                    Stage::Install,
+                ));
             }
         }
         *lock(&self.last_join_instance) = Some(inst.id.clone());
@@ -525,7 +608,10 @@ impl AppState {
             s.control.pause();
             lock(&s.last).clone()
         })?;
-        let p = TransferProgress { phase: TransferPhase::Paused, ..last.unwrap_or_else(|| progress(TransferPhase::Paused)) };
+        let p = TransferProgress {
+            phase: TransferPhase::Paused,
+            ..last.unwrap_or_else(|| progress(TransferPhase::Paused))
+        };
         self.emit_event("transfer://progress", &p);
         Ok(())
     }
@@ -535,7 +621,10 @@ impl AppState {
             s.control.resume();
             lock(&s.last).clone()
         })?;
-        let p = TransferProgress { phase: TransferPhase::Receiving, ..last.unwrap_or_else(|| progress(TransferPhase::Receiving)) };
+        let p = TransferProgress {
+            phase: TransferPhase::Receiving,
+            ..last.unwrap_or_else(|| progress(TransferPhase::Receiving))
+        };
         self.emit_event("transfer://progress", &p);
         Ok(())
     }
@@ -596,7 +685,11 @@ pub async fn join_open_tunnel(state: State<'_, Arc<AppState>>, friend_public_key
 /// Ouvre le tunnel, lance l'instance invitée avec connexion automatique, referme le tunnel à la fin du jeu. `instance_id` vide : l'instance du dernier transfert.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn join_play(state: State<'_, Arc<AppState>>, friend_public_key: String, instance_id: String) -> Result<(), String> {
+pub async fn join_play(
+    state: State<'_, Arc<AppState>>,
+    friend_public_key: String,
+    instance_id: String,
+) -> Result<(), String> {
     // Vide = l'instance invitée que le dernier transfert vient de préparer (elle n'apparaît pas dans `instances_list`).
     let id = if instance_id.is_empty() {
         lock(&state.last_join_instance).clone().ok_or("la préparation du monde de l'ami a échoué")?
@@ -658,7 +751,8 @@ pub(crate) mod tests {
             files: Vec<core_lib::types::ManifestFile>,
         ) -> crate::p2p_backend::BoxFuture<'_, core_lib::unknown_mods::UnknownReport> {
             // Comme `core_lib::unknown_mods::find_unknown_from_manifest` : un jar sans sha1 est « non vérifié ».
-            let unchecked = files.iter().filter(|f| f.path.ends_with(".jar") && f.sha1.is_none()).map(|f| f.path.clone()).collect();
+            let unchecked =
+                files.iter().filter(|f| f.path.ends_with(".jar") && f.sha1.is_none()).map(|f| f.path.clone()).collect();
             Box::pin(async move { core_lib::unknown_mods::UnknownReport { unchecked, ..Default::default() } })
         }
         fn receive_files(
@@ -675,7 +769,13 @@ pub(crate) mod tests {
 
     pub(crate) fn consent_manifest() -> core_lib::types::Manifest {
         use core_lib::types::{Loader, LoaderSpec, ManifestFile};
-        let f = |path: &str, c: &str| ManifestFile { path: path.into(), size: 3, sha256: c.repeat(64), sha1: None, cf_fingerprint: None };
+        let f = |path: &str, c: &str| ManifestFile {
+            path: path.into(),
+            size: 3,
+            sha256: c.repeat(64),
+            sha1: None,
+            cf_fingerprint: None,
+        };
         core_lib::types::Manifest {
             name: "Pack".into(),
             minecraft: "1.21.1".into(),
@@ -752,7 +852,10 @@ pub(crate) mod tests {
             serde_json::to_value(JoinWarning::Disk { need: 2, free: 1 }).unwrap(),
             serde_json::json!({"kind": "disk", "need": 2, "free": 1})
         );
-        assert_eq!(serde_json::to_value(JoinWarning::OfflineAccount).unwrap(), serde_json::json!({"kind": "offline_account"}));
+        assert_eq!(
+            serde_json::to_value(JoinWarning::OfflineAccount).unwrap(),
+            serde_json::json!({"kind": "offline_account"})
+        );
     }
 
     /// `join_plan` avertit d'un compte hors ligne actif (lu depuis le fichier des comptes), pas d'un compte absent.
@@ -920,7 +1023,12 @@ pub(crate) mod tests {
         st.set_backend(Arc::new(TunnelBackend));
         let inst = st
             .instances
-            .create("Inv", "1.21.1", core_lib::types::LoaderSpec { loader: core_lib::types::Loader::Vanilla, version: String::new() }, 2048)
+            .create(
+                "Inv",
+                "1.21.1",
+                core_lib::types::LoaderSpec { loader: core_lib::types::Loader::Vanilla, version: String::new() },
+                2048,
+            )
             .unwrap();
         // Pas de profil connecté : le lancement est refusé, le tunnel ouvert est refermé.
         assert!(st.join_play(&key, &inst.id).await.unwrap_err().contains("connectez-vous"));
@@ -930,18 +1038,27 @@ pub(crate) mod tests {
     #[test]
     fn messages_d_echec_reconnaissables() {
         use super::{failure_message, technical_details, utc_now, Stage};
-        let d = technical_details("Installation des fichiers", "mods/x.jar", &Error::NotFound("mods/x.jar absent du cache".into()));
-        assert!(d.contains("étape : Installation des fichiers") && d.contains("mods/x.jar") && d.contains("NotFound"), "{d}");
+        let d = technical_details(
+            "Installation des fichiers",
+            "mods/x.jar",
+            &Error::NotFound("mods/x.jar absent du cache".into()),
+        );
+        assert!(
+            d.contains("étape : Installation des fichiers") && d.contains("mods/x.jar") && d.contains("NotFound"),
+            "{d}"
+        );
         let t = utc_now();
         assert!(t.len() == 23 && t.ends_with("UTC") && t.starts_with("20"), "{t}");
         use core_lib::types::Error;
         let full = Error::Io(std::io::Error::from(std::io::ErrorKind::StorageFull));
         assert!(failure_message(&full, Stage::Receive).contains("disque plein"));
-        assert!(failure_message(&Error::Io(std::io::Error::from_raw_os_error(112)), Stage::Receive).contains("disque plein"));
+        assert!(failure_message(&Error::Io(std::io::Error::from_raw_os_error(112)), Stage::Receive)
+            .contains("disque plein"));
         let bad = Error::Integrity { expected: "a".into(), actual: "b".into() };
         assert!(failure_message(&bad, Stage::Receive).contains("fichier corrompu"));
         assert!(failure_message(&Error::Network("x".into()), Stage::Receive).contains("l'ami s'est déconnecté"));
         assert!(!failure_message(&Error::Network("x".into()), Stage::Install).contains("l'ami"));
-        assert!(failure_message(&Error::NotFound("Java 21 introuvable".into()), Stage::Install).contains("Java introuvable"));
+        assert!(failure_message(&Error::NotFound("Java 21 introuvable".into()), Stage::Install)
+            .contains("Java introuvable"));
     }
 }

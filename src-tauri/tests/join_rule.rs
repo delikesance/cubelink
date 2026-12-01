@@ -61,7 +61,10 @@ async fn regle_de_jonction_invitation_demande_et_fin_de_partie() {
     let guest2 = Node::start(dg2.path(), "Demandeur").await;
     befriend(&guest, &host).await;
     befriend(&guest2, &host).await;
-    wait_for("amis chez l'hôte", 20, || host.st.friends.is_friend(&guest.key()).unwrap() && host.st.friends.is_friend(&guest2.key()).unwrap()).await;
+    wait_for("amis chez l'hôte", 20, || {
+        host.st.friends.is_friend(&guest.key()).unwrap() && host.st.friends.is_friend(&guest2.key()).unwrap()
+    })
+    .await;
     let hk = host.key();
 
     // Rien n'est partagé : une demande est refusée tout de suite, sans rien afficher chez l'hôte.
@@ -104,7 +107,12 @@ async fn regle_de_jonction_invitation_demande_et_fin_de_partie() {
     let hk2 = hk.clone();
     let ask = tokio::spawn(async move { g2.friend_join_request(&hk2).await });
     wait_for("demande de Demandeur", 10, || request_events(&host) == 2).await;
-    assert!(host.events.lock().unwrap().iter().any(|(n, v)| n == "friend://join_requests" && v.as_array().is_some_and(|a| a.len() == 1)));
+    assert!(host
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(n, v)| n == "friend://join_requests" && v.as_array().is_some_and(|a| a.len() == 1)));
     assert!(!manifest_ok(&guest2, &hk).await, "pas d'accès tant que l'hôte n'a pas répondu");
     host.st.friend_join_request_answer(&guest2.key(), true).unwrap();
     assert_eq!(ask.await.unwrap().unwrap(), JoinAnswer::Accepted);

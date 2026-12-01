@@ -1222,7 +1222,6 @@ dependencies = [
 name = "cubelink"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "base64 0.23.1",
  "cubelink-core",
  "cubelink-host",
@@ -1274,7 +1273,6 @@ dependencies = [
  "image",
  "libc",
  "md-5 0.11.0",
- "proptest",
  "pulldown-cmark",
  "rand",
  "reqwest 0.12.28",

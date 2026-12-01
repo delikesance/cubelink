@@ -66,7 +66,14 @@ pub struct FakeWmMark;
 impl FakeWmMark {
     pub fn set(check_window: u32) -> FakeWmMark {
         let (c, root) = x();
-        c.change_property32(PropMode::REPLACE, *root, atom("_NET_SUPPORTING_WM_CHECK"), AtomEnum::WINDOW, &[check_window]).unwrap();
+        c.change_property32(
+            PropMode::REPLACE,
+            *root,
+            atom("_NET_SUPPORTING_WM_CHECK"),
+            AtomEnum::WINDOW,
+            &[check_window],
+        )
+        .unwrap();
         c.flush().unwrap();
         FakeWmMark
     }
@@ -82,7 +89,10 @@ impl Drop for FakeWmMark {
 
 fn root_has_wm() -> bool {
     let (c, root) = x();
-    c.get_property(false, *root, atom("_NET_SUPPORTING_WM_CHECK"), AtomEnum::WINDOW, 0, 1).unwrap().reply().is_ok_and(|r| r.value_len > 0)
+    c.get_property(false, *root, atom("_NET_SUPPORTING_WM_CHECK"), AtomEnum::WINDOW, 0, 1)
+        .unwrap()
+        .reply()
+        .is_ok_and(|r| r.value_len > 0)
 }
 
 /// Un vrai gestionnaire de fenetres leger (`openbox`) lance sur le serveur de test. TUE a la fin du test (meme en cas d'echec) et
@@ -95,10 +105,19 @@ impl RealWm {
     /// `None` (avec un message) si `openbox` est introuvable : le test se retire. Avec `CUBELINK_REQUIRE_WM=1` (CI), c'est un echec.
     /// A appeler apres `available()` (jamais de gestionnaire lance sur un bureau reel, ni a la place d'un autre).
     pub fn start() -> Option<RealWm> {
-        let child = match Command::new("openbox").arg("--sm-disable").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        let child = match Command::new("openbox")
+            .arg("--sm-disable")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
             Ok(c) => c,
             Err(e) => {
-                assert!(std::env::var_os("CUBELINK_REQUIRE_WM").is_none(), "openbox introuvable alors que CUBELINK_REQUIRE_WM est pose : {e}");
+                assert!(
+                    std::env::var_os("CUBELINK_REQUIRE_WM").is_none(),
+                    "openbox introuvable alors que CUBELINK_REQUIRE_WM est pose : {e}"
+                );
                 eprintln!("test X11 openbox ignore : openbox introuvable ({e})");
                 return None;
             }
@@ -110,7 +129,8 @@ impl RealWm {
         wait_until("openbox annonce _NET_SUPPORTING_WM_CHECK", Duration::from_secs(10), root_has_wm);
         let (c, root) = x();
         let probe = c.generate_id().unwrap();
-        c.create_window(0, probe, *root, 0, 0, 10, 10, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new()).unwrap();
+        c.create_window(0, probe, *root, 0, 0, 10, 10, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new())
+            .unwrap();
         wait_until("openbox gere les fenetres", Duration::from_secs(10), || {
             c.map_window(probe).unwrap();
             c.flush().unwrap();
@@ -152,7 +172,8 @@ pub fn available() -> bool {
     }
     let root = c.setup().roots[n].root;
     let wm = c.intern_atom(false, b"_NET_SUPPORTING_WM_CHECK").unwrap().reply().unwrap().atom;
-    let has_wm = c.get_property(false, root, wm, AtomEnum::WINDOW, 0, 1).unwrap().reply().is_ok_and(|r| r.value_len > 0);
+    let has_wm =
+        c.get_property(false, root, wm, AtomEnum::WINDOW, 0, 1).unwrap().reply().is_ok_and(|r| r.value_len > 0);
     if has_wm {
         eprintln!("test X11 ignore : un gestionnaire de fenetres tourne (bureau reel ?) ; `xvfb-run -a` ou CUBELINK_X11_TESTS=1");
     }
@@ -370,7 +391,13 @@ impl Drop for FakeGame {
 fn ask_game(win: u32, name: &str) {
     let (c, _) = x();
     let acks = atom("_FAKE_GAME_ACKS");
-    let count = |w: u32| c.get_property(false, w, acks, AtomEnum::CARDINAL, 0, 1).ok().and_then(|k| k.reply().ok()).and_then(|r| r.value32().and_then(|mut v| v.next())).unwrap_or(0);
+    let count = |w: u32| {
+        c.get_property(false, w, acks, AtomEnum::CARDINAL, 0, 1)
+            .ok()
+            .and_then(|k| k.reply().ok())
+            .and_then(|r| r.value32().and_then(|mut v| v.next()))
+            .unwrap_or(0)
+    };
     let before = count(win);
     let ev = ClientMessageEvent::new(32, win, atom(name), [0u32; 5]);
     c.send_event(false, win, EventMask::NO_EVENT, ev).unwrap();
@@ -424,7 +451,14 @@ impl FakeWm {
             let (c, n) = RustConnection::connect(None).expect("connexion du faux gestionnaire");
             let root = c.setup().roots[n].root;
             let net_state = c.intern_atom(false, b"_NET_WM_STATE").unwrap().reply().unwrap().atom;
-            c.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY)).unwrap().check().expect("SubstructureRedirect deja pris : un gestionnaire tourne");
+            c.change_window_attributes(
+                root,
+                &ChangeWindowAttributesAux::new()
+                    .event_mask(EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY),
+            )
+            .unwrap()
+            .check()
+            .expect("SubstructureRedirect deja pris : un gestionnaire tourne");
             ready_tx.send(()).unwrap();
             while !flag.load(Ordering::Relaxed) {
                 match c.poll_for_event() {
@@ -493,12 +527,27 @@ impl Sampler {
             move |t0: Instant, seen: &mut Vec<String>| {
                 let kids = c.query_tree(root).unwrap().reply().unwrap().children;
                 for w in kids {
-                    let Some(p) = c.get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1).ok().and_then(|k| k.reply().ok()).and_then(|r| r.value32().and_then(|mut v| v.next())) else { continue };
-                    let cls = c.get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64).ok().and_then(|k| k.reply().ok()).map(|r| String::from_utf8_lossy(&r.value).split('\0').nth(1).unwrap_or("").to_string());
+                    let Some(p) = c
+                        .get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1)
+                        .ok()
+                        .and_then(|k| k.reply().ok())
+                        .and_then(|r| r.value32().and_then(|mut v| v.next()))
+                    else {
+                        continue;
+                    };
+                    let cls = c
+                        .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)
+                        .ok()
+                        .and_then(|k| k.reply().ok())
+                        .map(|r| String::from_utf8_lossy(&r.value).split('\0').nth(1).unwrap_or("").to_string());
                     if p != pid || cls.as_deref() != Some(class.as_str()) {
                         continue;
                     }
-                    if c.get_window_attributes(w).ok().and_then(|k| k.reply().ok()).is_some_and(|a| a.map_state == MapState::VIEWABLE) {
+                    if c.get_window_attributes(w)
+                        .ok()
+                        .and_then(|k| k.reply().ok())
+                        .is_some_and(|a| a.map_state == MapState::VIEWABLE)
+                    {
                         seen.push(format!("+{} ms : fenetre {w:#x} visible sur la racine", t0.elapsed().as_millis()));
                     }
                 }
@@ -583,7 +632,10 @@ pub fn two_monitors(width: u16, height: u16) -> Option<[(i32, i32, i32, i32); 2]
     use x11rb::protocol::randr;
     let (c, root) = x();
     let skip = |why: String| {
-        assert!(std::env::var_os("CUBELINK_REQUIRE_MULTIHEAD").is_none(), "deux moniteurs impossibles alors que CUBELINK_REQUIRE_MULTIHEAD est pose : {why}");
+        assert!(
+            std::env::var_os("CUBELINK_REQUIRE_MULTIHEAD").is_none(),
+            "deux moniteurs impossibles alors que CUBELINK_REQUIRE_MULTIHEAD est pose : {why}"
+        );
         eprintln!("test X11 multi-moniteurs ignore : {why}");
         None
     };
@@ -593,11 +645,18 @@ pub fn two_monitors(width: u16, height: u16) -> Option<[(i32, i32, i32, i32); 2]
     let (mw, mh) = (u32::from(width) * 25 / 96, u32::from(height) * 25 / 96); // ~96 dpi, en millimetres
     let size = c.get_geometry(*root).unwrap().reply().unwrap();
     if size.width != width * 2 || size.height != height {
-        let done = randr::set_screen_size(c, *root, width * 2, height, mw * 2, mh).ok().is_some_and(|k| k.check().is_ok());
+        let done =
+            randr::set_screen_size(c, *root, width * 2, height, mw * 2, mh).ok().is_some_and(|k| k.check().is_ok());
         c.flush().unwrap();
         let now = c.get_geometry(*root).unwrap().reply().unwrap();
         if !done || (now.width, now.height) != (width * 2, height) {
-            return skip(format!("racine de {}x{} impossible a obtenir (lancer sous `xvfb-run -a -s \"-screen 0 {}x{}x24\"`)", width * 2, height, width * 2, height));
+            return skip(format!(
+                "racine de {}x{} impossible a obtenir (lancer sous `xvfb-run -a -s \"-screen 0 {}x{}x24\"`)",
+                width * 2,
+                height,
+                width * 2,
+                height
+            ));
         }
     }
     let mut out = [(0, 0, 0, 0); 2];

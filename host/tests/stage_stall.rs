@@ -38,7 +38,10 @@ fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
     wait_until("fenetre affichee par le jeu", T, || game.window("GLFW30").is_some_and(visible));
     let shown_at = Instant::now();
     let win = game.window("GLFW30").unwrap();
-    let helpers: Vec<isize> = windows_of(game.pid(), "GLFW3 Helper").into_iter().chain(windows_of(game.pid(), "GLFW30").into_iter().filter(|h| title(*h) == GLFW_HELPER_TITLE)).collect();
+    let helpers: Vec<isize> = windows_of(game.pid(), "GLFW3 Helper")
+        .into_iter()
+        .chain(windows_of(game.pid(), "GLFW30").into_iter().filter(|h| title(*h) == GLFW_HELPER_TITLE))
+        .collect();
     assert_eq!(helpers.len(), 2, "fenetres d'aide du faux jeu (GLFW 3.4 et GLFW 3.3)");
     let before: Vec<_> = helpers.iter().map(|h| (style(*h), exstyle(*h), owner(*h), rect(*h))).collect();
 
@@ -48,19 +51,48 @@ fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
     while Instant::now() < quiet_until {
         // la remontee suit le constat d'un battement (au plus 100 ms) : on laisse une seconde, jamais plus
         wait_until("rideau au-dessus de la fenetre du jeu", Duration::from_secs(1), || above(curtain, win));
-        assert!(visible(curtain), "rideau ferme pendant tout le chargement ({:?} apres l'affichage)
+        assert!(
+            visible(curtain),
+            "rideau ferme pendant tout le chargement ({:?} apres l'affichage)
 {}
-{}", shown_at.elapsed(), desktop_state(parent.hwnd), events.logs().join("
-"));
-        assert!(visible(win) && framed(win) && on_screen(win) && owner(win) == 0, "le jeu ne repond pas : sa fenetre n'a pas pu etre touchee");
-        assert!(events.fallbacks().is_empty(), "repli a tort {:?} apres l'affichage : {:?}", shown_at.elapsed(), events.fallbacks());
+{}",
+            shown_at.elapsed(),
+            desktop_state(parent.hwnd),
+            events.logs().join(
+                "
+"
+            )
+        );
+        assert!(
+            visible(win) && framed(win) && on_screen(win) && owner(win) == 0,
+            "le jeu ne repond pas : sa fenetre n'a pas pu etre touchee"
+        );
+        assert!(
+            events.fallbacks().is_empty(),
+            "repli a tort {:?} apres l'affichage : {:?}",
+            shown_at.elapsed(),
+            events.fallbacks()
+        );
         assert!(host.staged());
         pump_for(Duration::from_millis(150));
         checks += 1;
     }
-    assert!(checks > 30 && shown_at.elapsed() > ADOPTION_GUARD, "silence plus long que le delai de garde : {:?}", shown_at.elapsed());
+    assert!(
+        checks > 30 && shown_at.elapsed() > ADOPTION_GUARD,
+        "silence plus long que le delai de garde : {:?}",
+        shown_at.elapsed()
+    );
     assert!(events.adopted().is_empty());
-    assert_eq!(events.logs().iter().filter(|l| l.contains("affichee avant son rattachement : le jeu ne repond pas, rideau maintenu au-dessus")).count(), 1, "une ligne, une seule :\n{}", events.logs().join("\n"));
+    assert_eq!(
+        events
+            .logs()
+            .iter()
+            .filter(|l| l.contains("affichee avant son rattachement : le jeu ne repond pas, rideau maintenu au-dessus"))
+            .count(),
+        1,
+        "une ligne, une seule :\n{}",
+        events.logs().join("\n")
+    );
 
     // le jeu repond a nouveau : adoption normale, pose sur la zone sous le rideau
     wait_until("Adopted", T, || !events.adopted().is_empty());
@@ -71,7 +103,11 @@ fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
     pump_for(Duration::from_millis(1000));
 
     assert!(events.fallbacks().is_empty(), "aucun repli : {:?}", events.fallbacks());
-    assert!(!events.logged("rattachement refuse"), "un fil qui ne repond pas n'est pas un refus :\n{}", events.logs().join("\n"));
+    assert!(
+        !events.logged("rattachement refuse"),
+        "un fil qui ne repond pas n'est pas un refus :\n{}",
+        events.logs().join("\n")
+    );
     assert!(host.staged());
     assert_eq!(events.adopted(), vec!["GLFW30".to_string()]);
 
@@ -80,8 +116,17 @@ fn fenetre_affichee_par_un_jeu_qui_ne_repond_pas() {
         assert_eq!((style(*h), exstyle(*h), owner(*h), rect(*h)), *was, "fenetre d'aide {} modifiee", class_of(*h));
         assert!(!visible(*h));
     }
-    assert!(!events.logs().iter().any(|l| l.contains("Helper") || l.contains("1 x 1") || l.contains("136 x 39")), "fenetre d'aide journalisee :\n{}", events.logs().join("\n"));
-    assert_eq!(events.logs().iter().filter(|l| l.contains("fenetre detectee")).count(), 1, "seule LA fenetre du jeu est detectee :\n{}", events.logs().join("\n"));
+    assert!(
+        !events.logs().iter().any(|l| l.contains("Helper") || l.contains("1 x 1") || l.contains("136 x 39")),
+        "fenetre d'aide journalisee :\n{}",
+        events.logs().join("\n")
+    );
+    assert_eq!(
+        events.logs().iter().filter(|l| l.contains("fenetre detectee")).count(),
+        1,
+        "seule LA fenetre du jeu est detectee :\n{}",
+        events.logs().join("\n")
+    );
 
     // fermeture : aucune correction ni ligne « cadre » sur une fenetre qui se ferme ou n'existe plus
     host.request_close();

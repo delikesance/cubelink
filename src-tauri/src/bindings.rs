@@ -13,7 +13,8 @@ pub const CONTRACTS_PATH: &str = "../docs/contrats.md";
 const TABLE_START: &str = "<!-- commandes : début (généré par src-tauri/src/bindings.rs, ne pas éditer) -->";
 const TABLE_END: &str = "<!-- commandes : fin -->";
 
-const HEADER: &str = "// Fichier généré par src-tauri/src/bindings.rs : ne pas éditer. Régénérer avec `npm run bindings`.";
+const HEADER: &str =
+    "// Fichier généré par src-tauri/src/bindings.rs : ne pas éditer. Régénérer avec `npm run bindings`.";
 
 /// Constructeur des liaisons : commandes du mode normal et types des événements.
 pub fn export_builder() -> tauri_specta::Builder<tauri::Wry> {
@@ -55,7 +56,11 @@ fn snake_case_args(ts: &str) -> String {
                 .split(", ")
                 .map(|a| {
                     let snake = to_snake(a);
-                    if snake == a { a.to_string() } else { format!("{snake}: {a}") }
+                    if snake == a {
+                        a.to_string()
+                    } else {
+                        format!("{snake}: {a}")
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -183,27 +188,63 @@ mod tests {
         assert_eq!(snake_case_args(none), none);
     }
 
+    /// Les liaisons envoient les arguments en snake_case (`snake_case_args`) : une commande sans `rename_all =
+    /// "snake_case"` attendrait du camelCase et rejetterait tout argument à deux mots (« missing required key »).
+    #[test]
+    fn commandes_en_snake_case() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut bad = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "rs") {
+                let src = std::fs::read_to_string(&p).unwrap();
+                for (i, l) in src.lines().enumerate() {
+                    let l = l.trim();
+                    if (l.starts_with("#[tauri::command") || l.starts_with("#[specta::specta"))
+                        && !l.contains("rename_all = \"snake_case\"")
+                    {
+                        bad.push(format!("{}:{}", p.file_name().unwrap().to_string_lossy(), i + 1));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "commandes sans rename_all = \"snake_case\" : {bad:?}");
+    }
+
     #[test]
     fn liaisons_a_jour() {
         let fresh = render();
         let doc = std::fs::read_to_string(contracts_path()).expect("docs/contrats.md").replace("\r\n", "\n");
-        let fresh_doc = with_table(&doc, &commands_table(&fresh)).expect("marqueurs du tableau des commandes dans docs/contrats.md");
+        let fresh_doc = with_table(&doc, &commands_table(&fresh))
+            .expect("marqueurs du tableau des commandes dans docs/contrats.md");
         if std::env::var_os("CUBELINK_WRITE_BINDINGS").is_some() {
             std::fs::write(path(), &fresh).expect("écriture des liaisons");
             std::fs::write(contracts_path(), &fresh_doc).expect("écriture de docs/contrats.md");
             return;
         }
         let cur = std::fs::read_to_string(path()).unwrap_or_default().replace("\r\n", "\n");
-        assert!(cur == fresh, "src/services/bindings.ts n'est plus à jour : lancer `npm run bindings` et committer le fichier.");
-        assert!(doc == fresh_doc, "Le tableau des commandes de docs/contrats.md n'est plus à jour : lancer `npm run bindings`.");
+        assert!(
+            cur == fresh,
+            "src/services/bindings.ts n'est plus à jour : lancer `npm run bindings` et committer le fichier."
+        );
+        assert!(
+            doc == fresh_doc,
+            "Le tableau des commandes de docs/contrats.md n'est plus à jour : lancer `npm run bindings`."
+        );
     }
 
     #[test]
     fn tableau_des_commandes() {
         let ts = "\t/**  Ajoute un mod. */\n\tmodsAdd: (instanceId: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ModEntry>(\"mods_add\", { instance_id: instanceId, path }, options),\n\tjoinPause: (options?: InvokeOptions) => __TAURI_INVOKE<null>(\"join_pause\", undefined, options),\n";
         let t = commands_table(ts);
-        assert!(t.contains("| `mods_add` | `instance_id: string`, `path: string \\| null` | `ModEntry` | Ajoute un mod. |"), "{t}");
+        assert!(
+            t.contains("| `mods_add` | `instance_id: string`, `path: string \\| null` | `ModEntry` | Ajoute un mod. |"),
+            "{t}"
+        );
         assert!(t.contains("| `join_pause` | — | — |  |"), "{t}");
-        assert_eq!(with_table(&format!("a\n{TABLE_START}\nvieux\n{TABLE_END}\nb"), "neuf\n").as_deref(), Some(format!("a\n{TABLE_START}\nneuf\n{TABLE_END}\nb").as_str()));
+        assert_eq!(
+            with_table(&format!("a\n{TABLE_START}\nvieux\n{TABLE_END}\nb"), "neuf\n").as_deref(),
+            Some(format!("a\n{TABLE_START}\nneuf\n{TABLE_END}\nb").as_str())
+        );
     }
 }

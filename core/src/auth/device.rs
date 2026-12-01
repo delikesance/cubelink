@@ -69,9 +69,7 @@ impl DeviceCodeClient {
     }
 
     async fn post_form(&self, path: &str, fields: &[(&str, &str)]) -> Result<(u16, String)> {
-        let body = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(fields)
-            .finish();
+        let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish();
         let resp = self
             .http
             .post(format!("{}{}", self.base_url, path))
@@ -87,9 +85,7 @@ impl DeviceCodeClient {
 
     /// Démarre le flux : renvoie le code à montrer à l'utilisateur.
     pub async fn begin(&self) -> Result<DeviceCode> {
-        let (status, text) = self
-            .post_form("/devicecode", &[("client_id", &self.client_id), ("scope", SCOPE)])
-            .await?;
+        let (status, text) = self.post_form("/devicecode", &[("client_id", &self.client_id), ("scope", SCOPE)]).await?;
         if status != 200 {
             return Err(oauth_error(status, &text));
         }
@@ -115,10 +111,21 @@ impl DeviceCodeClient {
             return serde_json::from_str(&text).map_err(|_| Error::Auth("réponse de renouvellement invalide".into()));
         }
         match serde_json::from_str::<OAuthError>(&text) {
-            Ok(e) if matches!(e.error.as_str(), "invalid_grant" | "interaction_required" | "consent_required" | "unauthorized_client" | "invalid_client") => {
+            Ok(e)
+                if matches!(
+                    e.error.as_str(),
+                    "invalid_grant"
+                        | "interaction_required"
+                        | "consent_required"
+                        | "unauthorized_client"
+                        | "invalid_client"
+                ) =>
+            {
                 Err(Error::Auth("session Microsoft expirée ou révoquée : reconnectez-vous".into()))
             }
-            _ if status >= 500 || status == 429 => Err(Error::Network(format!("renouvellement de la session : service indisponible (HTTP {status})"))),
+            _ if status >= 500 || status == 429 => {
+                Err(Error::Network(format!("renouvellement de la session : service indisponible (HTTP {status})")))
+            }
             _ => Err(Error::Auth(format!("renouvellement de la session refusé (HTTP {status})"))),
         }
     }
@@ -143,8 +150,7 @@ impl DeviceCodeClient {
                 )
                 .await?;
             if status == 200 {
-                return serde_json::from_str(&text)
-                    .map_err(|e| Error::Auth(format!("réponse token invalide : {e}")));
+                return serde_json::from_str(&text).map_err(|e| Error::Auth(format!("réponse token invalide : {e}")));
             }
             let err: OAuthError = serde_json::from_str(&text)
                 .map_err(|_| Error::Network(format!("réponse inattendue (HTTP {status})")))?;
@@ -190,7 +196,9 @@ mod tests {
     }
 
     async fn mount_token(server: &MockServer, body: serde_json::Value, status: u16, times: Option<u64>) {
-        let mut m = Mock::given(method("POST")).and(path("/token")).respond_with(ResponseTemplate::new(status).set_body_json(body));
+        let mut m = Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body));
         if let Some(n) = times {
             m = m.up_to_n_times(n);
         }
@@ -220,7 +228,13 @@ mod tests {
     #[tokio::test]
     async fn refresh_revoque_est_une_erreur_d_authentification_sans_secret() {
         let s = MockServer::start().await;
-        mount_token(&s, json!({"error":"invalid_grant","error_description":"AADSTS70008 expired old-rt-secret"}), 400, None).await;
+        mount_token(
+            &s,
+            json!({"error":"invalid_grant","error_description":"AADSTS70008 expired old-rt-secret"}),
+            400,
+            None,
+        )
+        .await;
         let e = client(&s).refresh("old-rt-secret").await.unwrap_err();
         assert!(matches!(e, Error::Auth(_)), "{e:?}");
         let m = e.to_string();

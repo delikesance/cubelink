@@ -109,11 +109,9 @@ impl HearthRuntime {
                     card.unclean = Some(HearthUnclean { holder: self.lite(&st, &holder), checkpoint_at: at });
                 }
                 Some(Decision::Blocked) => card.state = HearthStateKind::Blocked,
-                Some(Decision::Sync(_)) => {
-                    card.state = HearthStateKind::Syncing;
-                    card.progress = Some(0);
-                }
-                Some(Decision::Host) | None => {}
+                // Un membre a une version plus récente : la synchro de fond (`sync_heads`) la rapatrie, et l'état passe à
+                // Syncing avec une vraie progression ; d'ici là, rien ne se télécharge.
+                Some(Decision::Sync(_)) | Some(Decision::Host) | None => {}
             }
         }
         if let (HearthStateKind::PackMissing, Some(Decision::Join(h))) = (card.state, decision) {

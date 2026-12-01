@@ -120,10 +120,12 @@ impl CfResolver {
             if !(200..300).contains(&status) {
                 return Err(Error::Network(format!("API CurseForge : HTTP {status}")));
             }
-            let body: FilesResponse = resp.json().await.map_err(|e| Error::Network(format!("réponse CurseForge invalide : {e}")))?;
+            let body: FilesResponse =
+                resp.json().await.map_err(|e| Error::Network(format!("réponse CurseForge invalide : {e}")))?;
             for f in body.data {
                 let url = f.download_url.filter(|u| !u.is_empty());
-                let sha1 = f.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.to_ascii_lowercase()).unwrap_or_default();
+                let sha1 =
+                    f.hashes.iter().find(|h| h.algo == 1).map(|h| h.value.to_ascii_lowercase()).unwrap_or_default();
                 out.insert(f.id, CfApiFile { url, file_name: f.file_name, sha1, size: f.file_length });
             }
         }
@@ -148,7 +150,10 @@ impl CfResolver {
             return if status.as_u16() == 404 {
                 Err(Error::NotFound(format!("fichier CurseForge {project_id}/{file_id} introuvable")))
             } else {
-                Err(Error::Network(format!("CurseForge : HTTP {} (projet {project_id}, fichier {file_id})", status.as_u16())))
+                Err(Error::Network(format!(
+                    "CurseForge : HTTP {} (projet {project_id}, fichier {file_id})",
+                    status.as_u16()
+                )))
             };
         }
         let location = resp
@@ -240,7 +245,10 @@ mod tests {
         let s = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/api/v1/mods/5/files/77/download"))
-            .respond_with(ResponseTemplate::new(307).insert_header("Location", "https://edge.forgecdn.net/files/0/77/a%20b.jar?api-key=zz"))
+            .respond_with(
+                ResponseTemplate::new(307)
+                    .insert_header("Location", "https://edge.forgecdn.net/files/0/77/a%20b.jar?api-key=zz"),
+            )
             .mount(&s)
             .await;
         let r = CfResolver::with_base_url(s.uri()).resolve(5, 77).await.unwrap();
@@ -251,9 +259,21 @@ mod tests {
     #[tokio::test]
     async fn not_found_and_blocked() {
         let s = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/api/v1/mods/1/files/1/download")).respond_with(ResponseTemplate::new(404)).mount(&s).await;
-        Mock::given(method("GET")).and(path("/api/v1/mods/1/files/2/download")).respond_with(ResponseTemplate::new(403)).mount(&s).await;
-        Mock::given(method("GET")).and(path("/api/v1/mods/1/files/3/download")).respond_with(ResponseTemplate::new(307)).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mods/1/files/1/download"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mods/1/files/2/download"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/mods/1/files/3/download"))
+            .respond_with(ResponseTemplate::new(307))
+            .mount(&s)
+            .await;
         let r = CfResolver::with_base_url(s.uri());
         assert!(matches!(r.resolve(1, 1).await, Err(Error::NotFound(_))));
         assert!(matches!(r.resolve(1, 2).await, Err(Error::Network(_))));

@@ -15,19 +15,12 @@ pub fn offline_uuid(name: &str) -> String {
 pub fn offline_profile(name: &str) -> Result<Profile> {
     let len = name.chars().count();
     if !(3..=16).contains(&len) {
-        return Err(Error::Invalid(
-            "le pseudo doit contenir entre 3 et 16 caractères".into(),
-        ));
+        return Err(Error::Invalid("le pseudo doit contenir entre 3 et 16 caractères".into()));
     }
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Err(Error::Invalid(
-            "le pseudo ne peut contenir que des lettres, chiffres et underscores".into(),
-        ));
+        return Err(Error::Invalid("le pseudo ne peut contenir que des lettres, chiffres et underscores".into()));
     }
-    Ok(Profile::Offline {
-        name: name.to_string(),
-        uuid: offline_uuid(name),
-    })
+    Ok(Profile::Offline { name: name.to_string(), uuid: offline_uuid(name) })
 }
 
 #[cfg(test)]
@@ -43,10 +36,7 @@ mod tests {
     fn profil_valide() {
         assert_eq!(
             offline_profile("Notch").unwrap(),
-            Profile::Offline {
-                name: "Notch".into(),
-                uuid: "b50ad385-829d-3141-a216-7e7d7539ba7f".into()
-            }
+            Profile::Offline { name: "Notch".into(), uuid: "b50ad385-829d-3141-a216-7e7d7539ba7f".into() }
         );
         assert!(offline_profile("a_1").is_ok());
         assert!(offline_profile("abcdefghijklmnop").is_ok());

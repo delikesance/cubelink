@@ -39,7 +39,9 @@ fn jeu_muet_adopte_sans_repli() {
     wait_until("fenetre du jeu dans la scene", T, || game.window("GLFW30").is_some_and(|w| parent_of(w) == stage));
     let win = game.window("GLFW30").unwrap();
     let t0 = Instant::now();
-    wait_until("fenetre posee sur la zone de jeu pendant que le jeu se tait", T, || visible(win) && rect(win) == parent.to_screen(zone));
+    wait_until("fenetre posee sur la zone de jeu pendant que le jeu se tait", T, || {
+        visible(win) && rect(win) == parent.to_screen(zone)
+    });
     assert!(t0.elapsed() < STALL - Duration::from_secs(3), "le jeu muet a ete pose APRES son silence");
     assert!(visible(curtain), "le rideau reste ferme jusqu'a `reveal`");
     wait_until("Adopted", T, || !events.adopted().is_empty());

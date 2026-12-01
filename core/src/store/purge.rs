@@ -119,7 +119,12 @@ fn scan_instances(roots: &[PathBuf], store: &HashMap<FileId, usize>, sizes: &Has
 }
 
 /// Supprime (ou, en `dry_run`, compte) les objets de `store_root` qu'aucun fichier sous `instance_roots` ne lie.
-pub fn purge_unused(store_root: &Path, index: &StoreIndex, instance_roots: &[PathBuf], opts: &PurgeOptions) -> Result<PurgeReport> {
+pub fn purge_unused(
+    store_root: &Path,
+    index: &StoreIndex,
+    instance_roots: &[PathBuf],
+    opts: &PurgeOptions,
+) -> Result<PurgeReport> {
     let mut rep = PurgeReport::default();
     let now = now_secs();
     let min_age = opts.min_age.as_secs() as i64;

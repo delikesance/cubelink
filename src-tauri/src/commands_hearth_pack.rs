@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use core_lib::guest;
 use core_lib::instance::InstanceKind;
-use core_lib::types::{HearthCard, HearthMemberLite};
+use core_lib::manifest::pack_pin_hash;
+use core_lib::types::{HearthCard, HearthMemberLite, Manifest};
 use p2p_lib::hearth::model::GroupId;
 use serde::Serialize;
 use tauri::State;
@@ -60,7 +61,8 @@ impl AppState {
             return Err(NOBODY.into());
         }
         for m in members {
-            let src = PackSource::Member { key: m.public_key.clone(), group: g.0, label: m.name.clone(), pin: pin.clone() };
+            let src =
+                PackSource::Member { key: m.public_key.clone(), group: g.0, label: m.name.clone(), pin: pin.clone() };
             match self.plan_for(&src).await {
                 Ok(plan) => return Ok(HearthPackPlan { from: m, plan }),
                 Err(e) => tracing::info!("modpack du groupe {} non obtenu de {} : {e}", g.to_hex(), m.name),
@@ -69,33 +71,74 @@ impl AppState {
         Err(NO_ANSWER.into())
     }
 
+    /// Cherche parmi mes instances une qui a déjà le modpack du groupe (même Minecraft, même loader et version de loader,
+    /// puis même empreinte) et la lie, sans transfert. Rend son nom, ou `None` s'il faut le recevoir d'un membre.
+    pub async fn hearth_pack_link_local(&self, id: &str) -> Result<Option<String>, String> {
+        let (g, _) = self.pack_missing(id)?;
+        let pin = self.hearth.require_state(&g)?.pack;
+        for inst in self.instances.list() {
+            let own = self.instances.kind(&inst.id).ok() == Some(InstanceKind::Own);
+            if !own || inst.minecraft != pin.minecraft || inst.loader != pin.loader {
+                continue;
+            }
+            if self.pack_pin_of(&inst.id).await.is_ok_and(|p| p == pin) {
+                // Le hachage prend du temps : un transfert a pu lier une instance, ou le groupe changer de modpack.
+                let still =
+                    self.hearth.instance_of(&g).is_none() && self.hearth.state(&g).is_some_and(|s| s.pack == pin);
+                if !still {
+                    return Ok(None);
+                }
+                self.hearth.set_instance(&g, Some(inst.id.clone()));
+                return Ok(Some(inst.name));
+            }
+        }
+        Ok(None)
+    }
+
     /// Reçoit le modpack montré par `hearth_pack_plan` (`from`, `manifest_hash`) ; `accept_unknown` : la case de
     /// confiance. À la fin, l'instance reçue est liée au groupe si elle a bien le modpack épinglé par le groupe.
-    pub async fn hearth_pack_install(self: &Arc<Self>, id: &str, from: &str, manifest_hash: &str, accept_unknown: bool) -> Result<(), String> {
+    pub async fn hearth_pack_install(
+        self: &Arc<Self>,
+        id: &str,
+        from: &str,
+        manifest_hash: &str,
+        accept_unknown: bool,
+    ) -> Result<(), String> {
         let (g, _) = self.pack_missing(id)?;
         let k = key(from)?;
         let st = self.hearth.require_state(&g)?;
         if k == self.hearth.me() || !st.members.contains(&k) {
             return Err("ce membre ne fait pas partie du groupe".into());
         }
-        let src = PackSource::Member { key: key_hex(&k), group: g.0, label: self.hearth.name_of(&k), pin: st.pack.manifest_hash.clone() };
-        let finish: Finish = Box::new(move |app, instance| Box::pin(async move { app.hearth_link_received(g, &instance).await }));
+        let src = PackSource::Member {
+            key: key_hex(&k),
+            group: g.0,
+            label: self.hearth.name_of(&k),
+            pin: st.pack.manifest_hash.clone(),
+        };
+        let finish: Finish = Box::new(move |app, instance, manifest| {
+            Box::pin(async move { app.hearth_link_received(g, &instance, &manifest).await })
+        });
         self.start_transfer(src, core_lib::instance::RAM_DEFAULT, manifest_hash, accept_unknown, Some(finish)).await
     }
 
-    /// Lie au groupe l'instance reçue ; une instance qui n'a pas le modpack du groupe est supprimée. Un groupe relié
-    /// entre-temps à une autre instance (« Utiliser … ») garde ce lien.
-    async fn hearth_link_received(&self, g: GroupId, instance: &str) -> Result<(), String> {
-        if self.hearth.state(&g).is_none() {
+    /// Lie au groupe l'instance reçue. Chaque fichier a été vérifié contre `manifest`, dont l'empreinte est comparée au
+    /// modpack actuel du groupe (une mise à jour a pu arriver pendant le transfert) : pas besoin de rehacher l'instance.
+    /// Un groupe relié entre-temps à une autre instance garde ce lien.
+    async fn hearth_link_received(&self, g: GroupId, instance: &str, manifest: &Manifest) -> Result<(), String> {
+        let Some(st) = self.hearth.state(&g) else {
             self.drop_unlinked_guest(Some(instance));
             return Err("Ce serveur de groupe n'existe plus sur ce PC.".into());
-        }
+        };
         if self.hearth.instance_of(&g).is_some() {
             self.drop_unlinked_guest(Some(instance));
             return Ok(());
         }
-        if let Err(e) = self.hearth_check_pack(&g, instance).await {
-            tracing::warn!("modpack reçu pour le groupe {} refusé : {e}", g.to_hex());
+        if pack_pin_hash(manifest) != st.pack.manifest_hash {
+            tracing::warn!(
+                "modpack reçu pour le groupe {} refusé : le groupe a changé de modpack pendant le transfert",
+                g.to_hex()
+            );
             self.drop_unlinked_guest(Some(instance));
             return Err(MISMATCH.into());
         }
@@ -116,17 +159,30 @@ impl AppState {
 
 type S<'a> = State<'a, Arc<AppState>>;
 
+/// Lie au groupe une de mes instances qui a déjà son modpack (même empreinte) ; rend son nom, ou `null` s'il faut le recevoir.
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
+pub async fn hearth_pack_link_local(state: S<'_>, id: String) -> Result<Option<String>, String> {
+    state.hearth_pack_link_local(&id).await
+}
+
 /// Cherche un membre en ligne qui a le modpack du groupe (`pack_missing`) et rend son plan de réception.
-#[tauri::command]
-#[specta::specta]
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
 pub async fn hearth_pack_plan(state: S<'_>, id: String) -> Result<HearthPackPlan, String> {
     state.hearth_pack_plan(&id).await
 }
 
 /// Reçoit le modpack du groupe depuis le membre `from` (plan montré, case de confiance), puis lie l'instance au groupe.
-#[tauri::command]
-#[specta::specta]
-pub async fn hearth_pack_install(state: S<'_>, id: String, from: String, manifest_hash: String, accept_unknown: bool) -> Result<(), String> {
+#[tauri::command(rename_all = "snake_case")]
+#[specta::specta(rename_all = "snake_case")]
+pub async fn hearth_pack_install(
+    state: S<'_>,
+    id: String,
+    from: String,
+    manifest_hash: String,
+    accept_unknown: bool,
+) -> Result<(), String> {
     state.inner().hearth_pack_install(&id, &from, &manifest_hash, accept_unknown).await
 }
 

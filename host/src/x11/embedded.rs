@@ -48,8 +48,10 @@ pub(super) struct Made {
 
 fn set_ident(c: &impl Connection, a: &Atoms, win: u32, class: &str) -> Result<(), String> {
     let cls = format!("{}\0{class}\0", class.to_lowercase());
-    c.change_property8(PropMode::REPLACE, win, AtomEnum::WM_CLASS, AtomEnum::STRING, cls.as_bytes()).map_err(|e| e.to_string())?;
-    c.change_property32(PropMode::REPLACE, win, a._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()]).map_err(|e| e.to_string())?;
+    c.change_property8(PropMode::REPLACE, win, AtomEnum::WM_CLASS, AtomEnum::STRING, cls.as_bytes())
+        .map_err(|e| e.to_string())?;
+    c.change_property32(PropMode::REPLACE, win, a._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -57,11 +59,31 @@ fn set_ident(c: &impl Connection, a: &Atoms, win: u32, class: &str) -> Result<()
 pub(super) fn create(c: &impl Connection, a: &Atoms, screen: &Screen, parent: u32) -> Result<Made, String> {
     let e = |e: x11rb::errors::ConnectionError| format!("creation des fenetres de la Scene : {e}");
     let stage = c.generate_id().map_err(|e| e.to_string())?;
-    let aux = CreateWindowAux::new().background_pixel(screen.black_pixel).border_pixel(0).colormap(screen.default_colormap);
-    c.create_window(screen.root_depth, stage, parent, 0, 0, 10, 10, 0, WindowClass::INPUT_OUTPUT, screen.root_visual, &aux).map_err(e)?;
+    let aux =
+        CreateWindowAux::new().background_pixel(screen.black_pixel).border_pixel(0).colormap(screen.default_colormap);
+    c.create_window(
+        screen.root_depth,
+        stage,
+        parent,
+        0,
+        0,
+        10,
+        10,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        screen.root_visual,
+        &aux,
+    )
+    .map_err(e)?;
     set_ident(c, a, stage, "CubelinkStage")?;
     // rideau : visual 32 bits (ARGB) si le serveur en offre une, sinon celle de la racine (sans transparence)
-    let argb = screen.allowed_depths.iter().filter(|d| d.depth == 32).flat_map(|d| d.visuals.iter()).find(|v| v.class == VisualClass::TRUE_COLOR).map(|v| v.visual_id);
+    let argb = screen
+        .allowed_depths
+        .iter()
+        .filter(|d| d.depth == 32)
+        .flat_map(|d| d.visuals.iter())
+        .find(|v| v.class == VisualClass::TRUE_COLOR)
+        .map(|v| v.visual_id);
     let curtain = c.generate_id().map_err(|e| e.to_string())?;
     let (depth, visual, cmap) = match argb {
         Some(v) => {
@@ -71,11 +93,19 @@ pub(super) fn create(c: &impl Connection, a: &Atoms, screen: &Screen, parent: u3
         }
         None => (screen.root_depth, screen.root_visual, screen.default_colormap),
     };
-    let aux = CreateWindowAux::new().background_pixel(if argb.is_some() { 0 } else { screen.black_pixel }).border_pixel(0).colormap(cmap).override_redirect(1);
-    c.create_window(depth, curtain, screen.root, 0, 0, 10, 10, 0, WindowClass::INPUT_OUTPUT, visual, &aux).map_err(e)?;
+    let aux = CreateWindowAux::new()
+        .background_pixel(if argb.is_some() { 0 } else { screen.black_pixel })
+        .border_pixel(0)
+        .colormap(cmap)
+        .override_redirect(1);
+    c.create_window(depth, curtain, screen.root, 0, 0, 10, 10, 0, WindowClass::INPUT_OUTPUT, visual, &aux)
+        .map_err(e)?;
     set_ident(c, a, curtain, "CubelinkCurtain")?;
     // la souris traverse le rideau : region d'entree vide (sans l'extension, il reste cliquable)
-    if let Err(e) = shape::rectangles(c, shape::SO::SET, shape::SK::INPUT, ClipOrdering::UNSORTED, curtain, 0, 0, &[]).map_err(|e| e.to_string()).and_then(|k| k.check().map_err(|e| e.to_string())) {
+    if let Err(e) = shape::rectangles(c, shape::SO::SET, shape::SK::INPUT, ClipOrdering::UNSORTED, curtain, 0, 0, &[])
+        .map_err(|e| e.to_string())
+        .and_then(|k| k.check().map_err(|e| e.to_string()))
+    {
         dbg(&format!("region d'entree du rideau non posee ({e}) : il captera la souris"));
     }
     let gc = c.generate_id().map_err(|e| e.to_string())?;
@@ -97,7 +127,11 @@ pub(super) fn to_screen(s: &Shared, view: (i32, i32, i32, i32)) -> Option<(i32, 
 }
 
 fn place(s: &Shared, win: u32, r: (i32, i32, i32, i32)) {
-    let aux = ConfigureWindowAux::new().x(clamp16(r.0) as i32).y(clamp16(r.1) as i32).width(clamp_u16(r.2) as u32).height(clamp_u16(r.3) as u32);
+    let aux = ConfigureWindowAux::new()
+        .x(clamp16(r.0) as i32)
+        .y(clamp16(r.1) as i32)
+        .width(clamp_u16(r.2) as u32)
+        .height(clamp_u16(r.3) as u32);
     let _ = s.conn.configure_window(win, &aux);
 }
 
@@ -204,7 +238,8 @@ pub(super) fn notify_game(s: &Shared, g: u32, force: bool) {
 fn mark_managed(s: &Shared, win: u32) {
     let (c, a) = (&s.conn, &s.atoms);
     let _ = c.change_property32(PropMode::REPLACE, win, a._NET_FRAME_EXTENTS, AtomEnum::CARDINAL, &[0, 0, 0, 0]);
-    let _ = c.change_property32(PropMode::REPLACE, win, a.WM_STATE, a.WM_STATE, &[1, 0]); // NormalState, pas d'icone
+    let _ = c.change_property32(PropMode::REPLACE, win, a.WM_STATE, a.WM_STATE, &[1, 0]);
+    // NormalState, pas d'icone
 }
 
 // ---------------------------------------------------------------------------------------------------- rideau
@@ -432,7 +467,9 @@ pub(super) fn adopt(s: &Shared, win: u32, how: &str) {
     let reparented = if s.wm_present && std::env::var_os("CUBELINK_X11_REPARENT").is_none() {
         Err("fenetre geree par le gestionnaire de fenetres".to_string())
     } else {
-        c.reparent_window(win, s.stage, 0, 0).map_err(|e| e.to_string()).and_then(|k| k.check().map_err(|e| e.to_string()))
+        c.reparent_window(win, s.stage, 0, 0)
+            .map_err(|e| e.to_string())
+            .and_then(|k| k.check().map_err(|e| e.to_string()))
     };
     if !util::exists(c, win) {
         dbg(&format!("fenetre {win:#x} ephemere (deja detruite) : ignoree"));
@@ -456,7 +493,11 @@ pub(super) fn adopt(s: &Shared, win: u32, how: &str) {
         mark_managed(s, win);
         notify_game(s, win, true); // ICCCM : apres un reparentage, le client recoit sa geometrie
     }
-    s.log(format!("fenetre {class} adoptee en {} ms{}", t.elapsed().as_millis(), if owned { "" } else { " (rattachement refuse)" }));
+    s.log(format!(
+        "fenetre {class} adoptee en {} ms{}",
+        t.elapsed().as_millis(),
+        if owned { "" } else { " (rattachement refuse)" }
+    ));
     if mapped && owned && guard::main_sized(rect.2, rect.3) {
         shown(s, win); // deja affichee (adoption tardive) : equivalent d'un affichage
     }
@@ -497,9 +538,20 @@ fn transient(s: &Shared, win: u32) {
     let (c, a) = (&s.conn, &s.atoms);
     let _ = c.change_property32(PropMode::REPLACE, win, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[s.parent]);
     let _ = c.change_property32(PropMode::REPLACE, win, a._MOTIF_WM_HINTS, a._MOTIF_WM_HINTS, &MOTIF_UNDECORATED); // decorations : aucune
-    let _ = c.change_property32(PropMode::REPLACE, win, a._NET_WM_STATE, AtomEnum::ATOM, &[a._NET_WM_STATE_SKIP_TASKBAR, a._NET_WM_STATE_SKIP_PAGER]);
+    let _ = c.change_property32(
+        PropMode::REPLACE,
+        win,
+        a._NET_WM_STATE,
+        AtomEnum::ATOM,
+        &[a._NET_WM_STATE_SKIP_TASKBAR, a._NET_WM_STATE_SKIP_PAGER],
+    );
     if util::is_mapped(c, win) {
-        let ev = ClientMessageEvent::new(32, win, a._NET_WM_STATE, [1, a._NET_WM_STATE_SKIP_TASKBAR, a._NET_WM_STATE_SKIP_PAGER, 1, 0]);
+        let ev = ClientMessageEvent::new(
+            32,
+            win,
+            a._NET_WM_STATE,
+            [1, a._NET_WM_STATE_SKIP_TASKBAR, a._NET_WM_STATE_SKIP_PAGER, 1, 0],
+        );
         let _ = c.send_event(false, s.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ev);
     }
     if let Some(o) = s.lock().origin.get_mut(&win) {
@@ -512,7 +564,12 @@ fn transient(s: &Shared, win: u32) {
 pub(super) fn note_owner(s: &Shared, win: u32) -> bool {
     let transient = s.lock().origin.get(&win).is_some_and(|o| o.transient);
     let owner = util::parent_of(&s.conn, win);
-    let owned = if transient { util::prop32(&s.conn, win, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW, 1).is_some_and(|v| v.first() == Some(&s.parent)) } else { owner == Some(s.stage) };
+    let owned = if transient {
+        util::prop32(&s.conn, win, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW, 1)
+            .is_some_and(|v| v.first() == Some(&s.parent))
+    } else {
+        owner == Some(s.stage)
+    };
     let mut st = s.lock();
     if !st.origin.contains_key(&win) {
         st.refused.remove(&win);
@@ -526,7 +583,11 @@ pub(super) fn note_owner(s: &Shared, win: u32) -> bool {
     r.attempts += 1;
     r.bad_at = now;
     drop(st);
-    s.log(format!("rattachement refuse : parent de la fenetre = {:#x} (attendu {:#x}), nouvelles tentatives", owner.unwrap_or(0), s.stage));
+    s.log(format!(
+        "rattachement refuse : parent de la fenetre = {:#x} (attendu {:#x}), nouvelles tentatives",
+        owner.unwrap_or(0),
+        s.stage
+    ));
     false
 }
 
@@ -611,7 +672,11 @@ pub(super) fn game_moved(s: &Shared, win: u32, got: (i32, i32, i32, i32)) {
         let covers = (got.2, got.3) == (mw, mh);
         let on = if fullscreen { covers || s.lock().fullscreen_msg } else { covers && (zone.2, zone.3) != (mw, mh) };
         if on != fullscreen {
-            set_fullscreen(s, on, if on { "fenetre a la taille de l'ecran" } else { "fenetre plus a la taille de l'ecran" });
+            set_fullscreen(
+                s,
+                on,
+                if on { "fenetre a la taille de l'ecran" } else { "fenetre plus a la taille de l'ecran" },
+            );
         }
     }
     let note = {
@@ -673,7 +738,8 @@ fn mark_net_fullscreen(s: &Shared, win: u32, on: bool) {
 /// (0) le plein ecran de la fenetre du launcher.
 fn ask_launcher_fullscreen(s: &Shared, on: bool) {
     let a = &s.atoms;
-    let ev = ClientMessageEvent::new(32, s.parent, a._NET_WM_STATE, [u32::from(on), a._NET_WM_STATE_FULLSCREEN, 0, 1, 0]);
+    let ev =
+        ClientMessageEvent::new(32, s.parent, a._NET_WM_STATE, [u32::from(on), a._NET_WM_STATE_FULLSCREEN, 0, 1, 0]);
     let _ = s.conn.send_event(false, s.root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, ev);
 }
 
@@ -681,7 +747,9 @@ fn ask_launcher_fullscreen(s: &Shared, on: bool) {
 /// fenetre du launcher en plein ecran (ou la rend), pose l'etat sur la fenetre du jeu, recale la zone. Sans effet si rien ne change.
 pub(super) fn set_fullscreen(s: &Shared, on: bool, why: &str) {
     // fenetre du launcher deja en plein ecran avant nous : on n'y touche pas, on ne la « rendra » donc pas
-    let already = on && util::prop32(&s.conn, s.parent, s.atoms._NET_WM_STATE, AtomEnum::ATOM, 64).is_some_and(|v| v.contains(&s.atoms._NET_WM_STATE_FULLSCREEN));
+    let already = on
+        && util::prop32(&s.conn, s.parent, s.atoms._NET_WM_STATE, AtomEnum::ATOM, 64)
+            .is_some_and(|v| v.contains(&s.atoms._NET_WM_STATE_FULLSCREEN));
     let (changed, game, ask) = {
         let mut st = s.lock();
         let changed = st.fullscreen != on;
@@ -699,7 +767,11 @@ pub(super) fn set_fullscreen(s: &Shared, on: bool, why: &str) {
         ask_launcher_fullscreen(s, on);
     }
     if changed {
-        s.log(if on { format!("plein ecran demande par le jeu ({why}) : le launcher passe en plein ecran") } else { format!("plein ecran quitte par le jeu ({why}) : le launcher revient a son etat") });
+        s.log(if on {
+            format!("plein ecran demande par le jeu ({why}) : le launcher passe en plein ecran")
+        } else {
+            format!("plein ecran quitte par le jeu ({why}) : le launcher revient a son etat")
+        });
         s.emit(HostEvent::Fullscreen(on));
     }
     s.lock().game_rect = None; // a recaler
@@ -770,7 +842,11 @@ fn give_back(s: &Shared, r: &Returned, front: bool) {
         let _ = c.delete_property(g, a._NET_WM_STATE);
     }
     let (ox, oy, ow, oh) = r.origin.rect;
-    let (x, y, w, h) = if show || ox <= -30000 || oy <= -30000 { guard::returned_rect(util::work_area(c, a, s.root, s.parent), (ow, oh)) } else { (ox, oy, ow, oh) };
+    let (x, y, w, h) = if show || ox <= -30000 || oy <= -30000 {
+        guard::returned_rect(util::work_area(c, a, s.root, s.parent), (ow, oh))
+    } else {
+        (ox, oy, ow, oh)
+    };
     if !r.origin.transient {
         let _ = c.reparent_window(g, s.root, clamp16(x), clamp16(y));
     }
@@ -805,7 +881,12 @@ pub(super) fn release(s: &Shared, wins: Vec<Returned>, reason: FallbackReason, d
     }
     s.flush();
     let _ = s.conn.get_input_focus().ok().and_then(|c| c.reply().ok()); // aller-retour : le serveur a traite les requetes
-    s.log(format!("repli ({}) : {} fenetre(s) rendue(s) au jeu en {} ms", reason.as_str(), alive.len(), t.elapsed().as_millis()));
+    s.log(format!(
+        "repli ({}) : {} fenetre(s) rendue(s) au jeu en {} ms",
+        reason.as_str(),
+        alive.len(),
+        t.elapsed().as_millis()
+    ));
     s.emit(HostEvent::Fallback { reason, detail });
 }
 
@@ -817,21 +898,4 @@ pub(super) fn reparented_away(s: &Shared, win: u32) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decorations_rendues_quand_le_jeu_les_reecrit() {
-        // GLFW (Minecraft 1.21) : drapeau « decorations » + decorations = toutes
-        assert!(motif_needs_reset(Some(&[2, 0, 1, 0, 0])));
-        // proprietes retirees : le gestionnaire de fenetres decore par defaut
-        assert!(motif_needs_reset(None));
-        // trop courtes : mal formees
-        assert!(motif_needs_reset(Some(&[2])));
-    }
-
-    #[test]
-    fn decorations_deja_retirees_rien_a_faire() {
-        assert!(!motif_needs_reset(Some(&MOTIF_UNDECORATED)));
-    }
-}
+mod tests;

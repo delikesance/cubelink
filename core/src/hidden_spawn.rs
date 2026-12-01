@@ -20,8 +20,8 @@ use std::sync::Arc;
 use tokio::sync::watch;
 use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, INFINITE, PROCESS_INFORMATION,
-    STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, INFINITE,
+    PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const SW_HIDE: u16 = 0;
@@ -43,7 +43,11 @@ impl Process {
 
     /// Attend la fin du processus (peut être abandonnée et rappelée).
     pub async fn wait(&mut self) -> io::Result<ExitStatus> {
-        let code = *self.done.wait_for(|c| c.is_some()).await.map_err(|_| io::Error::other("attente du processus interrompue"))?;
+        let code = *self
+            .done
+            .wait_for(|c| c.is_some())
+            .await
+            .map_err(|_| io::Error::other("attente du processus interrompue"))?;
         Ok(ExitStatus::from_raw(code.unwrap_or(1)))
     }
 
@@ -108,7 +112,8 @@ pub fn command_line(program: &OsStr, args: &[String]) -> io::Result<Vec<u16>> {
 /// Rend `handle` héritable par les processus enfants.
 fn inheritable(handle: OwnedHandle) -> io::Result<OwnedHandle> {
     // SAFETY : handle valide, possédé par l'appelant.
-    if unsafe { SetHandleInformation(handle.as_raw_handle() as HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+    if unsafe { SetHandleInformation(handle.as_raw_handle() as HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
+    {
         return Err(io::Error::last_os_error());
     }
     Ok(handle)
@@ -135,13 +140,25 @@ pub fn spawn(program: &Path, args: &[String], cwd: &Path) -> io::Result<(Process
     // SAFETY : `line` et `dir` sont terminés par un nul et vivent pendant l'appel ; `si` et `pi` sont valides ; pas de
     // nom d'application (Windows cherche le programme comme pour une commande) ; environnement nul = celui du parent.
     let ok = unsafe {
-        CreateProcessW(std::ptr::null(), line.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 1, CREATE_NO_WINDOW, std::ptr::null(), dir.as_ptr(), &si, &mut pi)
+        CreateProcessW(
+            std::ptr::null(),
+            line.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+            CREATE_NO_WINDOW,
+            std::ptr::null(),
+            dir.as_ptr(),
+            &si,
+            &mut pi,
+        )
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY : `CreateProcessW` a réussi, ces deux handles sont à nous ; celui du fil principal ne sert pas.
-    let (handle, _thread) = unsafe { (OwnedHandle::from_raw_handle(pi.hProcess as _), OwnedHandle::from_raw_handle(pi.hThread as _)) };
+    let (handle, _thread) =
+        unsafe { (OwnedHandle::from_raw_handle(pi.hProcess as _), OwnedHandle::from_raw_handle(pi.hThread as _)) };
     let (tx, done) = watch::channel(None);
     // Construit AVANT le fil d'attente : si celui-ci ne démarre pas, l'abandon de `process` arrête l'enfant.
     let process = Process { handle: Arc::new(handle), pid: pi.dwProcessId, done };
@@ -234,7 +251,10 @@ mod tests {
     #[tokio::test]
     async fn enfant_cache_sortie_capturee_code_de_sortie() {
         let exe = std::env::current_exe().unwrap();
-        let args: Vec<String> = ["hidden_spawn::tests::sonde_consigne_d_affichage", SONDE, "--exact", "--nocapture"].iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = ["hidden_spawn::tests::sonde_consigne_d_affichage", SONDE, "--exact", "--nocapture"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let dir = tempfile::tempdir().unwrap();
         let (mut p, mut out) = spawn(&exe, &args, dir.path()).unwrap();
         assert_ne!(p.pid(), 0);
@@ -254,7 +274,9 @@ mod tests {
     #[tokio::test]
     async fn arret_force_et_programme_introuvable() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut p, _out) = spawn(Path::new("ping"), &["-n".to_string(), "30".to_string(), "127.0.0.1".to_string()], dir.path()).unwrap();
+        let (mut p, _out) =
+            spawn(Path::new("ping"), &["-n".to_string(), "30".to_string(), "127.0.0.1".to_string()], dir.path())
+                .unwrap();
         assert!(tokio::time::timeout(std::time::Duration::from_millis(300), p.wait()).await.is_err(), "encore en vie");
         p.kill();
         let st = tokio::time::timeout(std::time::Duration::from_secs(10), p.wait()).await.expect("arrêté").unwrap();

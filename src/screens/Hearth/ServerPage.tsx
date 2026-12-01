@@ -491,12 +491,9 @@ export default function ServerPage({ id }: { id: string }) {
           <Icon d={ICONS.alert} size={20} />
           <span className="hearth-row-txt">
             <strong>Le modpack du groupe n'est pas installé sur ce PC.</strong>
-            <span className="hearth-meta">Installe-le depuis un membre en ligne, ou choisis une de tes instances qui contient exactement le même modpack.</span>
+            <span className="hearth-meta">Cubelink cherche d'abord une de tes instances avec exactement le même modpack, sinon le récupère chez un membre en ligne.</span>
           </span>
           <Button onClick={() => setInstallOpen(true)}>Installer le modpack</Button>
-          {instances.filter((i) => i.minecraft === c.minecraft && i.loader.loader === c.loader.toLowerCase()).map((i) => (
-            <Button key={i.id} variant="secondary" onClick={() => { services.hearthSetInstance(c.id, i.id).then(reload, (e: unknown) => setError(errText(e))); }}>Utiliser {i.name}</Button>
-          ))}
         </div>
       )}
 

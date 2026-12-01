@@ -68,11 +68,7 @@ impl MinecraftClient {
         let login = self.login_with_xbox(uhs, xsts_token).await?;
         self.check_ownership(&login.access_token).await?;
         let profile = self.fetch_profile(&login.access_token).await?;
-        Ok(MinecraftSession {
-            profile,
-            access_token: login.access_token,
-            expires_in: login.expires_in,
-        })
+        Ok(MinecraftSession { profile, access_token: login.access_token, expires_in: login.expires_in })
     }
 
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<(u16, String)> {
@@ -105,21 +101,12 @@ impl MinecraftClient {
     }
 
     async fn check_ownership(&self, token: &str) -> Result<()> {
-        let (status, text) = self
-            .send(
-                self.http
-                    .get(format!("{}/entitlements/mcstore", self.base_url))
-                    .bearer_auth(token),
-            )
-            .await?;
+        let (status, text) =
+            self.send(self.http.get(format!("{}/entitlements/mcstore", self.base_url)).bearer_auth(token)).await?;
         check_status(status, "vérification de la licence")?;
         let ent: Entitlements =
             serde_json::from_str(&text).map_err(|e| Error::Auth(format!("réponse entitlements invalide : {e}")))?;
-        if ent
-            .items
-            .iter()
-            .any(|i| i.name == "game_minecraft" || i.name == "product_minecraft")
-        {
+        if ent.items.iter().any(|i| i.name == "game_minecraft" || i.name == "product_minecraft") {
             Ok(())
         } else {
             Err(Error::Auth("ce compte ne possède pas Minecraft Java".into()))
@@ -127,23 +114,15 @@ impl MinecraftClient {
     }
 
     async fn fetch_profile(&self, token: &str) -> Result<Profile> {
-        let (status, text) = self
-            .send(
-                self.http
-                    .get(format!("{}/minecraft/profile", self.base_url))
-                    .bearer_auth(token),
-            )
-            .await?;
+        let (status, text) =
+            self.send(self.http.get(format!("{}/minecraft/profile", self.base_url)).bearer_auth(token)).await?;
         if status == 404 {
             return Err(Error::Auth("aucun profil Minecraft".into()));
         }
         check_status(status, "lecture du profil")?;
         let p: ProfileResponse =
             serde_json::from_str(&text).map_err(|e| Error::Auth(format!("réponse profil invalide : {e}")))?;
-        Ok(Profile::Online {
-            name: p.name,
-            uuid: dashed_uuid(&p.id)?,
-        })
+        Ok(Profile::Online { name: p.name, uuid: dashed_uuid(&p.id)? })
     }
 }
 
@@ -161,14 +140,7 @@ fn dashed_uuid(id: &str) -> Result<String> {
     if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error::Auth(format!("UUID de profil invalide : {id}")));
     }
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &id[..8],
-        &id[8..12],
-        &id[12..16],
-        &id[16..20],
-        &id[20..]
-    ))
+    Ok(format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]))
 }
 
 #[cfg(test)]
@@ -208,17 +180,20 @@ mod tests {
     async fn success() {
         let s = MockServer::start().await;
         mount_login(&s).await;
-        mount_get(&s, "/entitlements/mcstore", 200, json!({"items":[{"name":"product_minecraft"},{"name":"game_minecraft"}]})).await;
+        mount_get(
+            &s,
+            "/entitlements/mcstore",
+            200,
+            json!({"items":[{"name":"product_minecraft"},{"name":"game_minecraft"}]}),
+        )
+        .await;
         mount_get(&s, "/minecraft/profile", 200, json!({"id":ID,"name":"Steve"})).await;
         let r = run(&s).await.unwrap();
         assert_eq!(r.access_token, "mc-token");
         assert_eq!(r.expires_in, 86400);
         assert_eq!(
             r.profile,
-            Profile::Online {
-                name: "Steve".into(),
-                uuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5".into()
-            }
+            Profile::Online { name: "Steve".into(), uuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5".into() }
         );
     }
 

@@ -57,7 +57,11 @@ async fn l_identite_et_les_amis_passent_sur_un_autre_pc() {
     // Sous Windows un fichier ouvert ne peut pas être renommé : l'arrêt doit avoir libéré friends.db, même si des
     // tâches de fond gardent encore un `Arc` de la base. On le vérifie sous Linux via les descripteurs ouverts.
     #[cfg(target_os = "linux")]
-    assert_eq!(open_files_named(&db.path().join("p2p"), "friends.db"), Vec::<String>::new(), "fichiers encore ouverts après l'arrêt");
+    assert_eq!(
+        open_files_named(&db.path().join("p2p"), "friends.db"),
+        Vec::<String>::new(),
+        "fichiers encore ouverts après l'arrêt"
+    );
 
     // Redémarrage : même clé publique, amis restaurés, anciens fichiers gardés en .bak.
     let b2 = Node::start(db.path(), "Bob").await;
@@ -65,7 +69,8 @@ async fn l_identite_et_les_amis_passent_sur_un_autre_pc() {
     let names: Vec<String> = b2.st.friends.list_friends().unwrap().into_iter().map(|f| f.name).collect();
     assert_eq!(names, vec!["Alice la copine".to_string(), "Bob".to_string()]);
     let p2p = &b2.st.paths.p2p;
-    let files: Vec<String> = std::fs::read_dir(p2p).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let files: Vec<String> =
+        std::fs::read_dir(p2p).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(files.iter().any(|f| f.starts_with("identity.key.bak-")), "{files:?}");
     assert!(files.iter().any(|f| f.starts_with("friends.db.bak-")), "{files:?}");
     assert!(!files.iter().any(|f| f.starts_with("import-pending")), "{files:?}");

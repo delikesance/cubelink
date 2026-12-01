@@ -7,8 +7,8 @@ mod harness;
 
 use std::time::{Duration, Instant};
 
-use harness::*;
 use cubelink_host::{FallbackReason, GameHost, Guards};
+use harness::*;
 
 const T: Duration = Duration::from_secs(15);
 

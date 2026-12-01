@@ -65,8 +65,10 @@ fn mask_ipv4(s: &str) -> String {
                     break;
                 }
             }
-            let octets_ok = c[i..j].iter().collect::<String>().split('.').all(|g| g.parse::<u16>().is_ok_and(|n| n <= 255));
-            let after_ok = j >= c.len() || !(c[j].is_ascii_alphanumeric() || (c[j] == '.' && c.get(j + 1).is_some_and(|x| x.is_ascii_digit())));
+            let octets_ok =
+                c[i..j].iter().collect::<String>().split('.').all(|g| g.parse::<u16>().is_ok_and(|n| n <= 255));
+            let after_ok = j >= c.len()
+                || !(c[j].is_ascii_alphanumeric() || (c[j] == '.' && c.get(j + 1).is_some_and(|x| x.is_ascii_digit())));
             if groups == 4 && octets_ok && after_ok {
                 if c.get(j) == Some(&':') {
                     let mut k = j + 1;
@@ -186,7 +188,10 @@ mod tests {
     fn masque_les_adresses_ipv4() {
         assert_eq!(format_event("pair 192.168.1.20:4433 injoignable", ""), "pair <ip> injoignable");
         assert_eq!(format_event("", " addr=203.0.113.7"), " addr=<ip>");
-        assert_eq!(format_event("version 1.2.3.4.5 et 999.1.1.1 et 1.2.3", ""), "version 1.2.3.4.5 et 999.1.1.1 et 1.2.3");
+        assert_eq!(
+            format_event("version 1.2.3.4.5 et 999.1.1.1 et 1.2.3", ""),
+            "version 1.2.3.4.5 et 999.1.1.1 et 1.2.3"
+        );
     }
 
     #[test]
@@ -249,7 +254,10 @@ mod tests {
         for i in 0..200 {
             crate::stage_log::append(&path, &format!("ligne {i:04} {}\n", "x".repeat(40)), 1000).unwrap();
         }
-        let mut names: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         names.sort();
         assert_eq!(names, ["cubelink.log", "cubelink.log.1"]);
         assert!(std::fs::metadata(&path).unwrap().len() <= 1000);

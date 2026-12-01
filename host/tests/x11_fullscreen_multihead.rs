@@ -59,6 +59,10 @@ fn plein_ecran_et_restitution_sur_le_moniteur_du_launcher() {
     pump_for(Duration::from_millis(300));
     assert_given_back(win);
     let (x, y, w, h) = rect(win);
-    assert!(x >= right.0 && x + w <= right.0 + right.2 && y >= right.1 && y + h <= right.1 + right.3, "fenetre rendue hors du moniteur du launcher : {:?}", (x, y, w, h));
+    assert!(
+        x >= right.0 && x + w <= right.0 + right.2 && y >= right.1 && y + h <= right.1 + right.3,
+        "fenetre rendue hors du moniteur du launcher : {:?}",
+        (x, y, w, h)
+    );
     assert!(!game.exited(), "le jeu survit a l'arret de l'hote");
 }

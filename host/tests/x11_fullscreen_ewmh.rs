@@ -68,7 +68,9 @@ fn plein_ecran_ewmh_launcher_et_jeu() {
     wait_until("launcher redemande", T, || wm.requests_for(parent.xid).len() == 3);
     game.kill();
     host.run_finished();
-    wait_until("launcher rendu a la fin du jeu", T, || wm.requests_for(parent.xid).len() == 4 && events.fullscreens() == vec![true, false, true, false]);
+    wait_until("launcher rendu a la fin du jeu", T, || {
+        wm.requests_for(parent.xid).len() == 4 && events.fullscreens() == vec![true, false, true, false]
+    });
     assert_eq!(wm.requests_for(parent.xid)[3], (parent.xid, 0, fs));
 
     // aucune fuite : plus aucun message apres coup, ni a l'arret de l'hote

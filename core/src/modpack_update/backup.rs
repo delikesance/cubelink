@@ -38,9 +38,7 @@ pub(super) fn valid_backup_id(id: &str) -> bool {
 
 pub(super) fn new_backup_id() -> String {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     format!("{ms:015}-{:03}", N.fetch_add(1, Ordering::Relaxed) % 1000)
 }
 
@@ -61,11 +59,8 @@ pub(super) fn prune_backups(game_dir: &Path) {
     let Ok(rd) = std::fs::read_dir(backup_root(game_dir)) else {
         return;
     };
-    let mut dirs: Vec<String> = rd
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
+    let mut dirs: Vec<String> =
+        rd.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).collect();
     dirs.sort();
     while dirs.len() > KEEP_BACKUPS {
         let old = dirs.remove(0);
@@ -92,11 +87,7 @@ pub(super) fn revert(
     let mut player_kept = Vec::new();
     let mut skip_restore: HashSet<String> = HashSet::new();
     let mut forget: Vec<String> = Vec::new();
-    let backed_up = |rel: &str| {
-        bdir.join("files")
-            .join(rel.split('/').collect::<PathBuf>())
-            .is_file()
-    };
+    let backed_up = |rel: &str| bdir.join("files").join(rel.split('/').collect::<PathBuf>()).is_file();
     let moved_rels: HashSet<&str> = mf.moved.iter().map(|m| m.rel.as_str()).collect();
     for a in mf.added.iter().rev() {
         // Remplacement inachevé : l'ancien fichier n'a pas encore été déplacé, il est toujours à sa place. Ce n'est pas
@@ -147,9 +138,7 @@ pub(super) fn revert(
         if skip_restore.contains(&m.rel) {
             continue;
         }
-        let src = bdir
-            .join("files")
-            .join(m.rel.split('/').collect::<PathBuf>());
+        let src = bdir.join("files").join(m.rel.split('/').collect::<PathBuf>());
         if !src.is_file() {
             continue; // jamais déplacé (opération inachevée) ou déjà remis
         }
@@ -158,10 +147,7 @@ pub(super) fn revert(
             errors.push(format!("{} existe déjà", m.rel));
             continue;
         }
-        let res = dst
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::rename(&src, &dst));
+        let res = dst.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::rename(&src, &dst));
         match res {
             Ok(()) => {
                 if let (Some(p), Some(k)) = (&m.provenance, jar_key(&m.rel)) {

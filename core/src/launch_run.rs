@@ -130,13 +130,7 @@ pub async fn spawn(cmd: &LaunchCommand, log_dir: &Path) -> Result<RunningGame> {
 pub async fn spawn_with(cmd: &LaunchCommand, log_dir: &Path, opts: RunOptions) -> Result<RunningGame> {
     // Les valeurs masquées par `redacted_args` sont les secrets à filtrer.
     let redacted = cmd.redacted_args();
-    let secrets = cmd
-        .args
-        .iter()
-        .zip(redacted.iter())
-        .filter(|(a, r)| a != r)
-        .map(|(a, _)| a.clone())
-        .collect();
+    let secrets = cmd.args.iter().zip(redacted.iter()).filter(|(a, r)| a != r).map(|(a, _)| a.clone()).collect();
     let (program, args, shown_args, wrapped) = wrap(&opts.wrapper, &cmd.program, &cmd.args, redacted);
     start(Plan {
         program,
@@ -155,7 +149,12 @@ pub async fn spawn_with(cmd: &LaunchCommand, log_dir: &Path, opts: RunOptions) -
 
 /// Place la commande d'enrobage devant Java : `wrapper[0]` devient le programme, Java son argument. Rend le programme, les
 /// arguments, les arguments affichés (secrets masqués) et si l'enrobage s'applique. Sans effet sous Windows.
-fn wrap(wrapper: &[String], java: &Path, args: &[String], shown: Vec<String>) -> (PathBuf, Vec<String>, Vec<String>, bool) {
+fn wrap(
+    wrapper: &[String],
+    java: &Path,
+    args: &[String],
+    shown: Vec<String>,
+) -> (PathBuf, Vec<String>, Vec<String>, bool) {
     // Forme courante `VAR=valeur commande` (ex. `__NV_PRIME_RENDER_OFFLOAD=1 mangohud`) : passe par `env`, comme un shell.
     let with_env: Vec<String>;
     let wrapper = if wrapper.first().is_some_and(|w| is_env_assignment(w)) {
@@ -166,7 +165,8 @@ fn wrap(wrapper: &[String], java: &Path, args: &[String], shown: Vec<String>) ->
     };
     match wrapper.split_first() {
         Some((first, rest)) if !cfg!(windows) => {
-            let head: Vec<String> = rest.iter().cloned().chain(std::iter::once(java.to_string_lossy().into_owned())).collect();
+            let head: Vec<String> =
+                rest.iter().cloned().chain(std::iter::once(java.to_string_lossy().into_owned())).collect();
             let all = head.iter().cloned().chain(args.iter().cloned()).collect();
             let shown = head.into_iter().chain(shown).collect();
             (PathBuf::from(first), all, shown, true)
@@ -178,7 +178,9 @@ fn wrap(wrapper: &[String], java: &Path, args: &[String], shown: Vec<String>) ->
 /// `NOM=valeur` avec un nom de variable valide (lettres, chiffres, `_`, pas de chiffre en tête).
 fn is_env_assignment(w: &str) -> bool {
     w.split_once('=').is_some_and(|(k, _)| {
-        !k.is_empty() && !k.starts_with(|c: char| c.is_ascii_digit()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        !k.is_empty()
+            && !k.starts_with(|c: char| c.is_ascii_digit())
+            && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     })
 }
 
@@ -311,7 +313,11 @@ struct LinuxGameEnv {
 fn linux_game_env(vars: &std::collections::HashMap<String, String>, nixos_gl: bool) -> LinuxGameEnv {
     let mut remove: Vec<String> = vars
         .keys()
-        .filter(|k| ["GDK_", "GTK_", "WEBKIT_", "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GIO_", "GSETTINGS_SCHEMA_DIR"].iter().any(|p| k.starts_with(p)))
+        .filter(|k| {
+            ["GDK_", "GTK_", "WEBKIT_", "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GIO_", "GSETTINGS_SCHEMA_DIR"]
+                .iter()
+                .any(|p| k.starts_with(p))
+        })
         .cloned()
         .collect();
     // Le réglage de police du launcher ne concerne pas le jeu (il perdrait ses émojis) ; celui du joueur est gardé.
@@ -321,9 +327,12 @@ fn linux_game_env(vars: &std::collections::HashMap<String, String>, nixos_gl: bo
     remove.sort();
     let appdir = vars.get("APPDIR").map(|a| a.trim_end_matches('/')).filter(|a| !a.is_empty());
     // Une entrée vient de l'AppImage si elle est sous `$APPDIR` (le dossier lui-même ou un sous-chemin, pas un voisin au préfixe commun).
-    let outside_appdir = |p: &str| appdir.is_none_or(|a| !(p == a || p.strip_prefix(a).is_some_and(|r| r.starts_with('/'))));
-    let mut parts: Vec<&str> =
-        vars.get("LD_LIBRARY_PATH").map(|v| v.split(':').filter(|p| !p.is_empty() && outside_appdir(p)).collect()).unwrap_or_default();
+    let outside_appdir =
+        |p: &str| appdir.is_none_or(|a| !(p == a || p.strip_prefix(a).is_some_and(|r| r.starts_with('/'))));
+    let mut parts: Vec<&str> = vars
+        .get("LD_LIBRARY_PATH")
+        .map(|v| v.split(':').filter(|p| !p.is_empty() && outside_appdir(p)).collect())
+        .unwrap_or_default();
     if nixos_gl && !parts.contains(&"/run/opengl-driver/lib") {
         parts.push("/run/opengl-driver/lib");
     }
@@ -365,7 +374,7 @@ fn launch(plan: &Plan, lines: &mpsc::Sender<String>) -> std::io::Result<(Game, u
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    // Linux : groupe de processus propre au jeu (PGID = PID), pour arrêter aussi ses descendants (`killpg`).
+                                         // Linux : groupe de processus propre au jeu (PGID = PID), pour arrêter aussi ses descendants (`killpg`).
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(target_os = "linux")]
@@ -650,7 +659,13 @@ async fn signal_group(sig: &str, pid: u32) {
     if pid == 0 {
         return;
     }
-    let _ = Command::new("kill").args([sig, "--", &format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().await;
+    let _ = Command::new("kill")
+        .args([sig, "--", &format!("-{pid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
 }
 
 /// Tue le jeu et tous ses descendants (aucun orphelin) : `taskkill /T /F` puis le Job Object (Windows), `SIGKILL` au
@@ -760,7 +775,15 @@ async fn recent_crash_report(cwd: &Path, since: SystemTime, pid: u32) -> Option<
     best.map(|(_, p)| p)
 }
 
-async fn crash_message(code: i32, signal: Option<i32>, early: bool, cwd: &Path, since: SystemTime, pid: u32, last: Option<String>) -> String {
+async fn crash_message(
+    code: i32,
+    signal: Option<i32>,
+    early: bool,
+    cwd: &Path,
+    since: SystemTime,
+    pid: u32,
+    last: Option<String>,
+) -> String {
     let cause = cause(code, signal);
     let mut msg = if let Some(report) = recent_crash_report(cwd, since, pid).await {
         format!("Le jeu a planté ({cause}). Rapport de plantage : {}", report.display())
@@ -783,7 +806,10 @@ async fn crash_message(code: i32, signal: Option<i32>, early: bool, cwd: &Path, 
 
 /// Traduit les événements en états du contrat. Le flux se termine après `exited` / `failed`.
 /// Abandonner le flux abandonne le `RunningGame` et donc arrête le jeu.
-pub fn launch_state_stream(id: impl Into<String>, mut game: RunningGame) -> Pin<Box<dyn Stream<Item = LaunchStateEvent> + Send>> {
+pub fn launch_state_stream(
+    id: impl Into<String>,
+    mut game: RunningGame,
+) -> Pin<Box<dyn Stream<Item = LaunchStateEvent> + Send>> {
     let rx = game.events();
     let state = (id.into(), game, rx, false);
     Box::pin(stream::unfold(state, |(id, game, mut rx, mut sent_prep)| async move {
@@ -824,7 +850,10 @@ fn header_line(program: &Path, args: &[String]) -> String {
 mod tests {
     #[test]
     fn la_ligne_de_commande_du_journal_se_relit_a_l_identique() {
-        let args = vec!["-DFabricMcEmu= net.minecraft.client.main.Main ".to_string(), "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string()];
+        let args = vec![
+            "-DFabricMcEmu= net.minecraft.client.main.Main ".to_string(),
+            "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string(),
+        ];
         let line = super::header_line(std::path::Path::new("/usr/bin/java"), &args);
         let back = crate::instance::split_args_shell(line.strip_prefix("# ").unwrap(), false).unwrap();
         assert_eq!(back, ["/usr/bin/java".to_string(), args[0].clone(), args[1].clone()]);
@@ -879,7 +908,8 @@ mod tests {
     #[tokio::test]
     async fn exit_zero_writes_witness_in_cwd() {
         let d = tempfile::tempdir().unwrap();
-        let mut g = start(plan(&["echo ok> witness.txt", "echo hello", "exit 0"], d.path(), &[], fast())).await.unwrap();
+        let mut g =
+            start(plan(&["echo ok> witness.txt", "echo hello", "exit 0"], d.path(), &[], fast())).await.unwrap();
         let evs = collect(&mut g).await;
         assert!(matches!(evs.first(), Some(LaunchEvent::Started { .. })));
         assert!(evs.iter().any(|e| matches!(e, LaunchEvent::Output(l) if l.trim() == "hello")));
@@ -956,14 +986,17 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn hs_err_of_another_pid_is_mentioned_with_signal() {
-        let (m, _d) = failed_message(&["kill -SEGV $$"], |cwd| std::fs::write(cwd.join("hs_err_pid424242.log"), "x").unwrap()).await;
+        let (m, _d) =
+            failed_message(&["kill -SEGV $$"], |cwd| std::fs::write(cwd.join("hs_err_pid424242.log"), "x").unwrap())
+                .await;
         assert!(m.contains("a planté") && m.contains("hs_err_pid424242.log") && m.contains("SIGSEGV"), "{m}");
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn hs_err_is_mentioned_for_exit_code_too() {
-        let (m, _d) = failed_message(&["exit 134"], |cwd| std::fs::write(cwd.join("hs_err_pid1.log"), "x").unwrap()).await;
+        let (m, _d) =
+            failed_message(&["exit 134"], |cwd| std::fs::write(cwd.join("hs_err_pid1.log"), "x").unwrap()).await;
         assert!(m.contains("code 134") && m.contains("hs_err_pid1.log"), "{m}");
     }
 
@@ -998,7 +1031,10 @@ mod tests {
         let m = crash_message(3, None, false, d.path(), SystemTime::now(), 1, None).await;
         assert!(m.contains("(code 3)") && !m.contains("signal"), "{m}");
         let m = crash_message(-1, Some(6), true, d.path(), SystemTime::now(), 1, None).await;
-        assert!(m.contains("signal 6, SIGABRT") && m.contains("Plantage natif") && !m.contains("dès le démarrage"), "{m}");
+        assert!(
+            m.contains("signal 6, SIGABRT") && m.contains("Plantage natif") && !m.contains("dès le démarrage"),
+            "{m}"
+        );
         let m = crash_message(-1, Some(99), false, d.path(), SystemTime::now(), 1, None).await;
         assert!(m.contains("signal 99)"), "{m}");
     }
@@ -1039,7 +1075,10 @@ mod tests {
         assert_ne!(g.pid, 0);
         let evs = collect(&mut g).await;
         assert!(matches!(evs.first(), Some(LaunchEvent::Started { .. })));
-        assert!(evs.iter().any(|e| matches!(e, LaunchEvent::Output(l) if l.trim() == "bonjour ***")), "stdout, secret masqué : {evs:?}");
+        assert!(
+            evs.iter().any(|e| matches!(e, LaunchEvent::Output(l) if l.trim() == "bonjour ***")),
+            "stdout, secret masqué : {evs:?}"
+        );
         assert!(evs.iter().any(|e| matches!(e, LaunchEvent::Output(l) if l.trim() == "erreur")), "stderr : {evs:?}");
         assert!(matches!(evs.last(), Some(LaunchEvent::Failed { .. })), "code de sortie non nul : {evs:?}");
         let log = std::fs::read_to_string(d.path().join("logs/latest.log")).unwrap();
@@ -1083,7 +1122,8 @@ mod tests {
     async fn kill_stops_descendants_too() {
         fn alive(pid: &str) -> bool {
             // Zombie (`Z`) : déjà mort, en attente d'être ramassé par init.
-            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|st| st.rsplit(')').next().is_some_and(|r| !r.trim_start().starts_with('Z')))
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|st| st.rsplit(')').next().is_some_and(|r| !r.trim_start().starts_with('Z')))
         }
         for graceful in [false, true] {
             let d = tempfile::tempdir().unwrap();
@@ -1092,7 +1132,9 @@ mod tests {
             let g = start(plan(&[&script], d.path(), &[], fast())).await.unwrap();
             let t = Instant::now();
             let child = loop {
-                if let Some(p) = std::fs::read_to_string(&pidfile).ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+                if let Some(p) =
+                    std::fs::read_to_string(&pidfile).ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty())
+                {
                     break p;
                 }
                 assert!(t.elapsed() < Duration::from_secs(10), "le petit-enfant n'a pas démarré");
@@ -1134,9 +1176,14 @@ mod tests {
     #[tokio::test]
     async fn token_is_masked_in_log_and_events() {
         let d = tempfile::tempdir().unwrap();
-        let mut g = start(plan(&["echo tok=SECRET-TOKEN-123", "echo SECRET-TOKEN-123 1>&2", "exit 0"], d.path(), &["SECRET-TOKEN-123"], fast()))
-            .await
-            .unwrap();
+        let mut g = start(plan(
+            &["echo tok=SECRET-TOKEN-123", "echo SECRET-TOKEN-123 1>&2", "exit 0"],
+            d.path(),
+            &["SECRET-TOKEN-123"],
+            fast(),
+        ))
+        .await
+        .unwrap();
         let evs = collect(&mut g).await;
         let log = std::fs::read_to_string(d.path().join("logs/latest.log")).unwrap();
         assert!(!log.contains("SECRET-TOKEN-123"), "{log}");
@@ -1151,7 +1198,8 @@ mod tests {
     #[tokio::test]
     async fn log_size_is_bounded_with_rotation() {
         let d = tempfile::tempdir().unwrap();
-        let echoes: Vec<String> = (0..60).map(|i| format!("echo ligne-numero-{i:03}-remplissage-remplissage")).collect();
+        let echoes: Vec<String> =
+            (0..60).map(|i| format!("echo ligne-numero-{i:03}-remplissage-remplissage")).collect();
         let mut lines: Vec<&str> = echoes.iter().map(String::as_str).collect();
         lines.push("exit 0");
         let opts = RunOptions { max_log_bytes: 512, ..fast() };
@@ -1245,7 +1293,10 @@ mod linux_env_tests {
         let env = linux_game_env(
             &vars(&[
                 ("APPDIR", "/tmp/.mount_x/"),
-                ("LD_PRELOAD", "/tmp/.mount_x/usr/lib/libhook.so:/usr/lib/libMangoHud.so /tmp/.mount_xy/libgamemode.so"),
+                (
+                    "LD_PRELOAD",
+                    "/tmp/.mount_x/usr/lib/libhook.so:/usr/lib/libMangoHud.so /tmp/.mount_xy/libgamemode.so",
+                ),
             ]),
             false,
         );
@@ -1271,7 +1322,8 @@ mod linux_env_tests {
     fn wrapper_goes_in_front_of_java() {
         let shown = vec!["-Xmx2G".to_string(), "***".to_string()];
         let w = vec!["gamemoderun".to_string(), "mangohud".to_string()];
-        let (prog, args, shown, wrapped) = wrap(&w, Path::new("/jdk/bin/java"), &["-Xmx2G".into(), "tok".into()], shown.clone());
+        let (prog, args, shown, wrapped) =
+            wrap(&w, Path::new("/jdk/bin/java"), &["-Xmx2G".into(), "tok".into()], shown.clone());
         if cfg!(windows) {
             assert!(!wrapped);
             return;
@@ -1282,7 +1334,10 @@ mod linux_env_tests {
         assert_eq!(shown, ["mangohud", "/jdk/bin/java", "-Xmx2G", "***"]);
         let env = vec!["__NV_PRIME_RENDER_OFFLOAD=1".to_string(), "mangohud".to_string()];
         let (prog, args, _, _) = wrap(&env, Path::new("java"), &[], vec![]);
-        assert_eq!((prog, args), (PathBuf::from("env"), vec!["__NV_PRIME_RENDER_OFFLOAD=1".to_string(), "mangohud".into(), "java".into()]));
+        assert_eq!(
+            (prog, args),
+            (PathBuf::from("env"), vec!["__NV_PRIME_RENDER_OFFLOAD=1".to_string(), "mangohud".into(), "java".into()])
+        );
         assert!(!is_env_assignment("/opt/a=b/run") && !is_env_assignment("=x") && !is_env_assignment("1A=b"));
         let (prog, args, _, wrapped) = wrap(&[], Path::new("java"), &["a".into()], vec!["a".into()]);
         assert_eq!((prog, args, wrapped), (PathBuf::from("java"), vec!["a".to_string()], false));

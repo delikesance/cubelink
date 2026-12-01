@@ -53,16 +53,28 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
         };
         move |t0: std::time::Instant, seen: &mut Vec<String>| {
             for w in c.query_tree(root).unwrap().reply().unwrap().children {
-                let p = c.get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1).ok().and_then(|k| k.reply().ok()).and_then(|r| r.value32().and_then(|mut v| v.next()));
+                let p = c
+                    .get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1)
+                    .ok()
+                    .and_then(|k| k.reply().ok())
+                    .and_then(|r| r.value32().and_then(|mut v| v.next()));
                 if p != Some(pid) {
                     continue;
                 }
-                let (Some(a), Some(g)) = (c.get_window_attributes(w).ok().and_then(|k| k.reply().ok()), c.get_geometry(w).ok().and_then(|k| k.reply().ok())) else { continue };
+                let (Some(a), Some(g)) = (
+                    c.get_window_attributes(w).ok().and_then(|k| k.reply().ok()),
+                    c.get_geometry(w).ok().and_then(|k| k.reply().ok()),
+                ) else {
+                    continue;
+                };
                 let (gx, gy) = (g.x as i32, g.y as i32);
                 let on_screen = gx < sw && gy < sh && gx + g.width as i32 > 0 && gy + g.height as i32 > 0;
                 let on_zone = (gx, gy) == (zone_screen.0, zone_screen.1);
                 if a.map_state == MapState::VIEWABLE && on_screen && !on_zone {
-                    seen.push(format!("+{} ms : fenetre {w:#x} visible a l'ecran en ({gx}, {gy}), hors de la zone de jeu", t0.elapsed().as_millis()));
+                    seen.push(format!(
+                        "+{} ms : fenetre {w:#x} visible a l'ecran en ({gx}, {gy}), hors de la zone de jeu",
+                        t0.elapsed().as_millis()
+                    ));
                 }
             }
         }
@@ -77,7 +89,10 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     assert_eq!(prop32_any(win, "WM_TRANSIENT_FOR"), vec![parent.xid], "WM_TRANSIENT_FOR = launcher");
     assert_eq!(prop32_any(win, "_MOTIF_WM_HINTS"), vec![2, 0, 0, 0, 0], "aucune decoration");
     let state = prop32_any(win, "_NET_WM_STATE");
-    assert!(state.contains(&skip) && state.contains(&atom_named("_NET_WM_STATE_SKIP_PAGER")), "pas de barre des taches ni de pager : {state:?}");
+    assert!(
+        state.contains(&skip) && state.contains(&atom_named("_NET_WM_STATE_SKIP_PAGER")),
+        "pas de barre des taches ni de pager : {state:?}"
+    );
     events.assert_logged("adoptee en");
     assert!(!events.logged("rattachement refuse"), "journal :\n{}", events.logs().join("\n"));
 
@@ -90,7 +105,11 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     assert_eq!(parent_of(win), root);
     let (samples, seen) = sampler.stop();
     assert!(samples > 200, "echantillonnage trop maigre pour conclure : {samples}");
-    assert!(seen.is_empty(), "fenetre de jeu autonome apercue avant la pose ({samples} echantillons) :\n{}", seen.join("\n"));
+    assert!(
+        seen.is_empty(),
+        "fenetre de jeu autonome apercue avant la pose ({samples} echantillons) :\n{}",
+        seen.join("\n")
+    );
     let (px, py, pw, ph) = parent.to_screen(zone);
     assert_eq!(window_under_pointer((px + 10) as i16, (py + 10) as i16), win, "la souris atteint le jeu");
 
@@ -98,11 +117,19 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     assert!(host.set_panel(true, 150));
     wait_until("jeu redimensionne par le panneau", T, || size(win) == (zw - 150, zh));
     assert!(!bounding_shaped(win) && !input_shaped(win), "pas de rognage XShape en mode transitoire");
-    assert_eq!(window_under_pointer((px + pw - 20) as i16, (py + ph / 2) as i16), parent.xid, "la bande du panneau est rendue au launcher");
+    assert_eq!(
+        window_under_pointer((px + pw - 20) as i16, (py + ph / 2) as i16),
+        parent.xid,
+        "la bande du panneau est rendue au launcher"
+    );
     assert_eq!(window_under_pointer((px + 10) as i16, (py + 10) as i16), win, "le reste du jeu reste cliquable");
     assert!(host.set_panel(false, 0));
     wait_until("taille d'origine rendue", T, || size(win) == (zw, zh));
-    assert_eq!(window_under_pointer((px + pw - 20) as i16, (py + ph / 2) as i16), win, "plus de panneau : toute la zone est au jeu");
+    assert_eq!(
+        window_under_pointer((px + pw - 20) as i16, (py + ph / 2) as i16),
+        win,
+        "plus de panneau : toute la zone est au jeu"
+    );
 
     // ---- le launcher se deplace : le jeu le suit, en coordonnees ecran
     move_window(parent.xid, (260, 140));
@@ -136,7 +163,9 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     wait_until("etat plein ecran retire", T, || !net_wm_state(win).contains(&fs));
     // ... et par la taille de la fenetre (F11 de LWJGL 2 / SDL sans EWMH)
     game_grabs_screen(win);
-    wait_until("plein ecran annonce (fenetre de la taille de l'ecran)", T, || events.fullscreens() == vec![true, false, true]);
+    wait_until("plein ecran annonce (fenetre de la taille de l'ecran)", T, || {
+        events.fullscreens() == vec![true, false, true]
+    });
     wait_until("fenetre ramenee sur la zone", T, || rect(win) == parent.to_screen(zone));
     game_leaves_screen(win);
     wait_until("sortie annoncee", T, || events.fullscreens() == vec![true, false, true, false]);
@@ -149,7 +178,11 @@ fn jeu_transitoire_adopte_pose_clippe_gare_et_rendu() {
     assert_eq!(events.fallbacks(), vec![(FallbackReason::Requested, "demande par le test".to_string())]);
     assert_given_back(win);
     assert_eq!(prop32_any(win, "_NET_WM_STATE"), Vec::<u32>::new(), "plus d'etat transitoire (SKIP_TASKBAR...)");
-    assert_ne!((rect(win).0, rect(win).1), (parent.to_screen(zone).0, parent.to_screen(zone).1), "la fenetre a quitte la zone de jeu");
+    assert_ne!(
+        (rect(win).0, rect(win).1),
+        (parent.to_screen(zone).0, parent.to_screen(zone).1),
+        "la fenetre a quitte la zone de jeu"
+    );
     assert!(!game.exited(), "le jeu n'est jamais tue par un repli");
     pump_for(Duration::from_millis(800));
     assert_given_back(win); // plus jamais retouchee

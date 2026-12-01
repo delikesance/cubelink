@@ -84,7 +84,10 @@ fn register(app: &AppHandle) {
                 eprintln!("[Cubelink] enregistrement du lien cubelink:// impossible : {e}");
             }
         });
-    } else if cfg!(windows) && !is_msix_path(&exe_path()) && !app.deep_link().is_registered(LINK_SCHEME).unwrap_or(false) {
+    } else if cfg!(windows)
+        && !is_msix_path(&exe_path())
+        && !app.deep_link().is_registered(LINK_SCHEME).unwrap_or(false)
+    {
         if let Err(e) = app.deep_link().register(LINK_SCHEME) {
             eprintln!("[Cubelink] enregistrement du lien cubelink:// impossible : {e}");
         }
@@ -97,8 +100,14 @@ mod tests {
 
     #[test]
     fn picks_the_first_cubelink_link() {
-        assert_eq!(friend_link(["cubelink.exe", "cubelink://add/mcl2-abcd"]).as_deref(), Some("cubelink://add/mcl2-abcd"));
-        assert_eq!(friend_link(["--background", " CubeLink://add/MCL1-ABCD \n"]).as_deref(), Some("CubeLink://add/MCL1-ABCD"));
+        assert_eq!(
+            friend_link(["cubelink.exe", "cubelink://add/mcl2-abcd"]).as_deref(),
+            Some("cubelink://add/mcl2-abcd")
+        );
+        assert_eq!(
+            friend_link(["--background", " CubeLink://add/MCL1-ABCD \n"]).as_deref(),
+            Some("CubeLink://add/MCL1-ABCD")
+        );
         assert_eq!(friend_link(["cubelink://add/a", "cubelink://add/b"]).as_deref(), Some("cubelink://add/a"));
     }
 
@@ -106,7 +115,15 @@ mod tests {
     fn ignores_everything_else() {
         let none: [&str; 0] = [];
         assert_eq!(friend_link(none), None);
-        for other in ["--background", "https://add/mcl2-abcd", "launcher://add/mcl2-abcd", "cubelink:/add", "cubelink", "mcl2-aaaa-bbbb", "é"] {
+        for other in [
+            "--background",
+            "https://add/mcl2-abcd",
+            "launcher://add/mcl2-abcd",
+            "cubelink:/add",
+            "cubelink",
+            "mcl2-aaaa-bbbb",
+            "é",
+        ] {
             assert_eq!(friend_link([other]), None, "{other}");
         }
     }

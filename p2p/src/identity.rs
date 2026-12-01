@@ -18,10 +18,7 @@ pub struct Identity {
 
 impl fmt::Debug for Identity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Identity")
-            .field("public_key", &self.public_key_hex())
-            .field("secret", &"<masquée>")
-            .finish()
+        f.debug_struct("Identity").field("public_key", &self.public_key_hex()).field("secret", &"<masquée>").finish()
     }
 }
 
@@ -31,8 +28,7 @@ impl Identity {
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         let path = dir.join(KEY_FILE);
         if path.exists() {
-            let bytes = std::fs::read(&path)
-                .with_context(|| format!("lecture de la clé {}", path.display()))?;
+            let bytes = std::fs::read(&path).with_context(|| format!("lecture de la clé {}", path.display()))?;
             let arr: [u8; KEY_LEN] = bytes.as_slice().try_into().map_err(|_| {
                 anyhow::anyhow!(
                     "fichier de clé invalide ({}) : {} octets au lieu de {KEY_LEN}",
@@ -42,8 +38,7 @@ impl Identity {
             })?;
             return Ok(Self { signing: SigningKey::from_bytes(&arr) });
         }
-        std::fs::create_dir_all(dir)
-            .with_context(|| format!("création du dossier {}", dir.display()))?;
+        std::fs::create_dir_all(dir).with_context(|| format!("création du dossier {}", dir.display()))?;
         let mut seed = [0u8; 32];
         rand::Rng::fill_bytes(&mut rand::rand_core::UnwrapErr(rand::rngs::SysRng), &mut seed);
         let signing = SigningKey::from_bytes(&seed);

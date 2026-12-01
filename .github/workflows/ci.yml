@@ -359,6 +359,22 @@ jobs:
           path: tree.txt
           retention-days: 30
 
+  # Contrôle exigé par la règle de `canary` (auto-merge des PR) : rouge si un job a échoué ou a été annulé, vert sinon,
+  # jobs sautés par le plan compris. `verified` ne convient pas : sauté après un échec, il compterait comme réussi.
+  # Mêmes jobs bloquants que `canary` : `e2e-windows`, `e2e-linux` et `advisories` ne bloquent pas.
+  ci-ok:
+    needs: [plan, front, agent-lan-java8, rust-windows, rust-linux, deny]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Résultat des vérifications
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Résultats : $RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
+
   # Pré-version canary : après un push sur `canary`, si rien de bloquant n'a échoué (vérifié ici ou déjà vérifié).
   # `e2e-windows`, `e2e-linux` et `advisories` ne bloquent pas.
   canary:

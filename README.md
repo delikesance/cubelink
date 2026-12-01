@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" alt="Cubelink : clique sur un ami, tu as ses mods, tu es dans sa partie" width="100%" />
+<img src="docs/images/cover.png" alt="Cubelink : clique sur un ami, tu as ses mods, tu es dans sa partie. Captures « Ajouter un ami » et « Rejoindre le monde d'Alex »" width="100%" />
 
 [![CI](https://github.com/delikesance/cubelink/actions/workflows/ci.yml/badge.svg?branch=canary)](https://github.com/delikesance/cubelink/actions/workflows/ci.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-4FC3E8.svg)](LICENSE)

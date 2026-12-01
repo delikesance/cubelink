@@ -2765,7 +2765,10 @@ impl HearthRuntime {
         // un dossier que personne ne sait retrouver.
         self.update_meta(&gid, |m| m.orphans.push(rec));
         let target = orphans.join(&id);
-        let moved = std::fs::create_dir_all(&target).and_then(|()| std::fs::rename(&world, target.join("world")));
+        let moved = match std::fs::create_dir_all(&target) {
+            Ok(()) => crate::fs_patient::rename_patiently(&world, &target.join("world")).await,
+            Err(e) => Err(e),
+        };
         if let Err(e) = moved {
             self.update_meta(&gid, |m| m.orphans.retain(|o| o.id != id));
             let _ = std::fs::remove_dir(&target);

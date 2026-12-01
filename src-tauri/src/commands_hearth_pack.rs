@@ -81,6 +81,11 @@ impl AppState {
                 continue;
             }
             if self.pack_pin_of(&inst.id).await.is_ok_and(|p| p == pin) {
+                // Le hachage prend du temps : un transfert a pu lier une instance, ou le groupe changer de modpack.
+                let still = self.hearth.instance_of(&g).is_none() && self.hearth.state(&g).is_some_and(|s| s.pack == pin);
+                if !still {
+                    return Ok(None);
+                }
                 self.hearth.set_instance(&g, Some(inst.id.clone()));
                 return Ok(Some(inst.name));
             }

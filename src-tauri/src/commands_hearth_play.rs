@@ -13,7 +13,7 @@ use p2p_lib::hearth::version::VersionId;
 use p2p_lib::presence::PeerKey;
 
 use crate::commands_hearth::gid;
-use crate::hearth::{CONFIRM_HOST, HOST_STEPS};
+use crate::hearth::{CONFIRM_HOST, EULA_REQUIRED, HOST_STEPS};
 use crate::state::AppState;
 
 /// Sans instance liée, rien ne se lance : le modpack s'installe depuis la carte.
@@ -196,11 +196,19 @@ impl AppState {
     async fn play_resume(self: &Arc<Self>, g: GroupId, instance: &str, checkpoint: bool) -> Result<(), String> {
         let rt = self.hearth.clone();
         let round = rt.probe_round(g).await;
-        // Le membre est revenu entre-temps (sa fin de partie est réglée chez lui) : la reprise devient un simple Jouer.
         let Some(Decision::Unclean { holder, last_checkpoint }) = rt.decision_for(&g, &round) else {
+            // Le membre est revenu (sa fin de partie est réglée chez lui) : « dernière version » devient un simple Jouer ;
+            // un point de reprise choisi n'est jamais remplacé en silence par la dernière version.
+            if checkpoint {
+                return Err("Cette partie n'est plus à reprendre : clique sur Jouer.".into());
+            }
             return self.play_decided(g, instance).await;
         };
         let base = if checkpoint { Some(last_checkpoint.ok_or("aucun point de reprise n'est connu")?) } else { None };
+        // L'EULA d'abord : après la boîte du contrat, l'écran relance ce même choix, qui doit retrouver la partie à reprendre.
+        if !rt.eula_accepted() {
+            return Err(EULA_REQUIRED.into());
+        }
         rt.revoke_lease(&g, &holder);
         if let Some(b) = base {
             // Le point de reprise doit être rapatrié avant d'en repartir.

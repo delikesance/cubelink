@@ -12,6 +12,7 @@ pub mod commands_friends;
 pub mod commands_game;
 pub mod commands_hearth;
 pub mod commands_hearth_pack;
+pub mod commands_hearth_play;
 pub mod commands_identity;
 pub mod commands_host;
 pub mod commands_instances;

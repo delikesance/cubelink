@@ -415,6 +415,11 @@ async fn serveur_de_groupe_de_la_creation_a_la_fourche() {
     // Reprendre depuis la dernière version connue : B héberge, sa version 4 part chez les autres.
     b.node.st.hearth_eula_accept();
     a.restart().await;
+    // La reprise passe par le même contrôle que Jouer : sans compte, rien ne démarre.
+    b.node.st.auth_logout().unwrap();
+    let e = b.node.st.hearth_unclean_choice(&card.id, "last").await.unwrap_err();
+    assert!(e.contains("connectez-vous"), "{e}");
+    b.node.st.auth_offline_login(b.name).unwrap();
     b.node.st.hearth_unclean_choice(&card.id, "last").await.unwrap();
     assert_eq!(b.state_of(&g), HearthStateKind::Hosting);
     b.close_game();
@@ -769,7 +774,7 @@ async fn alice_heberge_et_bob_a_un_bail_plus_fort(joined: bool) -> (Vec<Peer>, G
     let (a, b) = (&peers[0], &peers[1]);
     a.node.st.hearth_play(&id).await.unwrap();
     assert_eq!(a.state_of(&g), HearthStateKind::Hosting);
-    assert_eq!(a.node.be.shared_instance().as_deref(), Some(a.instance.as_str()), "le monde est partagé");
+    assert!(a.node.st.access.serving_group(), "l'accès des membres est ouvert");
     if joined {
         let on_line = a.runner.specs.lock().unwrap()[0].on_line.clone();
         on_line("[12:00:00] [Server thread/INFO]: Steve joined the game");
@@ -800,7 +805,7 @@ async fn bail_concurrent_serveur_vide_publie_et_ferme_le_partage() {
         a.rt().on_lease(b.key(), lease.clone());
     }
     wait_for("serveur d'Alice arrêté", 30, || a.rt().active(&g).is_none()).await;
-    wait_for("partage fermé", 30, || a.node.be.shared_instance().is_none()).await;
+    wait_for("partage fermé", 30, || !a.node.st.access.serving_group()).await;
     assert_ne!(a.state_of(&g), HearthStateKind::Hosting);
     assert_eq!(a.runner.calls.lock().unwrap().clone(), ["start", "save-off", "save-on", "stop"], "save-all flush, puis un seul stop");
     wait_for("bail relâché chez Bob", 20, || b.rt().lease_of_holder(&g, &a.key()).is_none()).await;
@@ -822,7 +827,7 @@ async fn bail_concurrent_serveur_jamais_joue_ne_publie_rien_mais_ferme_le_partag
     let before = a.rt().heads_of(&g).unwrap().len();
     a.rt().on_lease(b.key(), lease);
     wait_for("serveur d'Alice arrêté", 30, || a.rt().active(&g).is_none()).await;
-    wait_for("partage fermé", 30, || a.node.be.shared_instance().is_none()).await;
+    wait_for("partage fermé", 30, || !a.node.st.access.serving_group()).await;
     assert_eq!(a.runner.calls.lock().unwrap().clone(), ["start", "stop"], "pas de publication : pas de save-all");
     assert_eq!(a.rt().heads_of(&g).unwrap().len(), before, "aucune version publiée");
     wait_for("bail relâché chez Bob", 20, || b.rt().lease_of_holder(&g, &a.key()).is_none()).await;
@@ -844,7 +849,7 @@ async fn bail_concurrent_serveur_occupe_continue() {
     assert!(a.rt().active(&g).is_some(), "le serveur occupé reste");
     assert_eq!(a.state_of(&g), HearthStateKind::Hosting);
     assert!(!a.runner.calls.lock().unwrap().contains(&"stop"));
-    assert!(a.node.be.shared_instance().is_some());
+    assert!(a.node.st.access.serving_group());
     for p in &peers {
         p.stop().await;
     }
@@ -858,14 +863,14 @@ async fn mise_a_jour_arrete_le_serveur_de_groupe_et_publie_le_monde() {
     let (peers, g, _lease) = alice_heberge_et_bob_a_un_bail_plus_fort(true).await;
     let (a, b) = (&peers[0], &peers[1]);
     let before = a.rt().heads_of(&g).unwrap().len();
-    assert!(a.node.be.shared_instance().is_some(), "le serveur partage son monde");
+    assert!(a.node.st.access.serving_group(), "le serveur partage son monde");
     // Tant que le joueur est dans la partie, l'installation est refusée ; le jeu fermé, le serveur reste en arrière-plan.
     assert!(a.node.st.update_blocker().is_some_and(|m| m.contains("partie est en cours")));
     *lock(&a.node.st.game) = None;
     assert_eq!(a.node.st.update_blocker(), None, "un serveur de groupe seul ne bloque pas");
     a.node.st.prepare_update_install().await.unwrap();
     assert!(a.rt().active(&g).is_none(), "serveur arrêté");
-    assert!(a.node.be.shared_instance().is_none(), "partage fermé");
+    assert!(!a.node.st.access.serving_group(), "partage fermé");
     assert_eq!(a.runner.calls.lock().unwrap().clone(), ["start", "stop"], "un arrêt propre, une seule fois");
     wait_for("bail relâché chez Bob", 20, || b.rt().lease_of_holder(&g, &a.key()).is_none()).await;
     a.rt().probe_all().await;
@@ -1533,7 +1538,7 @@ async fn serveur_vide_s_arrete_apres_l_inactivite() {
     assert!(a.rt().active(&g).is_some(), "un joueur est connecté : le serveur reste");
     on_line_of(a)(LEFT);
     wait_for("serveur arrêté après inactivité", 30, || a.rt().active(&g).is_none()).await;
-    wait_for("partage fermé", 30, || a.node.be.shared_instance().is_none()).await;
+    wait_for("partage fermé", 30, || !a.node.st.access.serving_group()).await;
     assert_ne!(a.state_of(&g), HearthStateKind::Hosting);
     let calls = a.runner.calls.lock().unwrap().clone();
     assert_eq!(calls.iter().filter(|c| **c == "stop").count(), 1, "un seul arrêt : {calls:?}");
@@ -1555,7 +1560,7 @@ async fn serveur_jamais_rejoint_s_arrete_sans_version() {
     a.node.st.hearth_play(&id).await.unwrap();
     assert!(a.rt().has_session_marker(&g));
     wait_for("serveur arrêté", 30, || a.rt().active(&g).is_none()).await;
-    wait_for("partage fermé", 30, || a.node.be.shared_instance().is_none()).await;
+    wait_for("partage fermé", 30, || !a.node.st.access.serving_group()).await;
     assert_eq!(a.runner.calls.lock().unwrap().clone(), ["start", "stop"], "rien à publier : pas de save-all");
     assert!(a.rt().head(&g).is_none(), "aucune version publiée");
     assert!(!a.rt().has_session_marker(&g));

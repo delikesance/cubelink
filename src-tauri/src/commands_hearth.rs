@@ -10,7 +10,7 @@ use std::time::Duration;
 use core_lib::hearth::server::{ram_pressure_warning, server_ram_mb};
 use core_lib::hearth::world;
 use core_lib::instance::InstanceKind;
-use core_lib::manifest::{build_manifest, manifest_hash, ManifestOptions};
+use core_lib::manifest::{build_manifest, pack_pin_hash, ManifestOptions};
 use core_lib::types::{
     HearthCard, HearthDetail, HearthExport, HearthHostPrompt, HearthInvite, HearthRamWarning, HearthWorld, Instance,
 };
@@ -107,9 +107,7 @@ impl AppState {
             .await
             .map_err(|_| "calcul de l'empreinte du modpack interrompu".to_string())?
             .map_err(|e| user_msg(&e))?;
-        let mut m = m;
-        m.name = String::new();
-        Ok(PackPin { manifest_hash: manifest_hash(&m), minecraft: inst.minecraft, loader: inst.loader })
+        Ok(PackPin { manifest_hash: pack_pin_hash(&m), minecraft: inst.minecraft, loader: inst.loader })
     }
 
     /// L'instance locale correspond-elle au modpack du groupe ? Les mods sont figés : sinon le jeu ne se connecterait pas.
@@ -255,11 +253,13 @@ impl AppState {
         if !force && !self.hearth.flush_group_outbox(&g, LEAVE_FLUSH_WAIT).await {
             return Err(LeaveError::OutboxPending);
         }
+        let received = self.hearth.instance_of(&g);
         self.hearth.propose_leave(g).await?;
         // Le groupe a été quitté si la chaîne l'a appliqué ; `forget_group` est aussi appelé par le runtime.
         if self.hearth.state(&g).is_some() {
             self.hearth.forget_group_wait(&g).await?;
         }
+        self.drop_unlinked_guest(received.as_deref());
         Ok(())
     }
 
@@ -273,7 +273,10 @@ impl AppState {
         if self.hearth.active(&g).is_some() {
             self.hearth_stop(id).await?;
         }
-        self.hearth.forget_group_wait(&g).await
+        let received = self.hearth.instance_of(&g);
+        self.hearth.forget_group_wait(&g).await?;
+        self.drop_unlinked_guest(received.as_deref());
+        Ok(())
     }
 
     pub async fn hearth_vote(&self, id: &str, proposal_id: &str) -> Result<(), String> {

@@ -81,8 +81,9 @@ pub struct PendingConsent {
 #[derive(Debug, Clone)]
 pub enum PackSource {
     Friend(String),
-    /// `label` : nom du membre, qui nomme l'instance reçue.
-    Member { key: String, group: [u8; 16], label: String },
+    /// `label` : nom du membre, qui nomme l'instance reçue ; `pin` : empreinte du modpack épinglé par le groupe, que le
+    /// manifeste du membre doit avoir (`pack_pin_hash`) avant tout transfert.
+    Member { key: String, group: [u8; 16], label: String, pin: String },
 }
 
 impl PackSource {
@@ -208,6 +209,11 @@ impl AppState {
             PackSource::Member { key, group, .. } => self.backend().fetch_group_manifest(key.clone(), *group).await,
         }
         .map_err(|e| sanitize(&e))?;
+        if let PackSource::Member { label, pin, .. } = src {
+            if core_lib::manifest::pack_pin_hash(&hm.manifest) != *pin {
+                return Err(format!("{label} n'a pas le même modpack que le groupe : une mise à jour du modpack est peut-être en attente."));
+            }
+        }
         let plan = compute_plan(&hm.manifest, &DiskCache { index: &self.store, root: &self.paths.store }).map_err(|e| user_msg(&e))?;
         Ok((hm, plan))
     }

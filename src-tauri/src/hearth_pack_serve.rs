@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use core_lib::instance::InstanceStore;
-use core_lib::manifest::{build_manifest, manifest_hash, ManifestOptions};
+use core_lib::manifest::{build_manifest, pack_pin_hash, ManifestOptions};
 use core_lib::types::Manifest;
 use p2p_lib::hearth::model::GroupId;
 use p2p_lib::manifest_channel::{GroupPackFuture, GroupPackSource};
@@ -23,6 +23,8 @@ use crate::state::lock;
 
 /// Durée pendant laquelle un modpack servi reste prêt sans nouvelle demande de manifeste.
 pub const IDLE: Duration = Duration::from_secs(2 * 3600);
+/// Après un refus (instance sans le modpack du groupe), délai avant de hacher de nouveau l'instance.
+const REFUSAL: Duration = Duration::from_secs(30);
 
 /// Ce que le service doit savoir d'un groupe (fourni par `HearthRuntime`, simulé dans les tests).
 pub trait GroupView: Send + Sync {
@@ -40,15 +42,16 @@ pub struct GroupPack {
     pub instance: Option<String>,
 }
 
+/// Hearth coupé sur ce PC : aucun groupe n'existe pour le service (rien n'est servi).
 impl GroupView for HearthRuntime {
     fn me(&self) -> PeerKey {
         HearthRuntime::me(self)
     }
     fn members(&self, g: &GroupId) -> Option<Vec<PeerKey>> {
-        self.state(g).map(|s| s.members.iter().copied().collect())
+        self.enabled().then(|| self.state(g)).flatten().map(|s| s.members.iter().copied().collect())
     }
     fn pack(&self, g: &GroupId) -> Option<GroupPack> {
-        let s = self.state(g)?;
+        let s = self.enabled().then(|| self.state(g)).flatten()?;
         Some(GroupPack { name: s.name, pin: s.pack.manifest_hash, instance: self.instance_of(g) })
     }
 }
@@ -89,20 +92,38 @@ pub struct GroupPacks {
     instances: Arc<InstanceStore>,
     snap_root: PathBuf,
     entries: Mutex<HashMap<GroupId, Entry>>,
+    /// Derniers refus : (empreinte du groupe, instance, heure). Un membre qui réessaie ne fait pas tout rehacher.
+    refused: Mutex<HashMap<GroupId, (String, String, Instant)>>,
     /// Un seul calcul de manifeste à la fois (hachage de tous les fichiers de l'instance).
     building: tokio::sync::Mutex<()>,
 }
 
 impl GroupPacks {
     pub fn new(view: Arc<dyn GroupView>, instances: Arc<InstanceStore>, snap_root: PathBuf) -> Arc<Self> {
-        Arc::new(Self { view, instances, snap_root, entries: Mutex::default(), building: tokio::sync::Mutex::new(()) })
+        Arc::new(Self {
+            view,
+            instances,
+            snap_root,
+            entries: Mutex::default(),
+            refused: Mutex::default(),
+            building: tokio::sync::Mutex::new(()),
+        })
     }
 
     /// Hôtes des modpacks servis en ce moment (les modpacks inactifs depuis [`IDLE`] sont oubliés).
     pub fn hosts(&self) -> Vec<Arc<Host>> {
         let mut e = lock(&self.entries);
-        e.retain(|_, x| x.used.elapsed() < IDLE);
+        let expired: Vec<GroupId> = e.iter().filter(|(_, x)| x.used.elapsed() >= IDLE).map(|(g, _)| *g).collect();
+        for g in expired {
+            e.remove(&g);
+            // Copies des configs servies : inutiles une fois le modpack oublié.
+            let _ = std::fs::remove_dir_all(self.snap_dir(&g));
+        }
         e.values().map(|x| x.host.clone()).collect()
+    }
+
+    fn snap_dir(&self, g: &GroupId) -> PathBuf {
+        self.snap_root.join(format!("hearth-{}", g.to_hex()))
     }
 
     fn cached(&self, g: &GroupId, pin: &str, instance: &str) -> Option<Manifest> {
@@ -123,11 +144,24 @@ impl GroupPacks {
         if let Some(m) = self.cached(&g, &pack.pin, &instance) {
             return Ok(m);
         }
-        let (store, snap) = (self.instances.clone(), self.snap_root.join(format!("hearth-{}", g.to_hex())));
+        let recent = lock(&self.refused).get(&g).is_some_and(|(p, i, at)| *p == pack.pin && *i == instance && at.elapsed() < REFUSAL);
+        if recent {
+            return Err(Reach::NothingShared);
+        }
+        let (store, snap) = (self.instances.clone(), self.snap_dir(&g));
         let (p2, i2) = (pack.clone(), instance.clone());
-        let (manifest, index) = tokio::task::spawn_blocking(move || build_group_manifest(&store, &i2, &snap, &p2))
+        let built = tokio::task::spawn_blocking(move || build_group_manifest(&store, &i2, &snap, &p2))
             .await
-            .map_err(|_| Reach::NothingShared)??;
+            .map_err(|_| Reach::NothingShared)
+            .and_then(|r| r);
+        let (manifest, index) = match built {
+            Ok(v) => v,
+            Err(r) => {
+                lock(&self.refused).insert(g, (pack.pin.clone(), instance, Instant::now()));
+                return Err(r);
+            }
+        };
+        lock(&self.refused).remove(&g);
         let host = Host::new(index, Arc::new(MemberAuthz { view: self.view.clone(), group: g }), ServeLimits::default());
         let weak = Arc::downgrade(self);
         // Un fichier a changé depuis le manifeste : le prochain membre qui demande obtient un manifeste recalculé.
@@ -143,7 +177,7 @@ impl GroupPacks {
 }
 
 /// Manifeste servi (mods et configs, nommé comme le groupe) et index des fichiers, si l'instance a encore le modpack
-/// épinglé par le groupe (même empreinte que `commands_hearth::pack_pin_of` : sans configs, sans nom).
+/// épinglé par le groupe (`pack_pin_hash` : sans configs, sans nom).
 fn build_group_manifest(store: &InstanceStore, instance: &str, snap: &Path, pack: &GroupPack) -> Result<(Manifest, ServeIndex), Reach> {
     let refused = |e: core_lib::types::Error| {
         tracing::warn!("modpack de groupe non servi : {e}");
@@ -151,14 +185,12 @@ fn build_group_manifest(store: &InstanceStore, instance: &str, snap: &Path, pack
     };
     let inst = store.get(instance).map_err(refused)?;
     let game_dir = store.game_dir(instance).map_err(refused)?;
-    let mut pin = build_manifest(&inst, &game_dir, &ManifestOptions::default()).map_err(refused)?;
-    pin.name = String::new();
-    if manifest_hash(&pin) != pack.pin {
+    let opts = ManifestOptions { include_config: true, ..ManifestOptions::default() };
+    let mut m = build_manifest(&inst, &game_dir, &opts).map_err(refused)?;
+    if pack_pin_hash(&m) != pack.pin {
         tracing::warn!("modpack de groupe non servi : l'instance {instance} n'a plus le modpack du groupe");
         return Err(Reach::NothingShared);
     }
-    let opts = ManifestOptions { include_config: true, ..ManifestOptions::default() };
-    let mut m = build_manifest(&inst, &game_dir, &opts).map_err(refused)?;
     // Les configs sont copiées puis hachées (le jeu les réécrit), comme pour une partie partagée.
     p2p_lib::snapshot::snapshot_config(&mut m, &game_dir, snap).map_err(refused)?;
     m.name = pack.name.clone();
@@ -220,9 +252,8 @@ mod tests {
         std::fs::create_dir_all(gd.join("config")).unwrap();
         std::fs::write(gd.join("mods/a.jar"), vec![7u8; 4000]).unwrap();
         std::fs::write(gd.join("config/a.toml"), b"x = 1").unwrap();
-        let mut m = build_manifest(&inst, &gd, &ManifestOptions::default()).unwrap();
-        m.name = String::new();
-        (store, inst.id, manifest_hash(&m))
+        let m = build_manifest(&inst, &gd, &ManifestOptions::default()).unwrap();
+        (store, inst.id, pack_pin_hash(&m))
     }
 
     fn packs(dir: &Path, pack: GroupPack, store: Arc<InstanceStore>) -> (Arc<GroupPacks>, Arc<View>) {
@@ -264,6 +295,11 @@ mod tests {
         std::fs::write(store.game_dir(&inst).unwrap().join("mods/b.jar"), b"ajout").unwrap();
         assert_eq!(p.manifest_for(&hexk(BOB), G).await.unwrap_err(), Reach::NothingShared, "mods différents du groupe");
         assert!(p.hosts().is_empty());
+        // Réparée aussitôt : le refus récent évite de tout rehacher à chaque nouvel essai.
+        std::fs::remove_file(store.game_dir(&inst).unwrap().join("mods/b.jar")).unwrap();
+        assert_eq!(p.manifest_for(&hexk(BOB), G).await.unwrap_err(), Reach::NothingShared);
+        lock(&p.refused).clear();
+        assert!(p.manifest_for(&hexk(BOB), G).await.is_ok());
     }
 
     #[tokio::test]
@@ -276,9 +312,8 @@ mod tests {
         // Le groupe adopte un autre modpack (mise à jour) et l'instance suit.
         let gd = store.game_dir(&inst).unwrap();
         std::fs::write(gd.join("mods/b.jar"), b"ajout").unwrap();
-        let mut m = build_manifest(&store.get(&inst).unwrap(), &gd, &ManifestOptions::default()).unwrap();
-        m.name = String::new();
-        lock(&view.0).pin = manifest_hash(&m);
+        let m = build_manifest(&store.get(&inst).unwrap(), &gd, &ManifestOptions::default()).unwrap();
+        lock(&view.0).pin = pack_pin_hash(&m);
         let m2 = p.manifest_for(&hexk(BOB), G).await.unwrap();
         assert!(m2.files.iter().any(|f| f.path == "mods/b.jar"));
     }

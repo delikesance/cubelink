@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use core_lib::guest;
+use core_lib::instance::InstanceKind;
 use core_lib::types::{HearthCard, HearthMemberLite};
 use p2p_lib::hearth::model::GroupId;
 use serde::Serialize;
@@ -53,12 +54,13 @@ impl AppState {
     /// Cherche un membre en ligne qui a le modpack du groupe et rend son plan (à montrer avant `hearth_pack_install`).
     pub async fn hearth_pack_plan(&self, id: &str) -> Result<HearthPackPlan, String> {
         let (g, card) = self.pack_missing(id)?;
+        let pin = self.hearth.require_state(&g)?.pack.manifest_hash;
         let members = candidates(card.host.as_ref(), &card.members_online, &key_hex(&self.hearth.me()));
         if members.is_empty() {
             return Err(NOBODY.into());
         }
         for m in members {
-            let src = PackSource::Member { key: m.public_key.clone(), group: g.0, label: m.name.clone() };
+            let src = PackSource::Member { key: m.public_key.clone(), group: g.0, label: m.name.clone(), pin: pin.clone() };
             match self.plan_for(&src).await {
                 Ok(plan) => return Ok(HearthPackPlan { from: m, plan }),
                 Err(e) => tracing::info!("modpack du groupe {} non obtenu de {} : {e}", g.to_hex(), m.name),
@@ -76,20 +78,39 @@ impl AppState {
         if k == self.hearth.me() || !st.members.contains(&k) {
             return Err("ce membre ne fait pas partie du groupe".into());
         }
-        let src = PackSource::Member { key: key_hex(&k), group: g.0, label: self.hearth.name_of(&k) };
+        let src = PackSource::Member { key: key_hex(&k), group: g.0, label: self.hearth.name_of(&k), pin: st.pack.manifest_hash.clone() };
         let finish: Finish = Box::new(move |app, instance| Box::pin(async move { app.hearth_link_received(g, &instance).await }));
         self.start_transfer(src, core_lib::instance::RAM_DEFAULT, manifest_hash, accept_unknown, Some(finish)).await
     }
 
-    /// Lie au groupe l'instance reçue ; une instance qui n'a pas le modpack du groupe est supprimée.
+    /// Lie au groupe l'instance reçue ; une instance qui n'a pas le modpack du groupe est supprimée. Un groupe relié
+    /// entre-temps à une autre instance (« Utiliser … ») garde ce lien.
     async fn hearth_link_received(&self, g: GroupId, instance: &str) -> Result<(), String> {
+        if self.hearth.state(&g).is_none() {
+            self.drop_unlinked_guest(Some(instance));
+            return Err("Ce serveur de groupe n'existe plus sur ce PC.".into());
+        }
+        if self.hearth.instance_of(&g).is_some() {
+            self.drop_unlinked_guest(Some(instance));
+            return Ok(());
+        }
         if let Err(e) = self.hearth_check_pack(&g, instance).await {
             tracing::warn!("modpack reçu pour le groupe {} refusé : {e}", g.to_hex());
-            let _ = guest::remove_guest_instance(&self.instances, instance, &self.store);
+            self.drop_unlinked_guest(Some(instance));
             return Err(MISMATCH.into());
         }
         self.hearth.set_instance(&g, Some(instance.to_string()));
         Ok(())
+    }
+
+    /// Supprime une instance reçue pour un groupe (invitée, donc absente de la liste des instances) que plus aucun groupe
+    /// n'utilise : après « Quitter », « Supprimer de ce PC », ou un modpack reçu refusé.
+    pub(crate) fn drop_unlinked_guest(&self, instance: Option<&str>) {
+        let Some(instance) = instance else { return };
+        let linked = self.hearth.cards().iter().any(|c| c.instance_id.as_deref() == Some(instance));
+        if !linked && self.instances.kind(instance).ok() == Some(InstanceKind::Guest) {
+            let _ = guest::remove_guest_instance(&self.instances, instance, &self.store);
+        }
     }
 }
 

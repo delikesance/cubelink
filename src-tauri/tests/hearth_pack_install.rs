@@ -24,7 +24,7 @@ async fn accept(n: &Node, g: &GroupId) {
 }
 
 /// Plan depuis `from`, accord exigé s'il y a des fichiers à accepter, transfert, puis instance liée et fichiers reçus.
-async fn install(n: &Node, g: &GroupId, from: &Node) {
+async fn install(n: &Node, g: &GroupId, from: &Node) -> String {
     let id = g.to_hex();
     n.st.hearth.probe_all().await;
     let plan = n.st.hearth_pack_plan(&id).await.unwrap();
@@ -45,6 +45,7 @@ async fn install(n: &Node, g: &GroupId, from: &Node) {
     assert_eq!(std::fs::read(gd.join("mods/a.jar")).unwrap(), vec![7u8; 5000]);
     assert_eq!(std::fs::read(gd.join("config/reglage.toml")).unwrap(), b"vitesse = 2");
     assert!(n.st.hearth_pack_plan(&id).await.unwrap_err().contains("déjà installé"));
+    card.instance_id.unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
@@ -65,11 +66,21 @@ async fn installer_le_modpack_du_groupe_depuis_un_membre_en_ligne() {
     accept(&b, &g).await;
     accept(&c, &g).await;
 
+    // Hearth coupé chez Alice : elle ne sert pas le modpack.
+    a.st.hearth.set_enabled(false);
+    b.st.hearth.probe_all().await;
+    assert!(b.st.hearth_pack_plan(&g.to_hex()).await.is_err());
+    a.st.hearth.set_enabled(true);
+
     // Bob reçoit le modpack d'Alice, qui ne partage aucune partie.
     install(&b, &g, &a).await;
 
     // Alice hors ligne : Chloé le reçoit de Bob, qui n'est pas son ami.
     a.be.shutdown().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    install(&c, &g, &b).await;
+    let received = install(&c, &g, &b).await;
+
+    // Chloé retire le serveur de son PC : l'instance reçue, cachée de la liste, part avec lui.
+    c.st.hearth_forget(&g.to_hex()).await.unwrap();
+    assert!(c.st.instances.get(&received).is_err(), "instance reçue laissée sur le disque");
 }

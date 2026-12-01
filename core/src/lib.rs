@@ -1,4 +1,4 @@
-//! Cubelink core. Chaque module est la propriété d'une seule tâche (voir docs/taches-agents.md).
+//! Cubelink core : logique métier du launcher (auth, instances, loaders, mods, Hearth côté serveur).
 pub mod types;
 pub mod disk;
 pub mod http;

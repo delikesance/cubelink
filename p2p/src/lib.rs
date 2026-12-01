@@ -4,7 +4,6 @@ pub mod identity_backup;
 pub mod friend_code;
 pub mod verify_code;
 pub mod friends_db;
-pub mod requests;
 pub mod friend_proto;
 pub mod friend_crossing;
 pub mod presence;

@@ -166,7 +166,7 @@ Le dépôt est prêt pour les agents : [`CLAUDE.md`](CLAUDE.md) décrit le flux 
 - [ ] Validation de la version Linux
 - [x] Retrouver un ami dont l'adresse a changé par la DHT Mainline, sans serveur du projet
 
-L'état détaillé vit dans [`plan.md`](plan.md) et [`docs/architecture.md`](docs/architecture.md).
+L'état détaillé vit dans [`docs/architecture.md`](docs/architecture.md) (§ 8).
 
 ## Licence
 

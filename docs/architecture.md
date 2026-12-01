@@ -135,7 +135,7 @@ Mise à jour automatique par `tauri-plugin-updater` (`src-tauri/src/commands_upd
 
 ## 8. État d'implémentation (2026-11-20)
 
-Workspace Rust `core` (logique), `p2p` (réseau), `host` (la Scène, §6.1), `src-tauri` (commandes et intégration) ; front React/TypeScript dans `src/`. `spike/p2p-tunnel` est exclu du workspace (prototype jetable).
+Workspace Rust `core` (logique), `p2p` (réseau), `host` (la Scène, §6.1), `src-tauri` (commandes et intégration) ; front React/TypeScript dans `src/`.
 
 | Domaine | État | Où |
 |---|---|---|
@@ -169,21 +169,4 @@ Tests : `npm test` (clippy `-D warnings`, `cargo test --workspace`, `tsc`, vites
 
 Refonte d'interface « clay doux » appliquée (fond `#131116`, accent cyan `#4FC3E8`) : tokens dans `src/styles/tokens.css` (polices Inter et Space Grotesk embarquées), composants dans `src/ui/`, écrans dans `src/screens/` ; le design Hearth la prolonge (`docs/hearth.md`).
 
-Limites connues : polices Inter et Space Grotesk non embarquées (repli système) ; pas de progression chiffrée pendant la préparation du jeu ; « amis ayant joué au modpack » non implémenté ; Échap depuis Mentions légales revient à l'accueil.
 Limites connues : « amis ayant joué au modpack » non implémenté ; « Vider le cache » (Réglages) n'est pas branché sur une commande (le bouton dit que le vidage n'est pas encore disponible) ; Échap depuis Mentions légales revient à l'accueil.
-
-## 9. Annexe : cadrage initial (archive, 2026-11-09)
-
-> Historique : ne reflète pas l'état actuel. Seules les parties qui ne sont plus vraies ou plus utiles au code sont ici ; les décisions encore en vigueur sont aux §2 à §4.
-
-**Verdict de faisabilité** : faisable, intéressant, avec une vraie place sur le marché. Le marché des launchers est saturé (Prism, Modrinth App, CurseForge App), donc un simple launcher de plus ne suffirait pas ; le différenciateur est « clique sur un ami, tu as ses mods et tu es dans sa partie ».
-
-**Plan par phases (terminé)**
-1. MVP : lancer le jeu, auth Microsoft, installer des mods Modrinth, cache par hash.
-2. CurseForge + import de modpacks (`.mrpack`, zip CurseForge).
-3. Ajout d'ami par code + tunnel P2P + sync par manifeste.
-4. Cas avancés : jars custom, configs, découverte publique (la découverte publique est abandonnée : #55, #136).
-
-**Spike suggéré (fait)** : deux machines, un tunnel Iroh vers un monde en LAN et un transfert par hash, pour valider le hole punching (`spike/p2p-tunnel/`, exclu du workspace). Depuis, le hole punching coordonné a disparu avec les relais (#55). Iroh est en production : la réserve « état d'Iroh à valider par un prototype » est levée.
-
-Points tranchés depuis le cadrage : format du code ami (`mcl2-`, seul format, voir `p2p/src/friend_code.rs`), messages d'ajout (`friend_proto.rs`), protocole de transfert (`p2p/src/transfer/`), manifeste (`core/src/manifest.rs`). Hash : SHA-256 dans le manifeste ; BLAKE3 pour iroh-blobs.

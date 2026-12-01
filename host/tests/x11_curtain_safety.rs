@@ -29,7 +29,11 @@ fn le_rideau_ne_bloque_jamais() {
     let curtain = curtain();
 
     // la region d'entree est vide : l'extension SHAPE l'a prise
-    assert!(input_shape(curtain).is_empty(), "region d'entree non vide : le rideau capterait la souris : {:?}", input_shape(curtain));
+    assert!(
+        input_shape(curtain).is_empty(),
+        "region d'entree non vide : le rideau capterait la souris : {:?}",
+        input_shape(curtain)
+    );
 
     // ---- lancement, launcher au premier plan : le rideau couvre la zone de jeu, et elle seule
     give_focus(parent.xid);

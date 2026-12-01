@@ -40,7 +40,11 @@ fn cadre_remis_par_le_jeu_jamais_vu_avant_la_pose() {
     pump_for(Duration::from_millis(600));
     let (samples, seen) = sampler.stop();
     assert!(samples > 200, "echantillonnage trop maigre pour conclure : {samples}");
-    assert!(seen.is_empty(), "fenetre vue a l'ecran avec son cadre avant ou pendant sa pose ({samples} echantillons) :\n{}", seen.join("\n"));
+    assert!(
+        seen.is_empty(),
+        "fenetre vue a l'ecran avec son cadre avant ou pendant sa pose ({samples} echantillons) :\n{}",
+        seen.join("\n")
+    );
     assert_eq!(rect(win), parent.to_screen(zone));
     assert!(visible(curtain) && owner(win) == parent.hwnd && !framed(win));
 

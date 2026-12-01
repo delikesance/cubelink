@@ -102,7 +102,8 @@ type Cache = Mutex<HashMap<String, (String, Option<Arc<JarMeta>>)>>;
 static CACHE: OnceLock<Cache> = OnceLock::new();
 
 fn stamp(meta: &std::fs::Metadata) -> String {
-    let ns = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let ns =
+        meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
     format!("{}-{ns}", meta.len())
 }
 
@@ -374,7 +375,12 @@ fn parse_toml(text: &str, kind: LoaderKind, manifest: Option<&str>) -> Vec<ModMe
         .filter_map(|m| {
             let id = m.get("modId")?.as_str()?.trim().to_string();
             (!id.is_empty()).then(|| ModMeta {
-                name: m.get("displayName").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).map(String::from),
+                name: m
+                    .get("displayName")
+                    .and_then(|n| n.as_str())
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(String::from),
                 version: toml_version(m.get("version"), manifest),
                 kind,
                 provides: Vec::new(),
@@ -505,14 +511,29 @@ type="incompatible"
 modId="meh"
 type="discouraged"
 "#;
-        let j = jar(d.path(), "n.jar", &[("META-INF/neoforge.mods.toml", toml), ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\nImplementation-Version: 4.5.6\r\n")]);
+        let j = jar(
+            d.path(),
+            "n.jar",
+            &[
+                ("META-INF/neoforge.mods.toml", toml),
+                ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\nImplementation-Version: 4.5.6\r\n"),
+            ],
+        );
         let m = jar_meta(&j).unwrap();
         assert!(m.has_neoforge && !m.has_forge);
         assert_eq!(m.mods.len(), 2);
         assert_eq!(m.mods[0].version.as_deref(), Some("4.5.6"));
         assert_eq!(m.mods[1].version, None);
         let kinds: Vec<_> = m.mods[0].deps.iter().map(|d| (d.id.as_str(), d.kind)).collect();
-        assert_eq!(kinds, vec![("neoforge", DepKind::Required), ("flywheel", DepKind::Required), ("bad", DepKind::Incompatible), ("meh", DepKind::Conflicts)]);
+        assert_eq!(
+            kinds,
+            vec![
+                ("neoforge", DepKind::Required),
+                ("flywheel", DepKind::Required),
+                ("bad", DepKind::Incompatible),
+                ("meh", DepKind::Conflicts)
+            ]
+        );
     }
 
     #[test]
@@ -534,8 +555,21 @@ type="discouraged"
     fn jars_imbriques_fabric_deux_niveaux() {
         let d = tempfile::tempdir().unwrap();
         let leaf = zip_bytes(&[("fabric.mod.json", br#"{"id":"leaf","version":"9"}"#)]);
-        let mid = zip_bytes(&[("fabric.mod.json", br#"{"id":"mid","version":"2","provides":["mid-alias"],"jars":[{"file":"META-INF/jars/leaf.jar"}]}"#), ("META-INF/jars/leaf.jar", &leaf)]);
-        let j = jar(d.path(), "api.jar", &[("fabric.mod.json", br#"{"id":"api","version":"1","jars":[{"file":"META-INF/jars/mid.jar"}]}"#), ("META-INF/jars/mid.jar", &mid)]);
+        let mid = zip_bytes(&[
+            (
+                "fabric.mod.json",
+                br#"{"id":"mid","version":"2","provides":["mid-alias"],"jars":[{"file":"META-INF/jars/leaf.jar"}]}"#,
+            ),
+            ("META-INF/jars/leaf.jar", &leaf),
+        ]);
+        let j = jar(
+            d.path(),
+            "api.jar",
+            &[
+                ("fabric.mod.json", br#"{"id":"api","version":"1","jars":[{"file":"META-INF/jars/mid.jar"}]}"#),
+                ("META-INF/jars/mid.jar", &mid),
+            ],
+        );
         let m = jar_meta(&j).unwrap();
         let ids: Vec<&str> = m.nested.iter().map(|(i, _)| i.as_str()).collect();
         assert!(ids.contains(&"mid") && ids.contains(&"mid-alias") && ids.contains(&"leaf"));
@@ -548,7 +582,15 @@ type="discouraged"
         let meta = br#"{"jars":[
           {"identifier":{"group":"g","artifact":"ignored-name"},"version":{"artifactVersion":"1.5"},"path":"META-INF/jarjar/inner.jar"},
           {"identifier":{"group":"g","artifact":"lib"},"version":{"artifactVersion":"7.0"},"path":"META-INF/jarjar/lib.jar"}]}"#;
-        let j = jar(d.path(), "j.jar", &[("META-INF/jarjar/metadata.json", meta), ("META-INF/jarjar/inner.jar", &inner), ("META-INF/jarjar/lib.jar", b"pas un zip")]);
+        let j = jar(
+            d.path(),
+            "j.jar",
+            &[
+                ("META-INF/jarjar/metadata.json", meta),
+                ("META-INF/jarjar/inner.jar", &inner),
+                ("META-INF/jarjar/lib.jar", b"pas un zip"),
+            ],
+        );
         let m = jar_meta(&j).unwrap();
         assert!(m.nested.contains(&("inner_id".to_string(), Some("1.5".to_string()))));
         assert!(m.nested.contains(&("lib".to_string(), Some("7.0".to_string()))));

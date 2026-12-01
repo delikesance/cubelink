@@ -14,9 +14,13 @@ use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_OBJECT_0};
-use windows_sys::Win32::System::Threading::{TerminateProcess, WaitForSingleObject, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW};
-use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, CreateRectRgn, DeleteObject, GetRgnBox, GetWindowRgn, MonitorFromWindow, MONITOR_DEFAULTTONULL};
+use windows_sys::Win32::Graphics::Gdi::{
+    ClientToScreen, CreateRectRgn, DeleteObject, GetRgnBox, GetWindowRgn, MonitorFromWindow, MONITOR_DEFAULTTONULL,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{
+    TerminateProcess, WaitForSingleObject, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
+};
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -55,7 +59,20 @@ impl Parent {
             };
             RegisterClassW(&wc);
             let title = wide("Test de la Scene Cubelink");
-            let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 120, 80, 960, 640, null_mut(), null_mut(), hinst, null());
+            let hwnd = CreateWindowExW(
+                0,
+                cls.as_ptr(),
+                title.as_ptr(),
+                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                120,
+                80,
+                960,
+                640,
+                null_mut(),
+                null_mut(),
+                hinst,
+                null(),
+            );
             assert!(!hwnd.is_null(), "CreateWindowExW a echoue : ces tests ont besoin d'une session de bureau");
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             Parent { hwnd: hwnd as isize }
@@ -142,7 +159,18 @@ pub struct FakeGame {
 // `windows-sys` demanderait une fonctionnalite de plus pour un seul appel de test.
 #[link(name = "kernel32")]
 extern "system" {
-    fn CreateProcessW(app: *const u16, cmd: *mut u16, pa: *const c_void, ta: *const c_void, inherit: i32, flags: u32, env: *const c_void, dir: *const u16, si: *const STARTUPINFOW, pi: *mut PROCESS_INFORMATION) -> i32;
+    fn CreateProcessW(
+        app: *const u16,
+        cmd: *mut u16,
+        pa: *const c_void,
+        ta: *const c_void,
+        inherit: i32,
+        flags: u32,
+        env: *const c_void,
+        dir: *const u16,
+        si: *const STARTUPINFOW,
+        pi: *mut PROCESS_INFORMATION,
+    ) -> i32;
 }
 
 impl FakeGame {
@@ -168,7 +196,18 @@ impl FakeGame {
                 si.wShowWindow = SW_HIDE as u16;
             }
             let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-            let ok = CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, CREATE_NO_WINDOW, null(), null(), &si, &mut pi);
+            let ok = CreateProcessW(
+                null(),
+                line.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                CREATE_NO_WINDOW,
+                null(),
+                null(),
+                &si,
+                &mut pi,
+            );
             assert!(ok != 0, "lancement du faux jeu");
             CloseHandle(pi.hThread);
             FakeGame { process: pi.hProcess as isize, pid: pi.dwProcessId }
@@ -216,7 +255,13 @@ pub fn desktop_state(parent: isize) -> String {
     let fg = unsafe { GetForegroundWindow() } as isize;
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(fg as HWND, &mut pid) };
-    format!("fenetre parente : visible {}, reduite {} ; premier plan : {} (processus {pid}, le test est {})", visible(parent), unsafe { IsIconic(parent as HWND) } != 0, class_of(fg), std::process::id())
+    format!(
+        "fenetre parente : visible {}, reduite {} ; premier plan : {} (processus {pid}, le test est {})",
+        visible(parent),
+        unsafe { IsIconic(parent as HWND) } != 0,
+        class_of(fg),
+        std::process::id()
+    )
 }
 
 /// `a` est au-dessus de `b` dans l'ordre Z.
@@ -272,7 +317,11 @@ pub fn game_reframes(win: isize) {
 fn ask_game(win: isize, msg: u32) {
     let before = unsafe { GetWindowLongPtrW(win as HWND, GWLP_USERDATA) };
     assert!(unsafe { PostMessageW(win as HWND, msg, 0, 0) } != 0, "message au faux jeu");
-    wait_until("le faux jeu a obei", Duration::from_secs(5), || unsafe { GetWindowLongPtrW(win as HWND, GWLP_USERDATA) } > before);
+    wait_until(
+        "le faux jeu a obei",
+        Duration::from_secs(5),
+        || unsafe { GetWindowLongPtrW(win as HWND, GWLP_USERDATA) } > before,
+    );
 }
 
 /// Fenetres de premier niveau VISIBLES du processus `pid`, toutes classes : ce que le joueur (et la barre des taches) peut voir.
@@ -429,9 +478,15 @@ impl Sampler {
             move |t0: Instant, seen: &mut Vec<String>| {
                 for h in windows_of(pid, &class) {
                     // lectures non atomiques : un etat fautif n'est retenu que s'il se relit a l'identique
-                    let bad = |h: isize| visible(h) && on_screen(h) && (framed(h) || zone.is_some_and(|z| rect(h) != z));
+                    let bad =
+                        |h: isize| visible(h) && on_screen(h) && (framed(h) || zone.is_some_and(|z| rect(h) != z));
                     if bad(h) && bad(h) {
-                        seen.push(format!("+{} ms : fenetre {h:#x} visible en {:?}, style {:#x}", t0.elapsed().as_millis(), rect(h), style(h)));
+                        seen.push(format!(
+                            "+{} ms : fenetre {h:#x} visible en {:?}, style {:#x}",
+                            t0.elapsed().as_millis(),
+                            rect(h),
+                            style(h)
+                        ));
                     }
                 }
             }

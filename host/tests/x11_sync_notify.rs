@@ -28,7 +28,9 @@ fn le_jeu_recoit_les_configure_notify_synthetiques() {
     // comme SDL : trois demandes de deplacement + redimensionnement, chacune attend sa reponse synthetique
     let game = FakeGame::spawn(&["SDL_app", "300", "syncwait", "syncmax=3"]);
     host.watch(game.pid());
-    wait_until("fenetre posee sur la zone de jeu", T, || game.window("SDL_app").is_some_and(|w| visible(w) && rect(w) == parent.to_screen(zone)));
+    wait_until("fenetre posee sur la zone de jeu", T, || {
+        game.window("SDL_app").is_some_and(|w| visible(w) && rect(w) == parent.to_screen(zone))
+    });
     let win = game.window("SDL_app").unwrap();
 
     // ---- chaque demande du jeu est suivie d'un ConfigureNotify synthetique : aucun echec de synchronisation
@@ -55,9 +57,15 @@ fn le_jeu_recoit_les_configure_notify_synthetiques() {
     assert_eq!(card1(win, "_FAKE_GAME_SYNC_FAIL"), 0);
 
     // ---- filet de securite : fenetre affichee depuis plus que `max`, le jeu parle encore : ouverture forcee, journalisee avec sa raison
-    assert!(!host.is_ready(Duration::from_secs(3600), Duration::from_secs(3600)), "pas pret : ni quietude ni delai atteints");
+    assert!(
+        !host.is_ready(Duration::from_secs(3600), Duration::from_secs(3600)),
+        "pas pret : ni quietude ni delai atteints"
+    );
     assert!(!events.logged("ouverture forcee"));
-    assert!(host.is_ready(Duration::from_secs(3600), Duration::from_millis(50)), "delai maximal depasse : le rideau doit s'ouvrir");
+    assert!(
+        host.is_ready(Duration::from_secs(3600), Duration::from_millis(50)),
+        "delai maximal depasse : le rideau doit s'ouvrir"
+    );
     events.assert_logged("ouverture forcee du rideau");
     assert!(events.fallbacks().is_empty(), "aucun repli attendu : {:?}", events.fallbacks());
 }

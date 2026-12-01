@@ -143,8 +143,8 @@ impl<K: KeyProvider> TokenStore<K> {
     }
 
     pub fn save(&self, tokens: &StoredTokens) -> Result<()> {
-        let plain = serde_json::to_vec(tokens)
-            .map_err(|_| Error::Auth("sérialisation des jetons impossible".into()))?;
+        let plain =
+            serde_json::to_vec(tokens).map_err(|_| Error::Auth("sérialisation des jetons impossible".into()))?;
         write_atomic(&self.path, &encrypt_blob(&self.keys, &plain)?)
     }
 
@@ -347,10 +347,7 @@ mod tests {
         assert_eq!(k1, kp.key().unwrap());
         let s = TokenStore::new(d.path().join("t.bin"), kp);
         s.save(&sample()).unwrap();
-        let s2 = TokenStore::new(
-            d.path().join("t.bin"),
-            FileKeyProvider::new(d.path().join("sub").join("key.bin")),
-        );
+        let s2 = TokenStore::new(d.path().join("t.bin"), FileKeyProvider::new(d.path().join("sub").join("key.bin")));
         assert_eq!(s2.load().unwrap(), Some(sample()));
     }
 
@@ -368,7 +365,14 @@ mod tests {
     fn known_answer_blob_still_decrypts() {
         let blob: Vec<u8> = (0..94)
             .step_by(2)
-            .map(|i| u8::from_str_radix(&"434c54316465666768696a6b6c6d6e6f2b6ebc03158038f513013085aa041ede18d4dae080fd0bd2ae8c7a57648005"[i..i + 2], 16).unwrap())
+            .map(|i| {
+                u8::from_str_radix(
+                    &"434c54316465666768696a6b6c6d6e6f2b6ebc03158038f513013085aa041ede18d4dae080fd0bd2ae8c7a57648005"
+                        [i..i + 2],
+                    16,
+                )
+                .unwrap()
+            })
             .collect();
         let mut key = [0u8; KEY_LEN];
         key.iter_mut().enumerate().for_each(|(i, b)| *b = i as u8);

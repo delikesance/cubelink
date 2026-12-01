@@ -29,19 +29,27 @@ impl AppState {
         }
     }
 
-    pub async fn instances_art_image(&self, instance_id: &str, file: &str, max_px: Option<u32>) -> Result<String, String> {
+    pub async fn instances_art_image(
+        &self,
+        instance_id: &str,
+        file: &str,
+        max_px: Option<u32>,
+    ) -> Result<String, String> {
         self.art_id(instance_id)?;
         let (store, id, file) = (self.instances.clone(), instance_id.to_string(), file.to_string());
         let _slot = DECODE_SLOTS.acquire().await.map_err(|_| "lecture interrompue".to_string())?;
-        tokio::task::spawn_blocking(move || art::image_data_url_sized(&store, &id, &file, max_px.unwrap_or(art::THUMB_MAX_PX)))
-            .await
-            .map_err(|_| "lecture interrompue".to_string())?
-            .map_err(|e| user_msg(&e))
+        tokio::task::spawn_blocking(move || {
+            art::image_data_url_sized(&store, &id, &file, max_px.unwrap_or(art::THUMB_MAX_PX))
+        })
+        .await
+        .map_err(|_| "lecture interrompue".to_string())?
+        .map_err(|e| user_msg(&e))
     }
 
     pub async fn instances_art_set(&self, instance_id: &str, path: &str, role: &str) -> Result<Instance, String> {
         self.art_id(instance_id)?;
-        let (store, id, path, role) = (self.instances.clone(), instance_id.to_string(), path.to_string(), role.to_string());
+        let (store, id, path, role) =
+            (self.instances.clone(), instance_id.to_string(), path.to_string(), role.to_string());
         tokio::task::spawn_blocking(move || art::set_custom_image(&store, &id, &path, &role))
             .await
             .map_err(|_| "écriture interrompue".to_string())?
@@ -62,28 +70,45 @@ impl AppState {
 /// Data URL d'un fichier d'illustration (`icon` ou une capture), réduit à `max_px` de côté (512 par défaut). Décodage hors du thread principal.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn instances_art_image(state: State<'_, Arc<AppState>>, instance_id: String, file: String, max_px: Option<u32>) -> Result<String, String> {
+pub async fn instances_art_image(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    file: String,
+    max_px: Option<u32>,
+) -> Result<String, String> {
     state.instances_art_image(&instance_id, &file, max_px).await
 }
 
 /// Remplace l'icône ou la bannière (`role` : "icon" ou "banner") par une image choisie par le joueur. Lecture et écriture hors du thread principal ; autorisé pendant le jeu (`art/` n'est pas le dossier de jeu).
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn instances_art_set(state: State<'_, Arc<AppState>>, instance_id: String, path: String, role: String) -> Result<Instance, String> {
+pub async fn instances_art_set(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    path: String,
+    role: String,
+) -> Result<Instance, String> {
     state.instances_art_set(&instance_id, &path, &role).await
 }
 
 /// Description longue du modpack, en HTML déjà nettoyé ; `None` sans projet d'origine.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn instances_description(state: State<'_, Arc<AppState>>, instance_id: String) -> Result<Option<String>, String> {
+pub async fn instances_description(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+) -> Result<Option<String>, String> {
     state.instances_description(&instance_id).await
 }
 
 /// Cherche l'illustration du modpack et l'applique. Si l'instance a une origine (`Instance.pack`), c'est ce projet exact qui est utilisé, sans recherche par nom (et sans repli par nom en cas d'échec réseau). Sinon, `auto` : recherche silencieuse de l'accueil (nom identique seulement).
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn instances_art_lookup(state: State<'_, Arc<AppState>>, instance_id: String, auto: Option<bool>) -> Result<Instance, String> {
+pub async fn instances_art_lookup(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    auto: Option<bool>,
+) -> Result<Instance, String> {
     state.instances_art_lookup(&instance_id, auto.unwrap_or(false)).await
 }
 
@@ -98,7 +123,10 @@ mod tests {
     async fn commandes_art_valident_et_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
-        let i = st.instances.create("Pack", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let i = st
+            .instances
+            .create("Pack", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
         let img = dir.path().join("x.png");
         std::fs::write(&img, PNG).unwrap();
         let p = img.display().to_string();
@@ -118,7 +146,10 @@ mod tests {
     async fn art_image_ne_bloque_pas_l_executeur() {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
-        let i = st.instances.create("Pack", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let i = st
+            .instances
+            .create("Pack", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
         let img = dir.path().join("big.png");
         // Bruit pseudo-aléatoire : le PNG reste gros et le décodage long.
         let mut seed = 0x2545_F491_u32;
@@ -129,7 +160,9 @@ mod tests {
         raw.save(&img).unwrap();
         if std::fs::metadata(&img).unwrap().len() > 8 * 1024 * 1024 {
             // Au-delà du plafond de lecture : on se contente d'une image plus petite mais encore décodée.
-            image::RgbImage::from_fn(2048, 1152, |x, y| image::Rgb([(x ^ y) as u8, (x * 3) as u8, (y * 5) as u8])).save(&img).unwrap();
+            image::RgbImage::from_fn(2048, 1152, |x, y| image::Rgb([(x ^ y) as u8, (x * 3) as u8, (y * 5) as u8]))
+                .save(&img)
+                .unwrap();
         }
         st.instances_art_set(&i.id, &img.display().to_string(), "banner").await.unwrap();
         let file = st.instances.get(&i.id).unwrap().art.unwrap().screenshots[0].clone();

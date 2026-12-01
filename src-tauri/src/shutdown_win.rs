@@ -11,8 +11,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, TranslateMessage, MSG, WM_ENDSESSION,
-    WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, TranslateMessage, MSG,
+    WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSW, WS_OVERLAPPED,
 };
 
 use super::{query_action, QueryAction, SessionEnd, BLOCK_REASON, END_SESSION_WAIT};
@@ -50,7 +50,20 @@ unsafe fn message_loop() {
         return;
     }
     // Jamais affichée (pas de WS_VISIBLE), de premier niveau (pas de parent, pas HWND_MESSAGE).
-    let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, null_mut(), null_mut(), hinstance, null());
+    let hwnd = CreateWindowExW(
+        0,
+        class.as_ptr(),
+        title.as_ptr(),
+        WS_OVERLAPPED,
+        0,
+        0,
+        0,
+        0,
+        null_mut(),
+        null_mut(),
+        hinstance,
+        null(),
+    );
     if hwnd.is_null() {
         eprintln!("[Cubelink] fin de session Windows : fenêtre refusée");
         return;

@@ -97,7 +97,11 @@ impl HearthDelegate for Delegate {
     fn on_claim(&self, from: PeerKey, claim: Claim) -> Result<ClaimReply, String> {
         let groups = self.groups.lock().unwrap();
         let g = groups.get(&claim.group_id).expect("groupe connu : le protocole l'a vérifié");
-        self.leases.lock().unwrap().claim(g.state(), g.graph(), &from, &claim, Instant::now()).map_err(|e| e.to_string())
+        self.leases
+            .lock()
+            .unwrap()
+            .claim(g.state(), g.graph(), &from, &claim, Instant::now())
+            .map_err(|e| e.to_string())
     }
     fn on_lease_release(
         &self,
@@ -128,11 +132,21 @@ impl HearthDelegate for Delegate {
     }
     fn on_proposal(&self, from: PeerKey, group: &GroupId, proposal: Proposal) -> Result<(), String> {
         let mut groups = self.groups.lock().unwrap();
-        groups.get_mut(group).ok_or("groupe inconnu")?.put_proposal(proposal, &from).map(|_| ()).map_err(|e| e.to_string())
+        groups
+            .get_mut(group)
+            .ok_or("groupe inconnu")?
+            .put_proposal(proposal, &from)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
     fn on_vote(&self, from: PeerKey, group: &GroupId, proposal_id: OpHash, sig: Sig) -> Result<(), String> {
         let mut groups = self.groups.lock().unwrap();
-        groups.get_mut(group).ok_or("groupe inconnu")?.add_vote(&proposal_id, from, sig).map(|_| ()).map_err(|e| e.to_string())
+        groups
+            .get_mut(group)
+            .ok_or("groupe inconnu")?
+            .add_vote(&proposal_id, from, sig)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
     fn on_version_offer(&self, from: PeerKey, version: SignedVersion) -> Result<(), String> {
         if self.refuse_offers.load(Ordering::SeqCst) {
@@ -141,7 +155,11 @@ impl HearthDelegate for Delegate {
         let group = version.header.group_id;
         let report = {
             let mut groups = self.groups.lock().unwrap();
-            groups.get_mut(&group).ok_or("groupe inconnu")?.add_versions(vec![version.clone()]).map_err(|e| e.to_string())?
+            groups
+                .get_mut(&group)
+                .ok_or("groupe inconnu")?
+                .add_versions(vec![version.clone()])
+                .map_err(|e| e.to_string())?
         };
         if !report.rejected.is_empty() {
             return Err(report.rejected[0].1.clone());
@@ -152,7 +170,9 @@ impl HearthDelegate for Delegate {
         let me = self.complete.clone();
         tokio::spawn(async move {
             let h = &version.header;
-            let r = world.fetch(&endpoint, &h.group_id, &[addr], &h.collection, h.total_size, &FetchOptions::default()).await;
+            let r = world
+                .fetch(&endpoint, &h.group_id, &[addr], &h.collection, h.total_size, &FetchOptions::default())
+                .await;
             if r.is_ok() {
                 me.lock().unwrap().insert(id);
             }
@@ -233,7 +253,11 @@ async fn node(serve_blobs: bool) -> Node {
 // ---------------------------------------------------------------------------------------------------------
 
 fn pack() -> PackPin {
-    PackPin { manifest_hash: "ab".repeat(32), minecraft: "1.21.1".into(), loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() } }
+    PackPin {
+        manifest_hash: "ab".repeat(32),
+        minecraft: "1.21.1".into(),
+        loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() },
+    }
 }
 
 /// Octets pseudo-aléatoires reproductibles.
@@ -341,7 +365,9 @@ async fn eventually(what: &str, mut ok: impl FnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hearth_over_real_endpoints() {
-    tokio::time::timeout(Duration::from_secs(180), scenario()).await.expect("le scénario ne doit pas dépasser 3 minutes");
+    tokio::time::timeout(Duration::from_secs(180), scenario())
+        .await
+        .expect("le scénario ne doit pas dépasser 3 minutes");
 }
 
 async fn scenario() {
@@ -476,7 +502,10 @@ async fn scenario() {
     // Le monde matérialisé est remplacé en bloc, sans résidu.
     assert_eq!(b.world.materialize(&p2.collection, &dest_b).await.unwrap(), 5);
     assert_eq!(tree(&dest_b), tree(world_a.path()));
-    let siblings: Vec<String> = std::fs::read_dir(dest_b.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let siblings: Vec<String> = std::fs::read_dir(dest_b.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
     assert_eq!(siblings, vec!["world".to_string()], "aucun dossier temporaire ne traîne");
 
     // 7) Bail signé : annoncé à B, valable 90 s depuis la réception, expiré ensuite ; relâché à la fin de partie
@@ -535,18 +564,20 @@ async fn scenario() {
         assert!(b.delegate.leases.lock().unwrap().holder(&g1, Instant::now()).is_none());
         let late: Lease = lease.renewed().signed(&*a.ident);
         conn.send_lease(&late).await.unwrap();
-        assert!(b.delegate.leases.lock().unwrap().holder(&g1, Instant::now()).is_none(), "bail relâché : pierre tombale");
+        assert!(
+            b.delegate.leases.lock().unwrap().holder(&g1, Instant::now()).is_none(),
+            "bail relâché : pierre tombale"
+        );
     }
 
     // 8) Gouvernance asynchrone : B propose, vote ; A vote à son tour et finalise.
     {
         let d = node(false).await;
-        let prop = b
-            .with_group(&g1, |g| {
-                let mut p = Proposal::new(g.state(), GroupOp::AddMember { key: d.key }).unwrap();
-                p.vote(g.state(), &*b.ident).unwrap();
-                p
-            });
+        let prop = b.with_group(&g1, |g| {
+            let mut p = Proposal::new(g.state(), GroupOp::AddMember { key: d.key }).unwrap();
+            p.vote(g.state(), &*b.ident).unwrap();
+            p
+        });
         let conn = HearthConn::connect(&b.ep, a.addr()).await.unwrap();
         conn.propose(&g1, &prop).await.unwrap();
         assert_eq!(a.with_group(&g1, |g| g.proposals().count()), 1);
@@ -572,7 +603,9 @@ async fn scenario() {
     let outbox = Arc::new(Outbox::open(&outbox_dir).unwrap());
     assert!(outbox.enqueue(v3.clone()).unwrap());
 
-    let member_b: Arc<dyn Replica> = Arc::new(MemberReplica::new(a.ep.clone(), b.addr(), BTreeSet::from([g1])).with_confirm_timeout(Duration::from_secs(60)));
+    let member_b: Arc<dyn Replica> = Arc::new(
+        MemberReplica::new(a.ep.clone(), b.addr(), BTreeSet::from([g1])).with_confirm_timeout(Duration::from_secs(60)),
+    );
     // a) Aucun membre joignable : l'entrée reste en file, sur le disque.
     let r = outbox.drain(&[]).await;
     assert_eq!((r.delivered.len(), r.pending), (0, 1));
@@ -664,14 +697,23 @@ async fn scenario() {
     assert!(matches!(liar, Err(SyncError::SizeMismatch { .. })), "{liar:?}");
     // Et un plafond de taille trop bas arrête tout avant le moindre transfert.
     let capped = FetchOptions { max_total: 1000, ..FetchOptions::default() };
-    assert!(matches!(c.world.fetch(&c.ep, &g1, &[b.addr()], &p3.collection, p3.total_size, &capped).await, Err(SyncError::TooLarge(_))));
+    assert!(matches!(
+        c.world.fetch(&c.ep, &g1, &[b.addr()], &p3.collection, p3.total_size, &capped).await,
+        Err(SyncError::TooLarge(_))
+    ));
     // Une croissance démesurée par rapport à la version précédente et un disque trop plein arrêtent aussi tout avant le
     // moindre transfert (une grande taille signée ne coûte rien à l'émetteur).
     let grown = FetchOptions { previous_total: Some(0), ..FetchOptions::default() };
     let huge = 3 * 1024 * 1024 * 1024u64;
-    assert!(matches!(c.world.fetch(&c.ep, &g1, &[b.addr()], &p3.collection, huge, &grown).await, Err(SyncError::Oversize { .. })));
+    assert!(matches!(
+        c.world.fetch(&c.ep, &g1, &[b.addr()], &p3.collection, huge, &grown).await,
+        Err(SyncError::Oversize { .. })
+    ));
     let full = FetchOptions { free_bytes: Some(1024), confirmed: true, ..FetchOptions::default() };
-    assert!(matches!(c.world.fetch(&c.ep, &g1, &[b.addr()], &p3.collection, p3.total_size, &full).await, Err(SyncError::NoSpace { .. })));
+    assert!(matches!(
+        c.world.fetch(&c.ep, &g1, &[b.addr()], &p3.collection, p3.total_size, &full).await,
+        Err(SyncError::NoSpace { .. })
+    ));
 
     // 13) Libération : une collection relâchée n'est plus servie (C, qui ne l'a pas, ne peut plus la rapatrier).
     a.world.release(&g1, &p1.collection).await.unwrap();
@@ -761,7 +803,10 @@ async fn lower_branch() {
     announced.sort();
     assert_eq!(announced, want);
     let known = |id: &VersionId| a.with_group(&g, |gr| gr.graph().contains(id));
-    assert!(conn.fetch_versions(&g, 49).await.unwrap().iter().all(|v| v.id() != head_low), "le seuil seul ne la sert pas");
+    assert!(
+        conn.fetch_versions(&g, 49).await.unwrap().iter().all(|v| v.id() != head_low),
+        "le seuil seul ne la sert pas"
+    );
     // Sans repli (déjà tenté), on ne rattrape rien de plus : pas de télécharge-tout à chaque tour.
     let first = conn.fetch_versions_reaching(&g, 49, &st.heads, known, false).await.unwrap();
     assert!(first.iter().all(|v| v.id() != head_low));
@@ -837,11 +882,18 @@ async fn refused_version_is_reported_to_the_sender_and_not_retried() {
         outbox.set_others(Arc::new(|_| 1));
         outbox.enqueue(v1.clone()).unwrap();
         b.delegate.refuse_offers.store(false, Ordering::SeqCst);
-        let replica: Arc<dyn Replica> = Arc::new(MemberReplica::new(a.ep.clone(), b.addr(), BTreeSet::from([g])).with_confirm_timeout(Duration::from_secs(60)));
+        let replica: Arc<dyn Replica> = Arc::new(
+            MemberReplica::new(a.ep.clone(), b.addr(), BTreeSet::from([g]))
+                .with_confirm_timeout(Duration::from_secs(60)),
+        );
         let started = Instant::now();
         // L'offre est ignorée par le délégué de test (pas de monde publié) : seul le refus compte ici.
         let r = outbox.drain(std::slice::from_ref(&replica)).await;
-        assert!(started.elapsed() < Duration::from_secs(20), "refus immédiat, pas d'attente de 60 s ({:?})", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "refus immédiat, pas d'attente de 60 s ({:?})",
+            started.elapsed()
+        );
         assert_eq!((r.delivered.len(), r.failures.len()), (0, 1), "{r:?}");
         let e: OutboxEntry = outbox.pending().remove(0);
         assert_eq!(e.failed.as_deref(), Some("oversize"));

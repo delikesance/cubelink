@@ -31,7 +31,11 @@ mod imp {
         let s = &mut *(lparam as *mut Search);
         let mut owner_pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut owner_pid);
-        if owner_pid == s.pid && IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() && GetWindowTextLengthW(hwnd) > 0 {
+        if owner_pid == s.pid
+            && IsWindowVisible(hwnd) != 0
+            && GetWindow(hwnd, GW_OWNER).is_null()
+            && GetWindowTextLengthW(hwnd) > 0
+        {
             s.found = hwnd;
             return 0; // trouvée : on arrête l'énumération
         }
@@ -100,7 +104,10 @@ mod imp {
                 let Some(hwnd) = game_window(pid) else { continue };
                 tries += 1;
                 let ok = front(hwnd);
-                tracing::info!("fenêtre du jeu (pid {pid}) amenée au premier plan : {}", if ok { "oui" } else { "refusé par Windows" });
+                tracing::info!(
+                    "fenêtre du jeu (pid {pid}) amenée au premier plan : {}",
+                    if ok { "oui" } else { "refusé par Windows" }
+                );
                 if ok || tries >= 5 {
                     return;
                 }
@@ -114,7 +121,8 @@ mod imp_x11 {
     use std::time::{Duration, Instant};
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{
-        AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, InputFocus, MapState, StackMode, Window,
+        AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, InputFocus, MapState, StackMode,
+        Window,
     };
     use x11rb::rust_connection::RustConnection;
     use x11rb::CURRENT_TIME;
@@ -144,7 +152,11 @@ mod imp_x11 {
                         .and_then(|r| r.reply().ok())
                         .and_then(|r| r.value32().and_then(|mut v| v.next()))
                         == Some(pid);
-                    let viewable = c.get_window_attributes(child).ok().and_then(|r| r.reply().ok()).is_some_and(|a| a.map_state == MapState::VIEWABLE);
+                    let viewable = c
+                        .get_window_attributes(child)
+                        .ok()
+                        .and_then(|r| r.reply().ok())
+                        .is_some_and(|a| a.map_state == MapState::VIEWABLE);
                     if has_pid && viewable {
                         return Some(child);
                     }
@@ -187,7 +199,10 @@ mod imp_x11 {
                 let Some(w) = game_window(&c, root, pid) else { continue };
                 tries += 1;
                 let ok = front(&c, root, w);
-                tracing::info!("fenêtre du jeu (pid {pid}) amenée au premier plan : {}", if ok { "oui" } else { "refusé" });
+                tracing::info!(
+                    "fenêtre du jeu (pid {pid}) amenée au premier plan : {}",
+                    if ok { "oui" } else { "refusé" }
+                );
                 if ok || tries >= 5 {
                     return;
                 }

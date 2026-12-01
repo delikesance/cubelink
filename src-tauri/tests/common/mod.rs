@@ -8,8 +8,8 @@ use std::time::Duration;
 use core_lib::types::{Loader, LoaderSpec, TransferProgress};
 use cubelink_app::iroh_backend::{start_app, IrohBackend, IrohOptions};
 use cubelink_app::state::{AppState, EventSink};
-use p2p_lib::relay::Lookup;
 use p2p_lib::presence::PresenceConfig;
+use p2p_lib::relay::Lookup;
 
 pub type Events = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
 
@@ -106,7 +106,11 @@ pub async fn befriend(a: &Node, b: &Node) {
 
 /// Instance vanilla « Monde » de l'hôte avec un mod de 5 000 octets ; renvoie son identifiant.
 pub fn world(host: &Node) -> String {
-    let inst = host.st.instances.create("Monde", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+    let inst = host
+        .st
+        .instances
+        .create("Monde", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+        .unwrap();
     let gd = host.st.instances.game_dir(&inst.id).unwrap();
     std::fs::create_dir_all(gd.join("mods")).unwrap();
     std::fs::write(gd.join("mods/a.jar"), vec![7u8; 5000]).unwrap();

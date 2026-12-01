@@ -32,7 +32,7 @@ use std::time::Instant;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::flow::{CAPTION_TO_LAUNCHER, Effect, Event};
+use crate::flow::{Effect, Event, CAPTION_TO_LAUNCHER};
 use crate::guard::{self, Watched, ADOPTION_RETRY};
 use crate::health::{FallbackReason, HostEvent, Observer};
 use crate::scene::{Backend, Common};
@@ -50,7 +50,6 @@ const WM_APP_SYNC: u32 = WM_APP + 5;
 const WM_APP_RAISE: u32 = WM_APP + 6;
 /// Fil de surveillance : (re)pose les hooks sur le processus `wparam` (0 = les retire).
 const WM_APP_HOOK: u32 = WM_APP + 7;
-
 
 // ---------------------------------------------------------------------------------------------------- etat partage
 
@@ -303,7 +302,12 @@ unsafe fn on_reveal(s: &Shared, host: HWND, cancel: bool) {
     let todo = {
         let mut st = s.lock();
         if debug::dbg_on() {
-            dbg(&format!("ouverture demandee : zone visible={visible} vue={:?} adoptees={} courante={:?}", st.machine.view(), st.adopted.len(), st.current));
+            dbg(&format!(
+                "ouverture demandee : zone visible={visible} vue={:?} adoptees={} courante={:?}",
+                st.machine.view(),
+                st.adopted.len(),
+                st.current
+            ));
         }
         if !cancel && st.pose_pending {
             // ouverture demandee pendant l'attente de la premiere pose : on pose tout de suite (le rideau ne s'ouvre pas sur du vide)
@@ -330,7 +334,8 @@ fn fallback(s: &Shared, reason: FallbackReason, detail: String) -> bool {
             let st = s.lock();
             (st.expect_hidden && !st.fell_back && st.current.is_none()).then(|| st.pids.clone())
         };
-        pids.map(|p| watch::main_candidates(&p).into_iter().filter(|(_, visible)| !visible).map(|(h, _)| h).collect()).unwrap_or_default()
+        pids.map(|p| watch::main_candidates(&p).into_iter().filter(|(_, visible)| !visible).map(|(h, _)| h).collect())
+            .unwrap_or_default()
     };
     let (todo, wins, rescue) = {
         let mut st = s.lock();
@@ -343,8 +348,15 @@ fn fallback(s: &Shared, reason: FallbackReason, detail: String) -> bool {
         // candidate principale est donc rendue VISIBLE (hors de ce mode, une fenetre pas encore affichee reste cachee : le jeu
         // s'en charge). Jamais de jeu invisible.
         let hidden = st.expect_hidden;
-        let is_main = |win: isize, o: &Origin| current == Some(win) || (hidden && current.is_none() && guard::main_sized(o.rect.2, o.rect.3) && unsafe { IsWindow(hw(win)) } != 0);
-        let mut wins: Vec<Returned> = st.origin.drain().map(|(win, origin)| Returned { win, origin, main: is_main(win, &origin) }).collect();
+        let is_main = |win: isize, o: &Origin| {
+            current == Some(win)
+                || (hidden
+                    && current.is_none()
+                    && guard::main_sized(o.rect.2, o.rect.3)
+                    && unsafe { IsWindow(hw(win)) } != 0)
+        };
+        let mut wins: Vec<Returned> =
+            st.origin.drain().map(|(win, origin)| Returned { win, origin, main: is_main(win, &origin) }).collect();
         if hidden && current.is_none() {
             for h in unseen {
                 if !wins.iter().any(|r| r.win == h) {
@@ -371,7 +383,9 @@ fn fallback(s: &Shared, reason: FallbackReason, detail: String) -> bool {
     run(s, &todo); // retire les hooks (`Detach`), referme puis rouvre le rideau sur le launcher
     game_window::release(s, wins, reason, detail);
     if let Some((pids, gen)) = rescue {
-        s.log("lancement cache : aucune fenetre de jeu a rendre pour l'instant, elle sera montree des qu'elle existera");
+        s.log(
+            "lancement cache : aucune fenetre de jeu a rendre pour l'instant, elle sera montree des qu'elle existera",
+        );
         watch::rescue_hidden(pids, gen);
     }
     true
@@ -386,7 +400,11 @@ fn promote_hidden(st: &mut State, parent: isize, now: Instant) -> Option<isize> 
     }
     // candidates principales encore en vie, adoptees ou non : s'il y en a plusieurs, on ne choisit pas (le delai de garde
     // « aucune fenetre » finira par les rendre toutes, visibles)
-    let mut mains = st.origin.iter().filter(|(w, o)| guard::main_sized(o.rect.2, o.rect.3) && unsafe { IsWindow(hw(**w)) } != 0).map(|(w, _)| *w);
+    let mut mains = st
+        .origin
+        .iter()
+        .filter(|(w, o)| guard::main_sized(o.rect.2, o.rect.3) && unsafe { IsWindow(hw(**w)) } != 0)
+        .map(|(w, _)| *w);
     let (win, None) = (mains.next()?, mains.next()) else { return None };
     let settled = st.adopted_at.get(&win).is_some_and(|t| now.saturating_duration_since(*t) >= guard::HIDDEN_SETTLE);
     let ready = settled && unsafe { GetWindow(hw(win), GW_OWNER) as isize == parent && IsWindowVisible(hw(win)) == 0 };
@@ -419,22 +437,37 @@ fn guard_tick(s: &Shared) {
             .filter(|(w, _)| unsafe { IsWindowVisible(hw(**w)) } != 0 || (st.expect_hidden && st.origin.get(*w).is_some_and(|o| guard::main_sized(o.rect.2, o.rect.3))))
             .map(|(_, r)| (now.saturating_duration_since(r.since), r.attempts))
             .max_by_key(|(since, attempts)| (*attempts >= guard::ADOPTION_MIN_ATTEMPTS, *since));
-        let watched = Watched { active: true, since_watch: st.started.map(|t| now.saturating_duration_since(t)), window_shown: current.is_some(), refused };
+        let watched = Watched {
+            active: true,
+            since_watch: st.started.map(|t| now.saturating_duration_since(t)),
+            window_shown: current.is_some(),
+            refused,
+        };
         let verdict = guard::verdict(&st.guards, &watched);
         let detail = match verdict {
             Some(FallbackReason::AdoptionFailed) => {
                 let (since, attempts) = watched.refused.unwrap_or_default();
-                format!("fenetre du jeu toujours pas possedee par le launcher apres {attempts} tentatives en {} s", since.as_secs())
+                format!(
+                    "fenetre du jeu toujours pas possedee par le launcher apres {attempts} tentatives en {} s",
+                    since.as_secs()
+                )
             }
-            Some(_) => format!("aucune fenetre de jeu affichee {} s apres le lancement", watched.since_watch.unwrap_or_default().as_secs()),
+            Some(_) => format!(
+                "aucune fenetre de jeu affichee {} s apres le lancement",
+                watched.since_watch.unwrap_or_default().as_secs()
+            ),
             None => String::new(),
         };
         // une tentative a la fois (les corrections en file sont fusionnees) : la fenetre qui attend depuis le plus longtemps
         let retry = if verdict.is_none() {
-            st.refused.iter_mut().filter(|(_, r)| now.saturating_duration_since(r.asked) >= ADOPTION_RETRY).min_by_key(|(_, r)| r.asked).map(|(w, r)| {
-                r.asked = now;
-                *w
-            })
+            st.refused
+                .iter_mut()
+                .filter(|(_, r)| now.saturating_duration_since(r.asked) >= ADOPTION_RETRY)
+                .min_by_key(|(_, r)| r.asked)
+                .map(|(w, r)| {
+                    r.asked = now;
+                    *w
+                })
         } else {
             None
         };

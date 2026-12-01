@@ -19,24 +19,30 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use core_lib::hearth::server::{diagnose_failure, log_message, InstallRequest, LineSink, ServerConfig, ServerInstaller};
+use core_lib::hearth::server::{
+    diagnose_failure, log_message, InstallRequest, LineSink, ServerConfig, ServerInstaller,
+};
 use core_lib::instance::InstanceStore;
 use core_lib::types::{
-    HearthBlocker, HearthBranch, HearthCard, HearthDetail, HearthInvite, HearthMember, HearthMemberLite, HearthOrphan, HearthProposal,
-    HearthCrash, HearthExport, HearthSettings, HearthStateKind, HearthUnclean, HearthVersion, LoaderSpec,
+    HearthBlocker, HearthBranch, HearthCard, HearthCrash, HearthDetail, HearthExport, HearthInvite, HearthMember,
+    HearthMemberLite, HearthOrphan, HearthProposal, HearthSettings, HearthStateKind, HearthUnclean, HearthVersion,
+    LoaderSpec,
 };
 use iroh::{Endpoint, EndpointAddr};
 use p2p_lib::friends_db::FriendsDb;
 use p2p_lib::hearth::lease::{
-    arbitrate_marked, claim_outcome, decide_from, fence_action, new_lease_id, Arbitration, Claim, ClaimConflict, ClaimOutcome, ClaimReply,
-    Clock, ConflictKind, Decision, FenceAction, FenceReason, FenceVerdict, HostFence, Lease, LeaseId, LeasePhase, LeaseTable, Observed,
-    OnlineMember, ProbeRound, ReleaseReason, SystemClock, CLAIM_TIMEOUT, CONFLICT_WAIT, LEASE_RENEW_INTERVAL,
+    arbitrate_marked, claim_outcome, decide_from, fence_action, new_lease_id, Arbitration, Claim, ClaimConflict,
+    ClaimOutcome, ClaimReply, Clock, ConflictKind, Decision, FenceAction, FenceReason, FenceVerdict, HostFence, Lease,
+    LeaseId, LeasePhase, LeaseTable, Observed, OnlineMember, ProbeRound, ReleaseReason, SystemClock, CLAIM_TIMEOUT,
+    CONFLICT_WAIT, LEASE_RENEW_INTERVAL,
 };
 use p2p_lib::hearth::model::{GroupId, GroupOp, GroupState, OpHash, PackPin, Proposal, Sig, SignedOp};
 use p2p_lib::hearth::outbox::{MemberReplica, Outbox, Replica};
 use p2p_lib::hearth::proto::{HearthConn, HearthDelegate, NetError};
 use p2p_lib::hearth::store::{Group, GroupKey, GroupStore};
-use p2p_lib::hearth::sync::{check_incoming, human_size, FetchOptions, GroupMembers, PublishedWorld, SyncError, WorldStore};
+use p2p_lib::hearth::sync::{
+    check_incoming, human_size, FetchOptions, GroupMembers, PublishedWorld, SyncError, WorldStore,
+};
 use p2p_lib::hearth::version::{SignedVersion, VersionGraph, VersionHeader, VersionId, VersionKind, VersionPoint};
 use p2p_lib::identity::Identity;
 use p2p_lib::presence::PeerKey;
@@ -92,7 +98,14 @@ pub struct Timings {
 
 impl Default for Timings {
     fn default() -> Self {
-        Self { checkpoint: CHECKPOINT_INTERVAL, idle_stop: IDLE_STOP, idle_poll: IDLE_POLL, round_hello: ROUND_HELLO_TIMEOUT, claim: CLAIM_TIMEOUT, broadcast: PROBE_TIMEOUT }
+        Self {
+            checkpoint: CHECKPOINT_INTERVAL,
+            idle_stop: IDLE_STOP,
+            idle_poll: IDLE_POLL,
+            round_hello: ROUND_HELLO_TIMEOUT,
+            claim: CLAIM_TIMEOUT,
+            broadcast: PROBE_TIMEOUT,
+        }
     }
 }
 
@@ -132,7 +145,8 @@ const MAX_INVITES_PER_FRIEND_PER_DAY: usize = 3;
 /// Une invitation en attente expire après 7 jours.
 const INVITE_TTL_SECS: i64 = 7 * 24 * 3600;
 /// Message des commandes refusées quand l'interrupteur est coupé.
-pub const HEARTH_DISABLED: &str = "Les serveurs de groupe sont désactivés : active « Serveurs de groupe (expérimental) » dans les Réglages.";
+pub const HEARTH_DISABLED: &str =
+    "Les serveurs de groupe sont désactivés : active « Serveurs de groupe (expérimental) » dans les Réglages.";
 /// Délai laissé au serveur d'un groupe oublié pour s'arrêter avant d'être tué.
 /// Attente maximale, avant de quitter un groupe, que ma dernière partie soit remise à un membre (une remise prend des minutes).
 pub const LEAVE_FLUSH_WAIT: Duration = Duration::from_secs(5 * 60);
@@ -150,7 +164,8 @@ const RELEASE_BROADCAST_SHUTDOWN: Duration = Duration::from_secs(8);
 /// Intervalle minimal entre deux mesures de la place prise par un groupe, hors libération et rapatriement.
 const GROUP_BYTES_EVERY: Duration = Duration::from_secs(60);
 
-pub const SHUTDOWN_ANNOUNCEMENT: &str = "L'hôte éteint son PC : la partie s'arrête. Les derniers instants peuvent ne pas être gardés.";
+pub const SHUTDOWN_ANNOUNCEMENT: &str =
+    "L'hôte éteint son PC : la partie s'arrête. Les derniers instants peuvent ne pas être gardés.";
 
 /// Comment un serveur de groupe prend fin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -347,9 +362,13 @@ impl ServerRunner for RealRunner {
                 .map_err(|_| "préparation des mods du serveur interrompue".to_string())?
                 .map_err(e)?;
             }
-            let java = core_lib::hearth::server::resolve_java(&spec.java_root, installed.java_major, spec.java_override.as_deref())
-                .await
-                .map_err(e)?;
+            let java = core_lib::hearth::server::resolve_java(
+                &spec.java_root,
+                installed.java_major,
+                spec.java_override.as_deref(),
+            )
+            .await
+            .map_err(e)?;
             let mut cfg = ServerConfig::new(spec.dir.clone(), java, spec.ram_mb);
             cfg.accept_eula = spec.accept_eula;
             cfg.on_line = Some(spec.on_line.clone());
@@ -361,14 +380,24 @@ impl ServerRunner for RealRunner {
 
 /// Ouvre le jeu du joueur sur un serveur (`--quickPlayMultiplayer` vers `127.0.0.1:port`). Remplaçable dans les tests.
 pub trait ClientLauncher: Send + Sync {
-    fn launch(&self, st: &Arc<crate::state::AppState>, instance: &str, port: u16) -> BoxFut<'static, Result<(), String>>;
+    fn launch(
+        &self,
+        st: &Arc<crate::state::AppState>,
+        instance: &str,
+        port: u16,
+    ) -> BoxFut<'static, Result<(), String>>;
 }
 
 /// Lanceur réel : la boucle de lancement du jeu (`launch_with`).
 pub struct RealLauncher;
 
 impl ClientLauncher for RealLauncher {
-    fn launch(&self, st: &Arc<crate::state::AppState>, instance: &str, port: u16) -> BoxFut<'static, Result<(), String>> {
+    fn launch(
+        &self,
+        st: &Arc<crate::state::AppState>,
+        instance: &str,
+        port: u16,
+    ) -> BoxFut<'static, Result<(), String>> {
         let (st, instance) = (st.clone(), instance.to_string());
         Box::pin(async move { st.launch_with(&instance, Some(("127.0.0.1".to_string(), port))).await })
     }
@@ -446,7 +475,11 @@ fn world_stats(world: &Path) -> Option<(i64, u64)> {
             } else if let Ok(m) = e.metadata() {
                 files += 1;
                 bytes += m.len();
-                let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+                let secs = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs() as i64);
                 newest = newest.max(secs);
             }
         }
@@ -752,10 +785,16 @@ impl From<String> for LeaveError {
 impl std::fmt::Display for LeaveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LeaveError::LastMember => f.write_str("Tu es le dernier membre de ce groupe : le quitter effacerait la seule copie du monde."),
+            LeaveError::LastMember => {
+                f.write_str("Tu es le dernier membre de ce groupe : le quitter effacerait la seule copie du monde.")
+            }
             LeaveError::Unreachable => f.write_str(&ProposeErr::Unreachable.to_string()),
-            LeaveError::OutboxPending => f.write_str("Ta dernière partie n'a pas encore été envoyée aux autres membres."),
-            LeaveError::OrphanPending => f.write_str("Une partie non publiée est gardée de côté sur ce PC : la quitter la supprimerait."),
+            LeaveError::OutboxPending => {
+                f.write_str("Ta dernière partie n'a pas encore été envoyée aux autres membres.")
+            }
+            LeaveError::OrphanPending => {
+                f.write_str("Une partie non publiée est gardée de côté sur ce PC : la quitter la supprimerait.")
+            }
             LeaveError::Other(m) => f.write_str(m),
         }
     }
@@ -822,7 +861,8 @@ impl HearthRuntime {
         let dir = root.join("hearth");
         let store = GroupStore::open(&dir).map_err(|e| e.to_string())?;
         let outbox = Arc::new(Outbox::open(dir.join("outbox")).map_err(|e| e.to_string())?);
-        let meta: Meta = std::fs::read(dir.join("meta.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let meta: Meta =
+            std::fs::read(dir.join("meta.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut groups = HashMap::new();
         for id in store.list().map_err(|e| e.to_string())? {
             match store.open_group(&id) {
@@ -944,11 +984,15 @@ impl HearthRuntime {
     }
 
     pub fn world(&self) -> Result<&WorldStore, String> {
-        self.world.get().ok_or_else(|| "le réseau entre amis est en cours de démarrage, réessayez dans un instant".to_string())
+        self.world
+            .get()
+            .ok_or_else(|| "le réseau entre amis est en cours de démarrage, réessayez dans un instant".to_string())
     }
 
     fn net(&self) -> Result<HearthNet, String> {
-        lock(&self.net).clone().ok_or_else(|| "le réseau entre amis est en cours de démarrage, réessayez dans un instant".to_string())
+        lock(&self.net)
+            .clone()
+            .ok_or_else(|| "le réseau entre amis est en cours de démarrage, réessayez dans un instant".to_string())
     }
 
     pub fn emit_json<T: Serialize>(&self, name: &str, payload: &T) {
@@ -1030,7 +1074,11 @@ impl HearthRuntime {
     }
 
     fn lite(&self, st: &GroupState, k: &PeerKey) -> HearthMemberLite {
-        HearthMemberLite { public_key: key_hex(k), name: self.name_of(k), online: *k == self.me || self.is_online(&st.id, k) }
+        HearthMemberLite {
+            public_key: key_hex(k),
+            name: self.name_of(k),
+            online: *k == self.me || self.is_online(&st.id, k),
+        }
     }
 
     /// Test : fait croire que `key` n'a pas donné signe de vie depuis `days` jours (la règle des 7 jours se joue sur
@@ -1326,7 +1374,10 @@ impl HearthRuntime {
             return;
         }
         let Some(st) = self.state(&gid) else { return };
-        if st.governance != p2p_lib::hearth::model::Governance::Creator || st.creator == self.me || !st.is_member(&self.me) {
+        if st.governance != p2p_lib::hearth::model::Governance::Creator
+            || st.creator == self.me
+            || !st.is_member(&self.me)
+        {
             return;
         }
         let now = u64::try_from(now_secs()).unwrap_or(0);
@@ -1336,7 +1387,9 @@ impl HearthRuntime {
         if st.members.iter().filter(|k| **k != st.creator).min() != Some(&self.me) {
             return;
         }
-        let open = self.with_group(&gid, |g| g.proposals().any(|p| matches!(p.op, GroupOp::SetGovernance { .. }))).unwrap_or(true);
+        let open = self
+            .with_group(&gid, |g| g.proposals().any(|p| matches!(p.op, GroupOp::SetGovernance { .. })))
+            .unwrap_or(true);
         if !open {
             let _ = self.propose(gid, GroupOp::SetGovernance { at: now }).await;
         }
@@ -1390,19 +1443,30 @@ impl HearthRuntime {
         }
         let missing = self.claim_unknown(&gid, &key, &st.heads);
         if self.with_group(&gid, |g| st.heads.iter().any(|h| !g.graph().contains(h)))? {
-            let after = self.with_group(&gid, |g| g.heads().iter().filter_map(|h| g.graph().get(h)).map(|v| v.header.number).min().unwrap_or(0))?;
+            let after = self.with_group(&gid, |g| {
+                g.heads().iter().filter_map(|h| g.graph().get(h)).map(|v| v.header.number).min().unwrap_or(0)
+            })?;
             let known = |id: &VersionId| self.with_group(&gid, |g| g.graph().contains(id)).unwrap_or(false);
-            let vs = conn.fetch_versions_reaching(&gid, after.saturating_sub(1), &st.heads, known, missing).await.map_err(|e| e.to_string())?;
+            let vs = conn
+                .fetch_versions_reaching(&gid, after.saturating_sub(1), &st.heads, known, missing)
+                .await
+                .map_err(|e| e.to_string())?;
             self.with_group(&gid, |g| g.add_versions(vs).map(|_| ()).map_err(|e| e.to_string()))??;
         }
         // Sa version = ce qu'il peut servir en entier : un en-tête sans contenu ne dit pas qu'il est « à jour ».
-        let latest = self.with_group(&gid, |g| st.announced().iter().filter_map(|h| g.graph().get(h)).map(|v| v.header.point()).max())?;
-        lock(&self.status).insert((gid, key), MemberStatus { online: true, op_seq: st.op_seq, latest, announced: st.announced().to_vec() });
+        let latest = self.with_group(&gid, |g| {
+            st.announced().iter().filter_map(|h| g.graph().get(h)).map(|v| v.header.point()).max()
+        })?;
+        lock(&self.status).insert(
+            (gid, key),
+            MemberStatus { online: true, op_seq: st.op_seq, latest, announced: st.announced().to_vec() },
+        );
         self.mark_seen(&gid, &key);
         match st.lease {
             Some(l) if l.holder == key => {
                 // Seul le titulaire annonce son propre bail : le bail d'un tiers rapporté par un membre n'est pas cru.
-                let _ = self.with_group(&gid, |g| lock(&self.leases).observe(g.state(), g.graph(), &key, l, Instant::now()));
+                let _ = self
+                    .with_group(&gid, |g| lock(&self.leases).observe(g.state(), g.graph(), &key, l, Instant::now()));
             }
             // Le membre répond et n'héberge rien : le bail qu'on gardait de lui est périmé (fin de partie dont le
             // `LeaseRelease` s'est perdu). Sans cela il expirerait en « partie mal terminée » alors qu'il est en ligne.
@@ -1429,15 +1493,22 @@ impl HearthRuntime {
     /// Les têtes de `wanted` qu'on ne connaît pas encore, et si c'est la première fois qu'on les demande à `key`
     /// (alors le rattrapage peut aller jusqu'au repli complet de [`Self::pull_from_wanting`]).
     fn claim_unknown(&self, gid: &GroupId, key: &PeerKey, wanted: &[VersionId]) -> bool {
-        let unknown: BTreeSet<VersionId> =
-            self.with_group(gid, |g| wanted.iter().filter(|h| !g.graph().contains(h)).copied().collect()).unwrap_or_default();
+        let unknown: BTreeSet<VersionId> = self
+            .with_group(gid, |g| wanted.iter().filter(|h| !g.graph().contains(h)).copied().collect())
+            .unwrap_or_default();
         lock(&self.unknown_tried).claim((*gid, *key), &unknown)
     }
 
     /// Comme [`Self::pull_from`], en visant les têtes `wanted` : le seuil de numéro de `GetVersions` vient de nos
     /// versions, alors qu'une branche basse (n° 31 à 33 quand le groupe est à la n° 50) est sous ce seuil. Avec `full`,
     /// si une tête voulue reste hors d'atteinte on redemande tous les en-têtes (voir `fetch_versions_reaching`).
-    pub async fn pull_from_wanting(self: &Arc<Self>, gid: GroupId, key: PeerKey, wanted: &[VersionId], full: bool) -> Result<(), String> {
+    pub async fn pull_from_wanting(
+        self: &Arc<Self>,
+        gid: GroupId,
+        key: PeerKey,
+        wanted: &[VersionId],
+        full: bool,
+    ) -> Result<(), String> {
         let r = self.pull_inner(gid, key, wanted, full).await;
         if r.is_err() {
             // Rien n'a abouti : la prochaine occasion retentera.
@@ -1446,14 +1517,23 @@ impl HearthRuntime {
         r
     }
 
-    async fn pull_inner(self: &Arc<Self>, gid: GroupId, key: PeerKey, wanted: &[VersionId], full: bool) -> Result<(), String> {
+    async fn pull_inner(
+        self: &Arc<Self>,
+        gid: GroupId,
+        key: PeerKey,
+        wanted: &[VersionId],
+        full: bool,
+    ) -> Result<(), String> {
         let conn = self.connect(&key).await?;
         let seq = self.with_group(&gid, |g| g.state().op_seq)?;
         let ops = conn.fetch_ops(&gid, seq).await.map_err(|e| e.to_string())?;
         self.apply_ops(gid, &ops)?;
         let after = self.with_group(&gid, |g| g.graph().iter().map(|(_, v)| v.header.number).max().unwrap_or(0))?;
         let known = |id: &VersionId| self.with_group(&gid, |g| g.graph().contains(id)).unwrap_or(false);
-        let vs = conn.fetch_versions_reaching(&gid, after.saturating_sub(1), wanted, known, full).await.map_err(|e| e.to_string())?;
+        let vs = conn
+            .fetch_versions_reaching(&gid, after.saturating_sub(1), wanted, known, full)
+            .await
+            .map_err(|e| e.to_string())?;
         self.with_group(&gid, |g| g.add_versions(vs).map(|_| ()).map_err(|e| e.to_string()))??;
         self.emit_state();
         Ok(())
@@ -1464,11 +1544,10 @@ impl HearthRuntime {
         if ops.is_empty() {
             return Ok(());
         }
-        let (before, after) = self
-            .with_group(&gid, |g| {
-                let before = g.state().clone();
-                g.append_ops(ops).map(|_| (before, g.state().clone())).map_err(|e| e.to_string())
-            })??;
+        let (before, after) = self.with_group(&gid, |g| {
+            let before = g.state().clone();
+            g.append_ops(ops).map(|_| (before, g.state().clone())).map_err(|e| e.to_string())
+        })??;
         // Qui peut signer a peut-être changé : une tête écartée jusque-là mérite un nouvel essai.
         lock(&self.unknown_tried).forget_group(&gid);
         self.after_change(&before, &after);
@@ -1526,19 +1605,35 @@ impl HearthRuntime {
     }
 
     /// Rapatrie le monde d'une version (sans l'écrire sur le disque de jeu). Sans effet s'il est déjà là.
-    pub async fn fetch_version(self: &Arc<Self>, gid: GroupId, v: &SignedVersion, prefer: Option<PeerKey>) -> Result<(), String> {
+    pub async fn fetch_version(
+        self: &Arc<Self>,
+        gid: GroupId,
+        v: &SignedVersion,
+        prefer: Option<PeerKey>,
+    ) -> Result<(), String> {
         self.fetch_version_as(gid, v, prefer, false).await
     }
 
     /// Comme [`HearthRuntime::fetch_version`], pour une action explicite de la personne (Jouer) : une version dont la
     /// taille dépasse le seuil de croissance, déjà signalée par un premier refus, est alors téléchargée. L'espace
     /// disque, lui, n'est jamais contourné.
-    pub async fn fetch_version_user(self: &Arc<Self>, gid: GroupId, v: &SignedVersion, prefer: Option<PeerKey>) -> Result<(), String> {
+    pub async fn fetch_version_user(
+        self: &Arc<Self>,
+        gid: GroupId,
+        v: &SignedVersion,
+        prefer: Option<PeerKey>,
+    ) -> Result<(), String> {
         let confirmed = lock(&self.oversize).contains(&v.id());
         self.fetch_version_as(gid, v, prefer, confirmed).await
     }
 
-    async fn fetch_version_as(self: &Arc<Self>, gid: GroupId, v: &SignedVersion, prefer: Option<PeerKey>, confirmed: bool) -> Result<(), String> {
+    async fn fetch_version_as(
+        self: &Arc<Self>,
+        gid: GroupId,
+        v: &SignedVersion,
+        prefer: Option<PeerKey>,
+        confirmed: bool,
+    ) -> Result<(), String> {
         let coll = v.header.collection;
         if lock(&self.complete).contains(&coll) {
             return Ok(());
@@ -1625,8 +1720,9 @@ impl HearthRuntime {
     async fn scan_complete(self: &Arc<Self>) {
         let Ok(world) = self.world() else { return };
         for gid in self.group_ids() {
-            let colls: Vec<[u8; 32]> =
-                self.with_group(&gid, |g| g.graph().iter().map(|(_, v)| v.header.collection).collect()).unwrap_or_default();
+            let colls: Vec<[u8; 32]> = self
+                .with_group(&gid, |g| g.graph().iter().map(|(_, v)| v.header.collection).collect())
+                .unwrap_or_default();
             for c in colls {
                 if world.is_complete(&c).await {
                     lock(&self.complete).insert(c);
@@ -1865,7 +1961,8 @@ impl HearthRuntime {
     pub async fn resolve_fork(self: &Arc<Self>, gid: GroupId, keep: VersionId) -> Result<(), String> {
         let kept = self.version(&gid, &keep).ok_or("version introuvable")?;
         // Les têtes encore en jeu : celles qu'une résolution précédente a absorbées ne reçoivent pas de nouvelle `Restore`.
-        let open: Vec<SignedVersion> = self.with_group(&gid, |g| g.graph().open_heads(g.state()).into_iter().cloned().collect())?;
+        let open: Vec<SignedVersion> =
+            self.with_group(&gid, |g| g.graph().open_heads(g.state()).into_iter().cloned().collect())?;
         if !open.iter().any(|h| h.header.collection == kept.header.collection) {
             return Err("cette version n'est pas l'une des deux en jeu".into());
         }
@@ -1900,7 +1997,8 @@ impl HearthRuntime {
         }
         let mut keep: HashSet<[u8; 32]> = self.outbox.pinned_collections().into_iter().map(|(_, c)| c).collect();
         keep.extend(lock(&self.gc_hold).keys().copied());
-        let all: Vec<SignedVersion> = self.with_group(&gid, |g| g.graph().iter().map(|(_, v)| v.clone()).collect()).unwrap_or_default();
+        let all: Vec<SignedVersion> =
+            self.with_group(&gid, |g| g.graph().iter().map(|(_, v)| v.clone()).collect()).unwrap_or_default();
         let mut keep_ids: HashSet<VersionId> = HashSet::new();
         for h in self.heads_of(&gid).unwrap_or_default() {
             keep_ids.insert(h.id());
@@ -2014,14 +2112,22 @@ impl HearthDelegate for HearthRuntime {
         lock(&self.oversize).contains(version).then(|| "oversize".to_string())
     }
 
-    fn on_status(&self, from: PeerKey, group: &GroupId, op_seq: u64, heads: &[VersionId], complete_heads: Option<&[VersionId]>) {
+    fn on_status(
+        &self,
+        from: PeerKey,
+        group: &GroupId,
+        op_seq: u64,
+        heads: &[VersionId],
+        complete_heads: Option<&[VersionId]>,
+    ) {
         // Sa version : ce qu'il peut servir en entier (un nœud ancien qui ne le dit pas : ses têtes).
         let announced = complete_heads.unwrap_or(heads);
         let latest = self
             .with_group(group, |g| announced.iter().filter_map(|h| g.graph().get(h)).map(|v| v.header.point()).max())
             .ok()
             .flatten();
-        lock(&self.status).insert((*group, from), MemberStatus { online: true, op_seq, latest, announced: announced.to_vec() });
+        lock(&self.status)
+            .insert((*group, from), MemberStatus { online: true, op_seq, latest, announced: announced.to_vec() });
         self.mark_seen(group, &from);
         let mine = self.with_group(group, |g| g.state().op_seq).unwrap_or(0);
         // Une tête inconnue ne relance le rattrapage qu'une fois par pair (sinon chaque `Hello` le relancerait sans fin
@@ -2061,7 +2167,9 @@ impl HearthDelegate for HearthRuntime {
             // Le bail adverse est renouvelé toutes les quelques secondes : `fenced` garantit une seule fin de partie.
             if let Some(host) = self.active(&gid).filter(|a| a.players() == 0) {
                 if self.arbitrate_now(&gid).is_some() && !host.fenced.swap(true, Ordering::SeqCst) {
-                    tracing::warn!("un autre bail l'emporte sur celui du groupe {gid} : ce serveur s'arrête et publie sa session");
+                    tracing::warn!(
+                        "un autre bail l'emporte sur celui du groupe {gid} : ce serveur s'arrête et publie sa session"
+                    );
                     let rt = self.arc();
                     // Tâche détachée : la fin de partie dure jusqu'à l'arrêt du serveur et la publication.
                     spawn(async move { rt.yield_hosting(host).await });
@@ -2083,7 +2191,8 @@ impl HearthDelegate for HearthRuntime {
                 base_number: mine.base_number,
             }));
         }
-        self.with_group(&gid, |g| lock(&self.leases).claim(g.state(), g.graph(), &from, &claim, Instant::now()))?.map_err(|e| e.to_string())
+        self.with_group(&gid, |g| lock(&self.leases).claim(g.state(), g.graph(), &from, &claim, Instant::now()))?
+            .map_err(|e| e.to_string())
     }
 
     fn on_lease_release(
@@ -2107,7 +2216,11 @@ impl HearthDelegate for HearthRuntime {
             if last_seq > 0 && holder == from && self.active(&gid).is_none() {
                 self.emit_json(
                     "hearth://handover",
-                    &core_lib::types::HearthHandover { group_id: gid.to_hex(), name: st.name.clone(), from_name: self.name_of(&from) },
+                    &core_lib::types::HearthHandover {
+                        group_id: gid.to_hex(),
+                        name: st.name.clone(),
+                        from_name: self.name_of(&from),
+                    },
                 );
             }
         }
@@ -2264,7 +2377,13 @@ impl HearthRuntime {
     }
 
     /// Crée le groupe (opération `Create` signée, clé de groupe aléatoire) et prévoit les invitations.
-    pub fn create_group(self: &Arc<Self>, name: &str, pack: PackPin, others: &[PeerKey], instance_id: &str) -> Result<GroupId, String> {
+    pub fn create_group(
+        self: &Arc<Self>,
+        name: &str,
+        pack: PackPin,
+        others: &[PeerKey],
+        instance_id: &str,
+    ) -> Result<GroupId, String> {
         let gid = GroupId::random();
         let set: BTreeSet<PeerKey> = others.iter().copied().collect();
         let op = SignedOp::create(&*self.identity, gid, name, pack, &set).map_err(|e| e.to_string())?;
@@ -2303,7 +2422,12 @@ impl HearthRuntime {
 
     /// Versions de ce groupe encore en file d'envoi (une remise réussie à un membre retire l'entrée).
     fn group_pending(&self, gid: &GroupId) -> Vec<(VersionId, u32, bool)> {
-        self.outbox.pending().iter().filter(|e| e.group_id() == *gid).map(|e| (e.id(), e.attempts, e.failed.is_some())).collect()
+        self.outbox
+            .pending()
+            .iter()
+            .filter(|e| e.group_id() == *gid)
+            .map(|e| (e.id(), e.attempts, e.failed.is_some()))
+            .collect()
     }
 
     /// Une version en file de ce groupe ne peut pas atteindre son quorum (`min(2, autres membres)` accusés), même avec
@@ -2393,9 +2517,8 @@ impl HearthRuntime {
 
     /// Partie synchrone : retire l'état du groupe de la mémoire et rend ce qu'il reste à nettoyer.
     fn forget_now(&self, gid: &GroupId) -> ForgetTail {
-        let collections: HashSet<[u8; 32]> = self
-            .with_group(gid, |g| g.graph().iter().map(|(_, v)| v.header.collection).collect())
-            .unwrap_or_default();
+        let collections: HashSet<[u8; 32]> =
+            self.with_group(gid, |g| g.graph().iter().map(|(_, v)| v.header.collection).collect()).unwrap_or_default();
         let host = lock(&self.active).remove(gid);
         if let Some(h) = &host {
             h.stopping.store(true, Ordering::SeqCst);
@@ -2499,7 +2622,12 @@ impl HearthRuntime {
 
     /// Propose un nouveau modpack pour le groupe. L'instance `instance_id` ne devient l'instance liée qu'une fois
     /// l'opération `PackUpdate` appliquée (tout de suite si ma voix suffit, sinon au vote qui atteint le quota).
-    pub async fn propose_pack_update(self: &Arc<Self>, gid: GroupId, pack: PackPin, instance_id: &str) -> Result<(), String> {
+    pub async fn propose_pack_update(
+        self: &Arc<Self>,
+        gid: GroupId,
+        pack: PackPin,
+        instance_id: &str,
+    ) -> Result<(), String> {
         let hash = pack.manifest_hash.clone();
         self.update_meta(&gid, |m| m.pending_pack = Some((hash.clone(), instance_id.to_string())));
         let r = self.propose(gid, GroupOp::PackUpdate { pack }).await;
@@ -2520,7 +2648,9 @@ impl HearthRuntime {
             // Le créateur écarté est revenu : on ne lui prend pas la main (il peut aussi la céder lui-même).
             let creator = self.state(gid).map(|s| s.creator);
             return match creator {
-                Some(c) if c != self.me && self.is_online(gid, &c) => Err(format!("{} est de retour : le groupe n'a plus à décider sans lui.", self.name_of(&c))),
+                Some(c) if c != self.me && self.is_online(gid, &c) => {
+                    Err(format!("{} est de retour : le groupe n'a plus à décider sans lui.", self.name_of(&c)))
+                }
                 _ => Ok(()),
             };
         }
@@ -2535,7 +2665,10 @@ impl HearthRuntime {
             return Err(format!("{name} a donné signe de vie il y a moins de {CONTINUE_AFTER_DAYS} jours : on ne continue pas sans lui."));
         }
         if i64::try_from(*at).map_or(true, |a| a > now + 86_400) {
-            return Err("la date de décision de cette proposition est dans le futur : l'horloge de son auteur est fausse".into());
+            return Err(
+                "la date de décision de cette proposition est dans le futur : l'horloge de son auteur est fausse"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -2571,17 +2704,18 @@ impl HearthRuntime {
 
     /// La proposition a son quota de voix : elle devient une opération de la chaîne.
     async fn finalize(self: &Arc<Self>, gid: GroupId, id: OpHash) -> Result<(), String> {
-        let (op, before, after) = self.with_group(&gid, |g| {
-            let before = g.state().clone();
-            let op = match g.finalize(&id) {
-                Ok(op) => op,
-                // Un autre chemin (vote reçu en même temps) l'a déjà finalisée.
-                Err(p2p_lib::hearth::store::StoreError::UnknownProposal) => return Ok(None),
-                Err(e) => return Err(e.to_string()),
-            };
-            Ok::<_, String>(Some((op, before, g.state().clone())))
-        })??
-        .map_or((None, None, None), |(o, b, a)| (Some(o), Some(b), Some(a)));
+        let (op, before, after) = self
+            .with_group(&gid, |g| {
+                let before = g.state().clone();
+                let op = match g.finalize(&id) {
+                    Ok(op) => op,
+                    // Un autre chemin (vote reçu en même temps) l'a déjà finalisée.
+                    Err(p2p_lib::hearth::store::StoreError::UnknownProposal) => return Ok(None),
+                    Err(e) => return Err(e.to_string()),
+                };
+                Ok::<_, String>(Some((op, before, g.state().clone())))
+            })??
+            .map_or((None, None, None), |(o, b, a)| (Some(o), Some(b), Some(a)));
         let (Some(op), Some(before), Some(after)) = (op, before, after) else { return Ok(()) };
         self.after_change(&before, &after);
         match &op.op {
@@ -2663,6 +2797,11 @@ impl HearthRuntime {
         self.decision_for(gid, &round)
     }
 
+    /// Membre dont la partie s'est mal terminée (bail expiré sans fin propre), s'il y en a un : nommé quand on héberge seul.
+    pub fn unclean_holder(&self, gid: &GroupId) -> Option<PeerKey> {
+        lock(&self.leases).unclean(gid, Instant::now()).into_iter().map(|l| l.holder).find(|h| *h != self.me)
+    }
+
     /// La décision du bouton Jouer d'après une ronde de sondage qui vient d'avoir lieu ([`HearthRuntime::probe_round`]) :
     /// les réponses et les injoignables, jamais le cache seul.
     pub fn decision_for(&self, gid: &GroupId, round: &ProbeRound) -> Option<Decision> {
@@ -2686,7 +2825,13 @@ impl HearthRuntime {
     }
 
     /// Bail signé d'une nouvelle partie (`lease_id` imposé), à l'époque courante du groupe.
-    fn new_signed_lease(&self, gid: GroupId, phase: LeasePhase, base: Option<(VersionId, u64)>, lease_id: LeaseId) -> Lease {
+    fn new_signed_lease(
+        &self,
+        gid: GroupId,
+        phase: LeasePhase,
+        base: Option<(VersionId, u64)>,
+        lease_id: LeaseId,
+    ) -> Lease {
         let l = match phase {
             LeasePhase::Starting => Lease::starting(gid, self.me, base),
             LeasePhase::Ready => Lease::new(gid, self.me, base),
@@ -2714,7 +2859,10 @@ impl HearthRuntime {
     /// L'heure de début de la partie est conservée d'une écriture à l'autre.
     fn write_session_marker(&self, gid: &GroupId, base: Option<(VersionId, u64)>) -> std::io::Result<()> {
         let path = self.session_marker_path(gid);
-        let started_at = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<SessionMarker>(&b).ok()).map_or_else(now_secs, |m| m.started_at);
+        let started_at = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<SessionMarker>(&b).ok())
+            .map_or_else(now_secs, |m| m.started_at);
         let m = SessionMarker { base: base.map(|b| b.0.to_hex()), base_number: base.map(|b| b.1), started_at };
         write_atomic(&path, &serde_json::to_vec(&m).unwrap_or_default())
     }
@@ -2741,7 +2889,8 @@ impl HearthRuntime {
             return Ok(false);
         }
         // Un marqueur illisible reste un marqueur : on ne sait pas de quelle version la partie est partie, c'est tout.
-        let marker: SessionMarker = std::fs::read(&marker_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let marker: SessionMarker =
+            std::fs::read(&marker_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let world = dir.join("world");
         let w = world.clone();
         let stats = tokio::task::spawn_blocking(move || world_stats(&w)).await.map_err(|e| e.to_string())?;
@@ -2798,7 +2947,10 @@ impl HearthRuntime {
     }
 
     fn orphan_record(&self, gid: &GroupId, id: &str) -> Result<OrphanRecord, String> {
-        self.live_orphans(gid).into_iter().find(|o| o.id == id).ok_or_else(|| "cette partie n'existe plus sur ce PC".to_string())
+        self.live_orphans(gid)
+            .into_iter()
+            .find(|o| o.id == id)
+            .ok_or_else(|| "cette partie n'existe plus sur ce PC".to_string())
     }
 
     /// Ce qu'il faut pour afficher les fins de partie de ce groupe (la plus récente d'abord). Lit le disque (taille).
@@ -2828,15 +2980,19 @@ impl HearthRuntime {
             return Err("arrête le serveur avant de publier cette partie".into());
         }
         let rec = self.orphan_record(&gid, id)?;
-        let parent = match rec.base.as_deref().and_then(VersionId::from_hex).and_then(|b| self.version(&gid, &b)) {
-            Some(b) => Some((b.id(), b.header.number)),
-            // Sa version de départ n'est plus connue : on repart de la tête.
-            None => match self.heads_of(&gid).unwrap_or_default().as_slice() {
-                [] => None,
-                [h] => Some((h.id(), h.header.number)),
-                _ => return Err("Deux versions du monde existent : choisis d'abord laquelle garder, puis publie cette partie.".into()),
-            },
-        };
+        let parent =
+            match rec.base.as_deref().and_then(VersionId::from_hex).and_then(|b| self.version(&gid, &b)) {
+                Some(b) => Some((b.id(), b.header.number)),
+                // Sa version de départ n'est plus connue : on repart de la tête.
+                None => match self.heads_of(&gid).unwrap_or_default().as_slice() {
+                    [] => None,
+                    [h] => Some((h.id(), h.header.number)),
+                    _ => return Err(
+                        "Deux versions du monde existent : choisis d'abord laquelle garder, puis publie cette partie."
+                            .into(),
+                    ),
+                },
+            };
         let world = self.server_dir(&gid).join("orphans").join(&rec.id).join("world");
         let v = self.publish_version(gid, &world, VersionKind::Session, parent, rec.played_secs).await?;
         self.remove_orphan(&gid, &rec)?;
@@ -2874,7 +3030,11 @@ impl HearthRuntime {
         if let Err(e) = self.fetch_version_user(gid, h, None).await {
             // Le contenu de la tête n'est chez personne de joignable (par exemple son auteur s'est éteint avant l'envoi) :
             // l'écran propose d'attendre ou de repartir de la dernière version complète.
-            return Err(if self.is_unserved_after_probe(&gid, h, &e).await { self.head_unavailable_error(&gid, h) } else { e });
+            return Err(if self.is_unserved_after_probe(&gid, h, &e).await {
+                self.head_unavailable_error(&gid, h)
+            } else {
+                e
+            });
         }
         let world = self.world()?;
         world.materialize(&h.header.collection, &dest).await.map_err(|e| e.to_string())?;
@@ -2903,7 +3063,10 @@ impl HearthRuntime {
             Some(id) => {
                 let v = self.version(&gid, &id).ok_or("cette version n'existe plus")?;
                 if !self.world_complete_now(&v).await {
-                    return Err(format!("Le contenu de la version {} n'est plus sur ce PC : elle ne peut pas être exportée.", v.header.number));
+                    return Err(format!(
+                        "Le contenu de la version {} n'est plus sur ce PC : elle ne peut pas être exportée.",
+                        v.header.number
+                    ));
                 }
                 (v, false)
             }
@@ -2915,7 +3078,9 @@ impl HearthRuntime {
                 if self.world_complete_now(&head).await {
                     (head, false)
                 } else {
-                    let prev = self.complete_head(&gid).ok_or("aucune version de ce monde n'est complète sur ce PC : il faut d'abord la recevoir")?;
+                    let prev = self
+                        .complete_head(&gid)
+                        .ok_or("aucune version de ce monde n'est complète sur ce PC : il faut d'abord la recevoir")?;
                     (prev, true)
                 }
             }
@@ -2937,11 +3102,15 @@ impl HearthRuntime {
         }
         // Le monde s'écrit dans un dossier caché voisin, puis prend son nom d'un coup : la liste des mondes du jeu ne voit
         // jamais un export à moitié écrit, et un monde existant n'est jamais remplacé (le renommage échoue s'il existe).
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
         let tmp = saves_dir.join(format!(".cubelink-export-{nonce:x}"));
         let done = async {
             world.materialize(&v.header.collection, &tmp).await.map_err(|e| e.to_string())?;
-            let (t, name, uuid) = (tmp.clone(), world_name.clone(), player_uuid.as_deref().and_then(core_lib::hearth::nbt::dashed_uuid));
+            let (t, name, uuid) =
+                (tmp.clone(), world_name.clone(), player_uuid.as_deref().and_then(core_lib::hearth::nbt::dashed_uuid));
             let prepared = tokio::task::spawn_blocking(move || {
                 // Le marqueur Hearth ferait refuser ce monde au partage solo (§ 6.4) : l'export est un monde ordinaire.
                 let _ = std::fs::remove_file(t.join("cubelink-hearth.json"));
@@ -2955,7 +3124,9 @@ impl HearthRuntime {
         }
         .await;
         match done {
-            Ok(p) => Ok(HearthExport { world_name, version_number: v.header.number, fallback, has_player: p.has_player }),
+            Ok(p) => {
+                Ok(HearthExport { world_name, version_number: v.header.number, fallback, has_player: p.has_player })
+            }
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&tmp);
                 Err(e)
@@ -2971,7 +3142,11 @@ impl HearthRuntime {
         base: Option<(VersionId, u64)>,
     ) -> Result<Arc<ActiveHost>, String> {
         if let Some(a) = self.any_active() {
-            return Err(if a.group == gid { "le serveur de ce groupe tourne déjà".into() } else { "un autre serveur de groupe tourne déjà sur ce PC".to_string() });
+            return Err(if a.group == gid {
+                "le serveur de ce groupe tourne déjà".into()
+            } else {
+                "un autre serveur de groupe tourne déjà sur ce PC".to_string()
+            });
         }
         let players: Arc<Mutex<BTreeSet<String>>> = Arc::default();
         let ever_joined = Arc::new(AtomicBool::new(false));
@@ -3136,8 +3311,9 @@ impl HearthRuntime {
     /// Un concurrent a la main : on cède. Le verrou du claim tombe ici et chez les témoins.
     async fn cede_claim(self: &Arc<Self>, gid: GroupId, lease_id: LeaseId) {
         lock(&self.leases).unlock_claim(&gid, &lease_id);
-        let visit: Visit =
-            Arc::new(move |c| Box::pin(async move { c.release_lease(&gid, lease_id, 0, ReleaseReason::Handover, None).await }));
+        let visit: Visit = Arc::new(move |c| {
+            Box::pin(async move { c.release_lease(&gid, lease_id, 0, ReleaseReason::Handover, None).await })
+        });
         self.broadcast(gid, true, visit).await;
     }
 
@@ -3150,7 +3326,11 @@ impl HearthRuntime {
     /// 2. **Annonce** d'un bail `Starting` aux membres en ligne dès qu'on a choisi d'héberger (l'installation et le démarrage
     ///    d'un gros pack prennent des minutes), attente d'une contre-annonce, puis renouvellement tant que le serveur n'est
     ///    pas prêt.
-    pub async fn begin_starting(self: &Arc<Self>, gid: GroupId, base: Option<(VersionId, u64)>) -> Result<Begin, String> {
+    pub async fn begin_starting(
+        self: &Arc<Self>,
+        gid: GroupId,
+        base: Option<(VersionId, u64)>,
+    ) -> Result<Begin, String> {
         let confirmed = self.take_confirmation(&gid);
         let lease = self.new_signed_lease(gid, LeasePhase::Starting, base, new_lease_id());
         let claim = Claim::of(&lease);
@@ -3262,7 +3442,9 @@ impl HearthRuntime {
                 tracing::warn!("groupe {gid} : écart de {skew_secs} s entre les horloges depuis le dernier renouvellement (veille ?) : bail non renouvelé");
             }
             FenceReason::Stale { elapsed_secs } => {
-                tracing::warn!("groupe {gid} : {elapsed_secs} s depuis le dernier renouvellement du bail : bail non renouvelé");
+                tracing::warn!(
+                    "groupe {gid} : {elapsed_secs} s depuis le dernier renouvellement du bail : bail non renouvelé"
+                );
             }
         }
     }
@@ -3325,8 +3507,9 @@ impl HearthRuntime {
         let Some(entry) = self.take_starting_entry(&gid) else { return };
         let l = lock(&entry.lease).clone();
         lock(&self.leases).unlock_claim(&gid, &l.lease_id);
-        let visit: Visit =
-            Arc::new(move |c| Box::pin(async move { c.release_lease(&gid, l.lease_id, l.seq, ReleaseReason::Handover, None).await }));
+        let visit: Visit = Arc::new(move |c| {
+            Box::pin(async move { c.release_lease(&gid, l.lease_id, l.seq, ReleaseReason::Handover, None).await })
+        });
         self.broadcast(gid, true, visit).await;
         self.emit_state();
     }
@@ -3360,7 +3543,12 @@ impl HearthRuntime {
             match phase {
                 Some(LeasePhase::Ready) => return Ok(()),
                 Some(LeasePhase::Starting) if Instant::now() < deadline => {}
-                _ => return Err(format!("La partie de {} ne s'est pas lancée : réessaie dans un instant.", self.name_of(holder))),
+                _ => {
+                    return Err(format!(
+                        "La partie de {} ne s'est pas lancée : réessaie dans un instant.",
+                        self.name_of(holder)
+                    ))
+                }
             }
             tokio::time::sleep(START_WAIT_POLL).await;
         }
@@ -3411,7 +3599,11 @@ impl HearthRuntime {
                 }
                 let since = *idle_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= t.idle_stop {
-                    tracing::info!("serveur du groupe {} arrêté : aucun joueur depuis {} min", h.group, t.idle_stop.as_secs() / 60);
+                    tracing::info!(
+                        "serveur du groupe {} arrêté : aucun joueur depuis {} min",
+                        h.group,
+                        t.idle_stop.as_secs() / 60
+                    );
                     // Tâche détachée, comme `watch` : la fin de partie abandonne les tâches de l'hôte, dont celle-ci.
                     let (rt, gid) = (rt.clone(), h.group);
                     spawn(async move { rt.idle_stop(gid).await });
@@ -3427,7 +3619,10 @@ impl HearthRuntime {
                 // fini proprement (un `/stop` tapé dans sa console), son monde est complet et se publie comme une fin normale.
                 if code != 0 {
                     let mod_hint = diagnose_failure(&h.server.recent_lines(CRASH_TAIL_LINES));
-                    tracing::warn!("le serveur du groupe {} a planté (code {code}, mod probable : {mod_hint:?})", h.group);
+                    tracing::warn!(
+                        "le serveur du groupe {} a planté (code {code}, mod probable : {mod_hint:?})",
+                        h.group
+                    );
                     *lock(&h.crashed) = Some(CrashInfo { code, mod_hint });
                 } else {
                     tracing::warn!("le serveur du groupe {} s'est arrêté seul", h.group);
@@ -3565,8 +3760,9 @@ impl HearthRuntime {
             self.clear_session_marker(&gid);
         }
         let l = lock(&host.lease).clone();
-        let visit: Visit =
-            Arc::new(move |c| Box::pin(async move { c.release_lease(&gid, l.lease_id, l.seq, ReleaseReason::Handover, None).await }));
+        let visit: Visit = Arc::new(move |c| {
+            Box::pin(async move { c.release_lease(&gid, l.lease_id, l.seq, ReleaseReason::Handover, None).await })
+        });
         self.broadcast(gid, true, visit).await;
         self.access.close_group(&gid);
         self.emit_state();
@@ -3598,7 +3794,11 @@ impl HearthRuntime {
     /// publication (le marqueur de session reste, sauf si personne n'est jamais entré), `LeaseRelease { Shutdown }` portant
     /// le dernier point de reprise, envoi borné, pas de ramasse-miettes. Un plantage garde la priorité (monde mis de côté,
     /// raison `Crashed`).
-    pub async fn finish_hosting_with(self: &Arc<Self>, gid: GroupId, mode: StopMode) -> Result<Option<SignedVersion>, String> {
+    pub async fn finish_hosting_with(
+        self: &Arc<Self>,
+        gid: GroupId,
+        mode: StopMode,
+    ) -> Result<Option<SignedVersion>, String> {
         let host = lock(&self.active).remove(&gid).ok_or("aucun serveur n'est lancé pour ce groupe")?;
         host.stopping.store(true, Ordering::SeqCst);
         for t in std::mem::take(&mut *lock(&host.tasks)) {
@@ -3700,7 +3900,10 @@ impl HearthRuntime {
             }
         }
         let found = std::fs::read_dir(&mods)
-            .map(|rd| rd.filter_map(Result::ok).any(|e| core_lib::hearth::netguard::is_voice_chat_file(&e.file_name().to_string_lossy())))
+            .map(|rd| {
+                rd.filter_map(Result::ok)
+                    .any(|e| core_lib::hearth::netguard::is_voice_chat_file(&e.file_name().to_string_lossy()))
+            })
             .unwrap_or(false);
         cache.insert(instance_id.to_string(), (stamp, found));
         found
@@ -3782,20 +3985,20 @@ impl HearthRuntime {
                     card.unclean = Some(HearthUnclean { holder: self.lite(&st, &holder), checkpoint_at: at });
                 }
                 Some(Decision::Blocked) => card.state = HearthStateKind::Blocked,
-                Some(Decision::Sync(_)) => {
-                    card.state = HearthStateKind::Syncing;
-                    card.progress = Some(0);
-                }
-                Some(Decision::Host) | None => {}
+                // Un membre a une version plus récente : la synchro de fond (`sync_heads`) la rapatrie, et l'état passe à
+                // Syncing avec une vraie progression ; d'ici là, rien ne se télécharge.
+                Some(Decision::Sync(_)) | Some(Decision::Host) | None => {}
             }
         }
         if let (HearthStateKind::PackMissing, Some(Decision::Join(h))) = (card.state, decision) {
             card.host = holder_of(&h);
         }
         if matches!(card.state, HearthStateKind::Idle | HearthStateKind::PackMissing) {
-            card.crash = lock(&self.crashes)
-                .get(gid)
-                .map(|(k, hint)| HearthCrash { host: self.lite(&st, k), mine: *k == self.me, mod_hint: hint.clone() });
+            card.crash = lock(&self.crashes).get(gid).map(|(k, hint)| HearthCrash {
+                host: self.lite(&st, k),
+                mine: *k == self.me,
+                mod_hint: hint.clone(),
+            });
         }
         Some(card)
     }
@@ -3804,18 +4007,15 @@ impl HearthRuntime {
     pub fn detail(&self, gid: &GroupId) -> Result<HearthDetail, String> {
         let st = self.require_state(gid)?;
         let card = self.card(gid).ok_or("ce groupe n'existe plus")?;
-        let (graph, proposals) = self.with_group(gid, |g| (g.graph().clone(), g.proposals().cloned().collect::<Vec<_>>()))?;
+        let (graph, proposals) =
+            self.with_group(gid, |g| (g.graph().clone(), g.proposals().cloned().collect::<Vec<_>>()))?;
         let heads = effective_heads(&graph, &st);
         let head = (heads.len() == 1).then(|| heads[0].clone());
         // La version la plus avancée qui existe (en-tête connu) et celle dont j'ai le monde en entier : un en-tête sans
         // contenu ne me met pas « à jour ».
         let newest = graph.latest_by_number(&st).map(|v| v.header.point());
-        let my_latest = self
-            .complete_heads_of(gid)
-            .iter()
-            .filter_map(|id| graph.get(id))
-            .map(|v| v.header.point())
-            .max();
+        let my_latest =
+            self.complete_heads_of(gid).iter().filter_map(|id| graph.get(id)).map(|v| v.header.point()).max();
         let now = now_secs();
         let meta = self.meta_of(gid);
         let unseen = |k: &PeerKey| -> Option<u32> {
@@ -3850,7 +4050,8 @@ impl HearthRuntime {
                 }
             })
             .collect();
-        let mainline: HashSet<VersionId> = head.as_ref().map(|h| graph.ancestry(&h.id()).into_iter().collect()).unwrap_or_default();
+        let mainline: HashSet<VersionId> =
+            head.as_ref().map(|h| graph.ancestry(&h.id()).into_iter().collect()).unwrap_or_default();
         let head_ids: HashSet<VersionId> = heads.iter().map(SignedVersion::id).collect();
         let complete = lock(&self.complete).clone();
         let mut versions: Vec<HearthVersion> = graph
@@ -3928,7 +4129,16 @@ impl HearthRuntime {
             outbox_failed: self.outbox_failed_text(gid),
             instance_name: self.instance_of(gid).and_then(|i| self.instances.get(&i).ok()).map(|i| i.name),
         };
-        Ok(HearthDetail { card, members, versions, proposals, blocker, fork, orphans: self.orphans_view(gid), settings })
+        Ok(HearthDetail {
+            card,
+            members,
+            versions,
+            proposals,
+            blocker,
+            fork,
+            orphans: self.orphans_view(gid),
+            settings,
+        })
     }
 
     /// Phrase affichable sur la version de ce groupe que les amis ont refusée pour de bon (file d'envoi, état `failed`).
@@ -3996,7 +4206,9 @@ impl HearthRuntime {
         }
         // Une proposition identique existe déjà : on vote pour elle.
         let existing = self.with_group(&gid, |g| {
-            g.proposals().find(|p| matches!(&p.op, GroupOp::ContinueWithout { absent: a, .. } if *a == absent)).map(Proposal::id)
+            g.proposals()
+                .find(|p| matches!(&p.op, GroupOp::ContinueWithout { absent: a, .. } if *a == absent))
+                .map(Proposal::id)
         })?;
         if let Some(id) = existing {
             return self.vote(gid, id).await;
@@ -4013,7 +4225,12 @@ impl HearthRuntime {
             .ok_or("aucune version complète sur ce PC pour repartir : le monde n'a pas encore été récupéré ici")?
             .id();
         // Dernier signe de vie de l'absent tel que nous le connaissons ; sans cela, rien n'atteste son absence.
-        let seen = self.meta_of(&gid).seen.get(&key_hex(&absent)).copied().ok_or("on ne sait pas depuis quand ce membre est absent")?;
+        let seen = self
+            .meta_of(&gid)
+            .seen
+            .get(&key_hex(&absent))
+            .copied()
+            .ok_or("on ne sait pas depuis quand ce membre est absent")?;
         let (absent_since, at) = (u64::try_from(seen).unwrap_or(0), u64::try_from(now_secs()).unwrap_or(0));
         self.propose(gid, GroupOp::ContinueWithout { absent, base_version: base, absent_since, at }).await
     }
@@ -4052,119 +4269,16 @@ fn dir_size(root: &Path) -> u64 {
 
 /// Nom du dossier d'un export : le nom du groupe sans caractère interdit dans un nom de dossier, suivi de « (export du groupe) ».
 fn export_folder_base(group: &str) -> String {
-    let clean: String = group.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    let clean: String =
+        group.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
     let clean: String = clean.trim().trim_end_matches('.').chars().take(60).collect();
     let clean = clean.trim();
-    if clean.is_empty() { "Monde du groupe (export du groupe)".to_string() } else { format!("{clean} (export du groupe)") }
+    if clean.is_empty() {
+        "Monde du groupe (export du groupe)".to_string()
+    } else {
+        format!("{clean} (export du groupe)")
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn raison_de_fin_de_partie_plantage_et_suspend_gardent_la_priorite() {
-        let crash = CrashInfo { code: 1, mod_hint: Some("Sodium".into()) };
-        for mode in [StopMode::Normal, StopMode::Shutdown] {
-            assert_eq!(release_reason(true, None, mode), ReleaseReason::Suspend);
-            assert_eq!(release_reason(true, Some(&crash), mode), ReleaseReason::Suspend);
-            assert_eq!(release_reason(false, Some(&crash), mode), ReleaseReason::Crashed { mod_hint: Some("Sodium".into()) });
-        }
-        assert_eq!(release_reason(false, None, StopMode::Normal), ReleaseReason::Stopped);
-        assert_eq!(release_reason(false, None, StopMode::Shutdown), ReleaseReason::Shutdown);
-    }
-
-    #[test]
-    fn world_stats_compte_les_fichiers_et_ignore_un_dossier_vide() {
-        let d = tempfile::tempdir().unwrap();
-        assert_eq!(world_stats(&d.path().join("absent")), None);
-        std::fs::create_dir_all(d.path().join("w/region")).unwrap();
-        assert_eq!(world_stats(&d.path().join("w")), None, "des dossiers vides ne sont pas un monde");
-        std::fs::write(d.path().join("w/level.dat"), b"abc").unwrap();
-        std::fs::write(d.path().join("w/region/r.0.0.mca"), b"12345").unwrap();
-        let (newest, bytes) = world_stats(&d.path().join("w")).unwrap();
-        assert_eq!(bytes, 8);
-        assert!(newest > 1_600_000_000);
-    }
-
-    #[test]
-    fn un_marqueur_de_session_ancien_ou_incomplet_se_lit_quand_meme() {
-        let m: SessionMarker = serde_json::from_str("{}").unwrap();
-        assert_eq!((m.base, m.started_at), (None, 0));
-        let m: SessionMarker = serde_json::from_str(r#"{"base":"ab","base_number":3,"started_at":7}"#).unwrap();
-        assert_eq!((m.base.as_deref(), m.base_number, m.started_at), (Some("ab"), Some(3), 7));
-        let g: GroupMeta = serde_json::from_str("{}").unwrap();
-        assert!(g.orphans.is_empty(), "les métadonnées d'avant ce champ restent lisibles");
-    }
-
-    #[test]
-    fn joueur_qui_entre_ou_sort_seulement_depuis_un_message_de_journal() {
-        assert_eq!(
-            parse_player_event("[12:00:01] [Server thread/INFO]: Alice joined the game"),
-            Some((true, "Alice".into()))
-        );
-        assert_eq!(parse_player_event("[12:00:01] [Server thread/INFO]: Bob_2 left the game"), Some((false, "Bob_2".into())));
-        // Un message de chat ne se fait pas passer pour une entrée.
-        assert_eq!(parse_player_event("[12:00:01] [Server thread/INFO]: <Mallory> Eve joined the game"), None);
-        assert_eq!(parse_player_event("[12:00:01] [Server thread/INFO]: Eve was slain"), None);
-        assert_eq!(parse_player_event("[12:00:01] [Server thread/INFO]: [Rcon] Eve joined the game"), None);
-        assert_eq!(parse_player_event("[12:00:01] [Server thread/INFO]: a b joined the game"), None);
-    }
-
-    #[test]
-    fn bannière_seulement_apres_sept_jours_pour_un_autre_membre() {
-        // Moins de sept jours, ou jamais vu : pas de bannière.
-        assert_eq!(blocking_days(false, true, Some(CONTINUE_AFTER_DAYS - 1), false), None);
-        assert_eq!(blocking_days(false, true, None, false), None);
-        // Sept jours et plus : « X n'est pas revenu depuis N jours ».
-        assert_eq!(blocking_days(false, true, Some(CONTINUE_AFTER_DAYS), false), Some(CONTINUE_AFTER_DAYS));
-        assert_eq!(blocking_days(false, true, Some(30), false), Some(30));
-        // Jamais pour moi, ni pour quelqu'un qui n'est plus dans le groupe.
-        assert_eq!(blocking_days(true, true, Some(30), false), None);
-        assert_eq!(blocking_days(false, false, Some(30), false), None);
-        // Le monde de sa version est déjà complet ici : son absence ne bloque rien, pas de bannière.
-        assert_eq!(blocking_days(false, true, Some(30), true), None);
-    }
-
-    #[test]
-    fn tetes_inconnues_tentees_une_seule_fois_par_pair() {
-        let (g, p, q) = (GroupId([1; 16]), [2u8; 32], [3u8; 32]);
-        let id = |n: u8| VersionId([n; 32]);
-        let set = |ns: &[u8]| ns.iter().map(|n| id(*n)).collect::<BTreeSet<_>>();
-        let mut m = UnknownMemo::default();
-        assert!(!m.claim((g, p), &set(&[])), "rien d'inconnu : rien à tenter");
-        // Premier `Hello` avec une tête inconnue : on tente ; les suivants identiques ne relancent rien.
-        assert!(m.claim((g, p), &set(&[33])));
-        for _ in 0..5 {
-            assert!(!m.claim((g, p), &set(&[33])));
-        }
-        // Un autre pair est indépendant.
-        assert!(m.claim((g, q), &set(&[33])));
-        // Une nouvelle tête inconnue : un essai de plus ; un sous-ensemble de ce qui a été tenté, non.
-        assert!(m.claim((g, p), &set(&[33, 40])));
-        assert!(!m.claim((g, p), &set(&[40])));
-        // Pair hors ligne ou rattrapage en échec : on retente.
-        m.forget(&(g, p));
-        assert!(m.claim((g, p), &set(&[33])));
-        // Des opérations appliquées (qui peut signer a changé) : tout le groupe est retenté.
-        m.forget_group(&g);
-        assert!(m.claim((g, p), &set(&[33])) && m.claim((g, q), &set(&[33])));
-        // Borne : on repart de zéro plutôt que de grossir sans fin.
-        let many: BTreeSet<VersionId> = (0..=255u8).map(id).collect();
-        assert!(m.claim((g, p), &many));
-        let fresh = VersionId([0, 1].iter().cycle().take(32).copied().collect::<Vec<u8>>().try_into().unwrap());
-        assert!(m.claim((g, p), &BTreeSet::from([fresh])), "un id nouveau au-delà de la borne : essai de plus");
-        assert!(!m.claim((g, p), &BTreeSet::from([fresh])));
-        assert!(m.tried[&(g, p)].len() <= UnknownMemo::MAX_PER_PEER);
-    }
-
-    #[test]
-    fn taille_de_dossier_bornee_et_recursive() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("a/b")).unwrap();
-        std::fs::write(d.path().join("x.bin"), [0u8; 10]).unwrap();
-        std::fs::write(d.path().join("a/b/y.bin"), [0u8; 32]).unwrap();
-        assert_eq!(dir_size(d.path()), 42);
-        assert_eq!(dir_size(&d.path().join("absent")), 0);
-    }
-}
+mod tests;

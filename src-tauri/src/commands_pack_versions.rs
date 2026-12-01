@@ -44,7 +44,10 @@ impl AppState {
 /// Versions du modpack installé depuis Modrinth ou CurseForge, compatibles avec l'instance (même Minecraft, même loader), de la plus récente à la plus ancienne, pré-versions comprises ; la version installée porte `installed`. Vide : instance sans origine de modpack ou CurseForge sans clé d'API. Résultat gardé 30 minutes tant que la version installée ne change pas ; en cas d'erreur réseau la commande échoue. Changer de version : `modpack_update_apply`.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn modpack_versions(state: State<'_, Arc<AppState>>, instance_id: String) -> Result<Vec<ModpackVersion>, String> {
+pub async fn modpack_versions(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+) -> Result<Vec<ModpackVersion>, String> {
     state.modpack_versions(&instance_id).await
 }
 
@@ -57,11 +60,19 @@ mod tests {
     async fn refuses_an_invalid_id_and_is_empty_without_a_known_modpack() {
         let dir = tempfile::tempdir().unwrap();
         let (st, _) = test_state(dir.path());
-        let inst = st.instances.create("T", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048).unwrap();
+        let inst = st
+            .instances
+            .create("T", "1.21.1", LoaderSpec { loader: Loader::Vanilla, version: String::new() }, 2048)
+            .unwrap();
 
         assert!(st.modpack_versions("../x").await.unwrap_err().contains("invalide"));
         assert!(st.modpack_versions(&inst.id).await.unwrap().is_empty());
-        st.instances.set_pack(&inst.id, Some(PackOrigin { source: "autre".into(), project_id: "P".into(), version_id: "v1".into() })).unwrap();
+        st.instances
+            .set_pack(
+                &inst.id,
+                Some(PackOrigin { source: "autre".into(), project_id: "P".into(), version_id: "v1".into() }),
+            )
+            .unwrap();
         assert!(st.modpack_versions(&inst.id).await.unwrap().is_empty());
     }
 }

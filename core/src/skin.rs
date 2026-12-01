@@ -105,7 +105,9 @@ pub fn head_from_skin(bytes: &[u8]) -> Option<Vec<u8>> {
         }
     }
     let mut out = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out).write_image(head.as_raw(), 8, 8, image::ExtendedColorType::Rgba8).ok()?;
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(head.as_raw(), 8, 8, image::ExtendedColorType::Rgba8)
+        .ok()?;
     Some(out)
 }
 
@@ -173,7 +175,10 @@ mod tests {
 
     #[test]
     fn uuid_is_normalized() {
-        assert_eq!(normalize_uuid("069A79F4-44E9-4726-A5BE-FCA90E38AAF5").as_deref(), Some("069a79f444e94726a5befca90e38aaf5"));
+        assert_eq!(
+            normalize_uuid("069A79F4-44E9-4726-A5BE-FCA90E38AAF5").as_deref(),
+            Some("069a79f444e94726a5befca90e38aaf5")
+        );
         assert_eq!(normalize_uuid("../etc"), None);
     }
 
@@ -185,8 +190,13 @@ mod tests {
 
     #[test]
     fn skin_url_is_limited_to_mojang_textures() {
-        let enc = |url: &str| base64::engine::general_purpose::STANDARD.encode(format!(r#"{{"textures":{{"SKIN":{{"url":"{url}"}}}}}}"#));
-        assert_eq!(skin_url(&enc("http://textures.minecraft.net/texture/abc")).as_deref(), Some("https://textures.minecraft.net/texture/abc"));
+        let enc = |url: &str| {
+            base64::engine::general_purpose::STANDARD.encode(format!(r#"{{"textures":{{"SKIN":{{"url":"{url}"}}}}}}"#))
+        };
+        assert_eq!(
+            skin_url(&enc("http://textures.minecraft.net/texture/abc")).as_deref(),
+            Some("https://textures.minecraft.net/texture/abc")
+        );
         assert_eq!(skin_url(&enc("https://evil.example/texture/abc")), None);
         assert_eq!(skin_url(&enc("https://textures.minecraft.net/../x")), None);
     }
@@ -201,7 +211,9 @@ mod tests {
         }
         skin.put_pixel(40, 8, Rgba([255, 0, 0, 255]));
         let mut png = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut png).write_image(skin.as_raw(), 64, 64, image::ExtendedColorType::Rgba8).unwrap();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(skin.as_raw(), 64, 64, image::ExtendedColorType::Rgba8)
+            .unwrap();
         let head = image::load_from_memory(&head_from_skin(&png).unwrap()).unwrap().to_rgba8();
         assert_eq!((head.width(), head.height()), (8, 8));
         assert_eq!(*head.get_pixel(0, 0), Rgba([255, 0, 0, 255]));

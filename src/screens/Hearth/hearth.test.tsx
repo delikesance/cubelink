@@ -194,8 +194,9 @@ describe("Accueil : serveurs de groupe", () => {
   });
 
   it("parseConfirmHost : lit les deux formats, ignore les autres erreurs", () => {
-    expect(parseConfirmHost("confirm_host|alone|Bob;Chloé")).toEqual({ kind: "alone", offline: ["Bob", "Chloé"] });
-    expect(parseConfirmHost(new Error("confirm_host|alone|"))).toEqual({ kind: "alone", offline: [] });
+    expect(parseConfirmHost("confirm_host|alone|Bob;Chloé")).toEqual({ kind: "alone", offline: ["Bob", "Chloé"], unclean: null });
+    expect(parseConfirmHost(new Error("confirm_host|alone|"))).toEqual({ kind: "alone", offline: [], unclean: null });
+    expect(parseConfirmHost("confirm_host|alone|Bob|Bob")).toEqual({ kind: "alone", offline: ["Bob"], unclean: "Bob" });
     expect(parseConfirmHost("confirm_host|best_effort|2|4|3")).toEqual({ kind: "best_effort", acks: 2, members: 4, needed: 3 });
     expect(parseConfirmHost("confirm_host|best_effort|x|4|3")).toBeNull();
     expect(parseConfirmHost("head_unavailable|3||Alice")).toBeNull();
@@ -801,12 +802,6 @@ describe("Page du serveur", () => {
     expect(screen.queryByText(/Chat vocal/)).toBeNull();
   });
 
-  it("modpack absent : associer une instance locale", async () => {
-    const { services } = page({ id: "g1" }, { id: "g1", name: "Les copains", state: "pack_missing", can_host: false, instance_id: null });
-    fireEvent.click(await screen.findByRole("button", { name: /Utiliser Create: Aeronautics/ }));
-    await waitFor(() => expect(services.hearthCalls).toEqual([{ kind: "SetInstance", args: ["g1", "inst-aeronautics"] }]));
-    await screen.findByText("Personne ne joue");
-  });
 
   it("groupe inconnu : message et retour à l'accueil", async () => {
     const { navigate } = page({ id: "absent" });

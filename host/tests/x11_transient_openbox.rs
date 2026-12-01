@@ -43,7 +43,9 @@ fn jeu_transitoire_sous_openbox() {
     assert_eq!(prop32_any(win, "WM_TRANSIENT_FOR"), vec![parent.xid]);
     assert_eq!(prop32_any(win, "_MOTIF_WM_HINTS"), vec![2, 0, 0, 0, 0]);
     assert!(prop32_any(win, "_NET_WM_STATE").contains(&atom_named("_NET_WM_STATE_SKIP_TASKBAR")));
-    wait_until("fenetre posee sur la zone de jeu (zone cliente, cadre exclu)", T, || visible(win) && rect(win) == parent.to_screen(zone));
+    wait_until("fenetre posee sur la zone de jeu (zone cliente, cadre exclu)", T, || {
+        visible(win) && rect(win) == parent.to_screen(zone)
+    });
     assert!(visible(curtain) && !host.in_game());
     host.reveal();
     wait_until("rideau ouvert sur le jeu", T, || host.in_game() && !visible(curtain));
@@ -80,7 +82,9 @@ fn jeu_transitoire_sous_openbox() {
     host.release("demande par le test");
     wait_until("evenement Fallback", T, || !events.fallbacks().is_empty());
     assert_eq!(events.fallbacks(), vec![(FallbackReason::Requested, "demande par le test".to_string())]);
-    wait_until("fenetre rendue sans marque transitoire", T, || prop32_any(win, "WM_TRANSIENT_FOR").is_empty() && prop32_any(win, "_MOTIF_WM_HINTS").is_empty());
+    wait_until("fenetre rendue sans marque transitoire", T, || {
+        prop32_any(win, "WM_TRANSIENT_FOR").is_empty() && prop32_any(win, "_MOTIF_WM_HINTS").is_empty()
+    });
     // le gestionnaire garde la fenetre sous son cadre : la restitution ne doit PAS la reparenter vers la racine (elle serait demontee)
     wait_until("fenetre rendue affichee a l'ecran", T, || exists(win) && visible(win) && on_screen(win));
     pump_for(Duration::from_millis(500));

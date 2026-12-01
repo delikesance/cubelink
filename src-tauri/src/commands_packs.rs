@@ -25,7 +25,9 @@ impl AppState {
     /// Modifier les packs pendant que le jeu tourne (ou se prépare) corromprait l'instance.
     fn packs_ensure_not_running(&self, id: &str) -> Result<(), String> {
         if lock(&self.game).as_deref() == Some(id) {
-            return Err("le jeu est en cours d'exécution : ferme-le avant de modifier les packs de cette instance".into());
+            return Err(
+                "le jeu est en cours d'exécution : ferme-le avant de modifier les packs de cette instance".into()
+            );
         }
         Ok(())
     }
@@ -62,21 +64,35 @@ impl AppState {
 /// Packs de ressources (`resourcepack`) ou shaders (`shader`) d'une instance.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn packs_list(state: State<'_, Arc<AppState>>, instance_id: String, kind: String) -> Result<Vec<PackEntry>, String> {
+pub async fn packs_list(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    kind: String,
+) -> Result<Vec<PackEntry>, String> {
     state.packs_list(&instance_id, &kind).await
 }
 
 /// Ajoute un pack de ressources ou un shader (.zip, chemin absolu) à l'instance.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn packs_add(state: State<'_, Arc<AppState>>, instance_id: String, kind: String, path: String) -> Result<PackEntry, String> {
+pub async fn packs_add(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    kind: String,
+    path: String,
+) -> Result<PackEntry, String> {
     state.packs_add(&instance_id, &kind, &path).await
 }
 
 /// Retire un pack de ressources ou un shader de l'instance.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn packs_remove(state: State<'_, Arc<AppState>>, instance_id: String, kind: String, file: String) -> Result<(), String> {
+pub async fn packs_remove(
+    state: State<'_, Arc<AppState>>,
+    instance_id: String,
+    kind: String,
+    file: String,
+) -> Result<(), String> {
     state.packs_remove(&instance_id, &kind, &file).await
 }
 

@@ -56,7 +56,11 @@ fn loopback_of<'a>(addrs: impl Iterator<Item = &'a SocketAddr>) -> Vec<SocketAdd
     use std::net::{Ipv4Addr, Ipv6Addr};
     let mut out: Vec<SocketAddr> = Vec::new();
     for a in addrs {
-        let lo = if a.is_ipv4() { SocketAddr::from((Ipv4Addr::LOCALHOST, a.port())) } else { SocketAddr::from((Ipv6Addr::LOCALHOST, a.port())) };
+        let lo = if a.is_ipv4() {
+            SocketAddr::from((Ipv4Addr::LOCALHOST, a.port()))
+        } else {
+            SocketAddr::from((Ipv6Addr::LOCALHOST, a.port()))
+        };
         if !out.contains(&lo) {
             out.push(lo);
         }
@@ -148,8 +152,12 @@ mod tests {
 
     #[test]
     fn publie_le_loopback_de_chaque_port_ouvert() {
-        let ips: Vec<SocketAddr> = ["192.168.1.5:4000", "10.0.0.2:4000", "[2a01::1]:4001"].iter().map(|s| s.parse().unwrap()).collect();
-        assert_eq!(loopback_of(ips.iter()), vec!["127.0.0.1:4000".parse::<SocketAddr>().unwrap(), "[::1]:4001".parse().unwrap()]);
+        let ips: Vec<SocketAddr> =
+            ["192.168.1.5:4000", "10.0.0.2:4000", "[2a01::1]:4001"].iter().map(|s| s.parse().unwrap()).collect();
+        assert_eq!(
+            loopback_of(ips.iter()),
+            vec!["127.0.0.1:4000".parse::<SocketAddr>().unwrap(), "[::1]:4001".parse().unwrap()]
+        );
     }
 
     #[cfg(unix)]
@@ -175,12 +183,22 @@ mod tests {
     async fn deux_endpoints_se_trouvent_par_le_dossier() {
         const ALPN: &[u8] = b"cubelink/test-dir";
         let dir = tempfile::tempdir().unwrap();
-        let a = crate::relay::build_endpoint_with(iroh::SecretKey::generate(), vec![ALPN.to_vec()], None, crate::relay::Lookup::Dir(dir.path().into()))
-            .await
-            .unwrap();
-        let b = crate::relay::build_endpoint_with(iroh::SecretKey::generate(), vec![], None, crate::relay::Lookup::Dir(dir.path().into()))
-            .await
-            .unwrap();
+        let a = crate::relay::build_endpoint_with(
+            iroh::SecretKey::generate(),
+            vec![ALPN.to_vec()],
+            None,
+            crate::relay::Lookup::Dir(dir.path().into()),
+        )
+        .await
+        .unwrap();
+        let b = crate::relay::build_endpoint_with(
+            iroh::SecretKey::generate(),
+            vec![],
+            None,
+            crate::relay::Lookup::Dir(dir.path().into()),
+        )
+        .await
+        .unwrap();
         let accept = tokio::spawn({
             let a = a.clone();
             async move { a.accept().await.unwrap().await.unwrap() }
@@ -194,7 +212,11 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         assert!(found, "A publie ses adresses dans le dossier");
-        let conn = tokio::time::timeout(std::time::Duration::from_secs(10), b.connect(iroh::EndpointAddr::new(a.id()), ALPN)).await.unwrap().unwrap();
+        let conn =
+            tokio::time::timeout(std::time::Duration::from_secs(10), b.connect(iroh::EndpointAddr::new(a.id()), ALPN))
+                .await
+                .unwrap()
+                .unwrap();
         assert_eq!(conn.remote_id(), a.id());
         accept.abort();
     }

@@ -31,7 +31,11 @@ pub struct FriendsAuthz {
 }
 
 impl FriendsAuthz {
-    pub fn new(db: Arc<FriendsDb>, share_mods: Arc<dyn Fn() -> bool + Send + Sync>, access: Arc<SessionAccess>) -> Self {
+    pub fn new(
+        db: Arc<FriendsDb>,
+        share_mods: Arc<dyn Fn() -> bool + Send + Sync>,
+        access: Arc<SessionAccess>,
+    ) -> Self {
         Self { db, share_mods, access }
     }
 
@@ -103,13 +107,14 @@ impl FriendLookup for FriendsAuthz {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use p2p_lib::hearth::model::GroupId;
     use core_lib::types::{Friend, TrustLevel};
+    use p2p_lib::hearth::model::GroupId;
 
     fn authz(share: bool) -> (FriendsAuthz, Arc<SessionAccess>, Arc<std::sync::atomic::AtomicBool>, String) {
         let db = Arc::new(FriendsDb::open_in_memory().unwrap());
         let key = "ab".repeat(32);
-        db.add_friend(&Friend { public_key: key.clone(), name: "B".into(), trust: TrustLevel::Ask, added_at: 1 }).unwrap();
+        db.add_friend(&Friend { public_key: key.clone(), name: "B".into(), trust: TrustLevel::Ask, added_at: 1 })
+            .unwrap();
         let flag = Arc::new(std::sync::atomic::AtomicBool::new(share));
         let f2 = flag.clone();
         let access = Arc::new(SessionAccess::default());

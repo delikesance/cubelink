@@ -40,15 +40,15 @@ Lanceur Minecraft pour jouer entre amis (Tauri 2 + Rust + React/TypeScript). Ce 
 
 ## Vérification
 - Le plus ciblé d'abord : `cargo test -p <crate> --lib <module>`, `npx vitest run <fichier>`, dans le même script que l'édition.
-- Pendant le travail : `bash scripts/verify.sh --quick`. Avant la PR : `bash scripts/verify.sh --pr` (clippy `-D warnings` et tests des crates touchées et de leurs dépendants, tsc et vitest si le front a changé). La CI est le contrôle complet (workspace, Windows, E2E, `cargo deny`) : pas de `--full` ni de `cargo test --workspace` en local sans raison précise. Le tampon `.git/cubelink-verify.stamp` dit si l'arbre est déjà vert : ne pas relancer. Rapport final : skill `cubelink-verify`.
-- La CI (`.github/workflows/ci.yml`) ne lance que ce qu'une PR touche (`scripts/ci-plan.mjs`), son job `ci-ok` est le contrôle exigé sur `canary` ; ses tests Rust passent par cargo-nextest (`.config/nextest.toml`, Linux sous Xvfb) et les E2E simulés tournent sous Windows. Un test sensible à la charge doit tenir quand d'autres binaires de test tournent en même temps.
+- Pendant le travail : `bash scripts/verify.sh --quick`. Avant la PR : `bash scripts/verify.sh --pr` (clippy `-D warnings` et tests des crates touchées et de leurs dépendants, tsc et vitest si le front a changé). Pas de `--full` ni de `cargo test --workspace` sans raison précise. Le tampon `.git/cubelink-verify.stamp` dit si l'arbre est déjà vert : ne pas relancer. Rapport final : skill `cubelink-verify`.
+- La CI (`.github/workflows/ci.yml`) est volontairement vide : son job `ci-ok` (contrôle exigé sur `canary`) passe aussitôt, puis publie la pré-version (push `canary`) ou la release (push `main`). Toutes les vérifications, E2E compris, se font en local avant le push.
 - `npm run e2e` reconstruit front et binaire (incrémental) ; `CUBELINK_E2E_SKIP_BUILD=1` réutilise le binaire (`[e2e] binaire : …` affiche chemin et date).
 - Un test qui échoue se corrige et se relance, sans demander.
 - Les tests réseau et jeu réels sont voulus ici (prime sur `rules/testing.md`).
 
 ## Définition de « terminé »
 1. Test écrit d'abord et vert, feature exercée en réel.
-2. `bash scripts/verify.sh --pr` vert (la CI fait le reste après la PR).
+2. `bash scripts/verify.sh --pr` vert (la CI ne vérifie rien : E2E en local avant le push si le code couvert a changé).
 3. Docs touchées à jour.
 4. Diff relu, puis Git 5.
 

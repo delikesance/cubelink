@@ -7,6 +7,7 @@ import { errText } from "./format";
 
 type PlanState =
   | { kind: "loading" }
+  | { kind: "linked"; name: string }
   | { kind: "ready"; pack: HearthPackPlan }
   | { kind: "error"; message: string };
 
@@ -34,15 +35,21 @@ export function PackInstall({ groupId, services, onDone, onStarted }: { groupId:
   const doneCalled = useRef(false);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const onStartedRef = useRef(onStarted);
+  onStartedRef.current = onStarted;
 
   const load = useCallback(() => {
     let alive = true;
     setState({ kind: "loading" });
     setTrusted(false);
-    services.hearthPackPlan(groupId).then(
-      (pack) => { if (alive) setState({ kind: "ready", pack }); },
-      (e: unknown) => { if (alive) setState({ kind: "error", message: errText(e) }); },
-    );
+    // D'abord une de mes instances qui a déjà ce modpack (liée sans transfert), sinon un membre en ligne.
+    services.hearthPackLinkLocal(groupId)
+      .then((name) => {
+        if (!alive) return;
+        if (name) { setState({ kind: "linked", name }); onStartedRef.current?.(); onDoneRef.current(); return; }
+        return services.hearthPackPlan(groupId).then((pack) => { if (alive) setState({ kind: "ready", pack }); });
+      })
+      .catch((e: unknown) => { if (alive) setState({ kind: "error", message: errText(e) }); });
     return () => { alive = false; };
   }, [groupId, services]);
   useEffect(() => load(), [load]);
@@ -55,6 +62,7 @@ export function PackInstall({ groupId, services, onDone, onStarted }: { groupId:
   }, [transfer, t.phase]);
 
   if (state.kind === "loading") return <p role="status" className="hearth-meta">Recherche du modpack chez les membres en ligne…</p>;
+  if (state.kind === "linked") return <p role="status" className="hearth-pack">Modpack trouvé sur ce PC : l'instance « {state.name} » est liée au serveur.</p>;
   if (state.kind === "error") {
     return (
       <div className="hearth-pack">

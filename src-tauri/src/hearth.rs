@@ -2663,6 +2663,11 @@ impl HearthRuntime {
         self.decision_for(gid, &round)
     }
 
+    /// Membre dont la partie s'est mal terminée (bail expiré sans fin propre), s'il y en a un : nommé quand on héberge seul.
+    pub fn unclean_holder(&self, gid: &GroupId) -> Option<PeerKey> {
+        lock(&self.leases).unclean(gid, Instant::now()).into_iter().map(|l| l.holder).find(|h| *h != self.me)
+    }
+
     /// La décision du bouton Jouer d'après une ronde de sondage qui vient d'avoir lieu ([`HearthRuntime::probe_round`]) :
     /// les réponses et les injoignables, jamais le cache seul.
     pub fn decision_for(&self, gid: &GroupId, round: &ProbeRound) -> Option<Decision> {
@@ -3782,11 +3787,9 @@ impl HearthRuntime {
                     card.unclean = Some(HearthUnclean { holder: self.lite(&st, &holder), checkpoint_at: at });
                 }
                 Some(Decision::Blocked) => card.state = HearthStateKind::Blocked,
-                Some(Decision::Sync(_)) => {
-                    card.state = HearthStateKind::Syncing;
-                    card.progress = Some(0);
-                }
-                Some(Decision::Host) | None => {}
+                // Un membre a une version plus récente : la synchro de fond (`sync_heads`) la rapatrie, et l'état passe à
+                // Syncing avec une vraie progression ; d'ici là, rien ne se télécharge.
+                Some(Decision::Sync(_)) | Some(Decision::Host) | None => {}
             }
         }
         if let (HearthStateKind::PackMissing, Some(Decision::Join(h))) = (card.state, decision) {

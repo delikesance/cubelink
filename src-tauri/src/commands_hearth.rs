@@ -14,7 +14,6 @@ use core_lib::manifest::{build_manifest, pack_pin_hash, ManifestOptions};
 use core_lib::types::{
     HearthCard, HearthDetail, HearthExport, HearthHostPrompt, HearthInvite, HearthRamWarning, HearthWorld, Instance,
 };
-use p2p_lib::hearth::lease::Decision;
 use p2p_lib::hearth::model::{GroupOp, GroupId, PackPin};
 use p2p_lib::hearth::version::{VersionId, VersionKind};
 use p2p_lib::presence::PeerKey;
@@ -23,7 +22,7 @@ use tauri::State;
 
 use crate::error::{sanitize, user_msg};
 use crate::hearth::{
-    key_hex, parse_key, Begin, HearthRuntime, HostParams, LeaveError, Play, StopMode, CONFIRM_HOST, EULA_REQUIRED, HOST_STEPS, JOIN_STEPS, LEAVE_FLUSH_WAIT,
+    key_hex, parse_key, Begin, HearthRuntime, HostParams, LeaveError, Play, StopMode, EULA_REQUIRED, HOST_STEPS, JOIN_STEPS, LEAVE_FLUSH_WAIT,
 };
 use crate::state::AppState;
 
@@ -99,7 +98,7 @@ impl AppState {
     // --- modpack du groupe ------------------------------------------------------------------------------
 
     /// Empreinte du modpack d'une instance : mods et versions, sans le nom de l'instance.
-    async fn pack_pin_of(&self, instance_id: &str) -> Result<PackPin, String> {
+    pub(crate) async fn pack_pin_of(&self, instance_id: &str) -> Result<PackPin, String> {
         let inst = self.instances.get(instance_id).map_err(|e| user_msg(&e))?;
         let dir = self.instances.game_dir(instance_id).map_err(|e| user_msg(&e))?;
         let i2 = inst.clone();
@@ -345,32 +344,6 @@ impl AppState {
 
     // --- Jouer -----------------------------------------------------------------------------------------------
 
-    /// Le bouton Jouer (docs/hearth.md § 3.3 et § 7) : rejoint la partie en cours, ou démarre le serveur sur ce PC.
-    pub async fn hearth_play(self: &Arc<Self>, id: &str) -> Result<(), String> {
-        self.hearth.require_enabled()?;
-        let g = gid(id)?;
-        let rt = self.hearth.clone();
-        rt.require_state(&g)?;
-        if self.auth_status_refresh().await.is_none() {
-            return Err("connectez-vous avant de lancer le jeu".into());
-        }
-        let instance = rt.instance_of(&g).ok_or("Installe d'abord le modpack de ce groupe : rejoins la partie d'un ami du groupe pour le récupérer.")?;
-        // Mon propre serveur tourne encore en arrière-plan : on y rouvre simplement mon jeu.
-        if let Some(a) = rt.active(&g) {
-            self.close_same_instance_game(&instance).await?;
-            return self.hearth_launch_client(g, &instance, a.port(), true).await;
-        }
-        if !rt.try_begin_play(&g, HOST_STEPS) {
-            return Err("un lancement de ce serveur est déjà en cours".into());
-        }
-        let r = self.hearth_play_inner(g, &instance).await;
-        rt.settle_confirmation(&g, &r);
-        if r.is_err() {
-            rt.set_play(&g, None);
-        }
-        r
-    }
-
     /// « Héberger quand même » : la personne a lu l'avertissement d'une erreur `confirm_host|…` (docs/hearth.md § 1). La
     /// confirmation vaut 2 minutes pour **une** prise du bail ; l'écran relance ensuite la commande qui avait été refusée.
     pub fn hearth_confirm_host(&self, id: &str) -> Result<(), String> {
@@ -379,77 +352,6 @@ impl AppState {
         self.hearth.require_state(&g)?;
         self.hearth.grant_confirmation(&g);
         Ok(())
-    }
-
-    /// « Jouer depuis la version précédente » : la dernière version est connue mais personne de joignable n'en a le
-    /// contenu (`head_unavailable`). Le serveur démarre depuis la dernière version complète ici ; quand l'auteur revient avec
-    /// la sienne, les deux branches forment une fourche que le groupe résout depuis la page du serveur (docs/hearth-et-si.md).
-    pub async fn hearth_play_from_previous(self: &Arc<Self>, id: &str) -> Result<(), String> {
-        self.hearth.require_enabled()?;
-        let g = gid(id)?;
-        let rt = self.hearth.clone();
-        rt.require_state(&g)?;
-        if self.auth_status_refresh().await.is_none() {
-            return Err("connectez-vous avant de lancer le jeu".into());
-        }
-        let instance = rt.instance_of(&g).ok_or("Installe d'abord le modpack de ce groupe : rejoins la partie d'un ami du groupe pour le récupérer.")?;
-        if rt.active(&g).is_some() {
-            return Err("le serveur de ce groupe tourne déjà".into());
-        }
-        if rt.is_fork(&g) {
-            return Err("Deux versions du monde existent : choisis laquelle garder depuis la page du serveur.".into());
-        }
-        let head = rt.head(&g).ok_or("aucune version connue pour repartir")?;
-        // Le contenu de la tête est revenu entre-temps (l'auteur, ou un membre qui l'a reçu) : un simple « Jouer » suffit.
-        if rt.world_complete(&head) || rt.online_member_has_world(&g, &head).await {
-            return Err("Le monde de la dernière version est de nouveau disponible : clique sur Jouer.".into());
-        }
-        let prev = rt.complete_head(&g).ok_or("aucune version complète sur ce PC pour repartir : il faut attendre l'auteur")?;
-        self.hearth_play_from_base(g, &instance, prev.id()).await
-    }
-
-    /// « Jouer depuis cette version » : le serveur démarre ici depuis une version complète choisie dans l'historique, pas
-    /// depuis la dernière. Si ce n'est pas la dernière, la partie en devient une branche : le groupe a alors deux versions du
-    /// monde (fourche, docs/hearth.md § 7.5) et choisit laquelle garder depuis la page du serveur. Refuse une version dont le
-    /// contenu n'est pas sur ce PC, la version actuelle (c'est « Jouer »), une fourche déjà ouverte et un serveur déjà lancé.
-    pub async fn hearth_play_from_version(self: &Arc<Self>, id: &str, version_id: &str) -> Result<(), String> {
-        self.hearth.require_enabled()?;
-        let g = gid(id)?;
-        let rt = self.hearth.clone();
-        rt.require_state(&g)?;
-        let vid = VersionId::from_hex(version_id).ok_or("identifiant de version invalide")?;
-        if self.auth_status_refresh().await.is_none() {
-            return Err("connectez-vous avant de lancer le jeu".into());
-        }
-        let instance = rt.instance_of(&g).ok_or("Installe d'abord le modpack de ce groupe : rejoins la partie d'un ami du groupe pour le récupérer.")?;
-        if rt.active(&g).is_some() {
-            return Err("le serveur de ce groupe tourne déjà".into());
-        }
-        if rt.is_fork(&g) {
-            return Err("Deux versions du monde existent : choisis laquelle garder depuis la page du serveur.".into());
-        }
-        let v = rt.version(&g, &vid).ok_or("cette version n'existe plus")?;
-        if !rt.world_complete(&v) {
-            return Err(format!("Le contenu de la version {} n'est plus sur ce PC : elle ne peut pas servir de départ.", v.header.number));
-        }
-        if rt.head(&g).is_some_and(|h| h.id() == vid) {
-            return Err("C'est déjà la version actuelle : clique sur Jouer.".into());
-        }
-        self.hearth_play_from_base(g, &instance, vid).await
-    }
-
-    /// Le bail et le démarrage du serveur depuis `base` (commun à « Jouer depuis la n° N » et « Jouer depuis cette version »).
-    async fn hearth_play_from_base(self: &Arc<Self>, g: GroupId, instance: &str, base: VersionId) -> Result<(), String> {
-        let rt = self.hearth.clone();
-        if !rt.try_begin_play(&g, HOST_STEPS) {
-            return Err("un lancement de ce serveur est déjà en cours".into());
-        }
-        let r = self.hearth_host(g, instance, Some(base)).await;
-        rt.settle_confirmation(&g, &r);
-        if r.is_err() {
-            rt.set_play(&g, None);
-        }
-        r
     }
 
     /// « Exporter en monde solo » (docs/hearth.md § 8) : copie une version complète du monde du groupe dans les mondes de
@@ -468,7 +370,7 @@ impl AppState {
     }
 
     /// Ferme le jeu en cours s'il s'agit de la même instance (par exemple après une passation, le client est resté au menu).
-    async fn close_same_instance_game(self: &Arc<Self>, instance: &str) -> Result<(), String> {
+    pub(crate) async fn close_same_instance_game(self: &Arc<Self>, instance: &str) -> Result<(), String> {
         match self.game_current() {
             Some(cur) if cur == instance => {
                 let title = self.instances.get(instance).map(|i| i.name).unwrap_or_default();
@@ -479,50 +381,8 @@ impl AppState {
         }
     }
 
-    async fn hearth_play_inner(self: &Arc<Self>, g: GroupId, instance: &str) -> Result<(), String> {
-        let rt = self.hearth.clone();
-        for _ in 0..3 {
-            // Ronde `Hello` parallèle à tous les membres (4 s chacun) : on décide sur leurs réponses et la liste des
-            // injoignables, pas sur le cache.
-            let round = rt.probe_round(g).await;
-            if rt.is_fork(&g) {
-                return Err("Deux versions du monde existent : choisis laquelle garder depuis la page du serveur.".into());
-            }
-            match rt.decision_for(&g, &round).ok_or("ce groupe n'existe plus")? {
-                // Personne d'autre n'est joignable : héberger seul est possible (docs/hearth.md § 1) mais demande une confirmation
-                // explicite, jamais le simple clic sur Jouer : sans `hearth_confirm_host`, rien n'est annoncé ni démarré et l'erreur
-                // `confirm_host|alone|…` fait poser la question. Confirmé, la prise du bail (`begin_starting`) consomme la
-                // confirmation : pas de seconde demande. Aucune relance automatique ici.
-                Decision::Blocked => {
-                    if !rt.confirmation_pending(&g) {
-                        let names: Vec<String> = round.unreachable.iter().map(|k| rt.name_of(k).replace(['|', ';'], " ")).collect();
-                        return Err(format!("{CONFIRM_HOST}|alone|{}", names.join(";")));
-                    }
-                    return self.hearth_host(g, instance, None).await;
-                }
-                Decision::Unclean { holder, .. } => {
-                    let name = rt.name_of(&holder);
-                    return Err(format!("La partie de {name} ne s'est pas terminée proprement : choisis comment reprendre depuis la carte du serveur."));
-                }
-                Decision::Sync(peer) => {
-                    rt.pull_from(g, peer).await?;
-                    // On récupère ce que ce membre annonce en entier : sa dernière tête n'a pas forcément son contenu
-                    // (un en-tête circule avant son monde), et la demander lui échouerait.
-                    let versions: Vec<_> = rt.announced_by(&g, &peer).iter().filter_map(|id| rt.version(&g, id)).collect();
-                    let versions = if versions.is_empty() { rt.heads_of(&g).unwrap_or_default() } else { versions };
-                    for v in versions {
-                        rt.fetch_version_user(g, &v, Some(peer)).await?;
-                    }
-                }
-                Decision::Join(holder) => return self.hearth_join(g, instance, holder).await,
-                Decision::Host => return self.hearth_host(g, instance, None).await,
-            }
-        }
-        Err("le groupe n'a pas fini de se synchroniser : réessaie dans un instant".into())
-    }
-
     /// Rejoint la partie de `holder` : tunnel vers son serveur, puis le jeu en `--quickPlayMultiplayer`.
-    async fn hearth_join(self: &Arc<Self>, g: GroupId, instance: &str, holder: PeerKey) -> Result<(), String> {
+    pub(crate) async fn hearth_join(self: &Arc<Self>, g: GroupId, instance: &str, holder: PeerKey) -> Result<(), String> {
         let rt = self.hearth.clone();
         rt.set_play(&g, Some(Play::Launching { steps: JOIN_STEPS, index: 0 }));
         self.hearth_check_pack(&g, instance).await?;
@@ -552,7 +412,7 @@ impl AppState {
 
     /// Démarre le serveur sur ce PC et y connecte le jeu. `base` : version de départ imposée (reprise après une partie
     /// mal terminée), sinon la tête.
-    async fn hearth_host(self: &Arc<Self>, g: GroupId, instance: &str, base: Option<VersionId>) -> Result<(), String> {
+    pub(crate) async fn hearth_host(self: &Arc<Self>, g: GroupId, instance: &str, base: Option<VersionId>) -> Result<(), String> {
         let rt = self.hearth.clone();
         if !rt.eula_accepted() {
             return Err(EULA_REQUIRED.into());
@@ -653,10 +513,7 @@ impl AppState {
             return Ok(Some(holder));
         }
         rt.run_hosting(&active);
-        // Les membres atteignent le serveur par le tunnel, et le manifeste du modpack par le même accès.
-        if let Err(e) = self.backend().host_start_sharing(instance.to_string(), port).await {
-            tracing::warn!("partage du modpack du groupe : {e}");
-        }
+        // Les membres atteignent le serveur par le tunnel ; le modpack leur est servi par `hearth_pack_serve`.
         rt.set_play(&g, Some(Play::Launching { steps: HOST_STEPS, index: 2 }));
         if let Err(e) = rt.launcher().launch(self, instance, port).await {
             self.hearth_stop_inner(g).await;
@@ -668,7 +525,7 @@ impl AppState {
     }
 
     /// Ouvre mon jeu sur mon propre serveur (qui tourne déjà).
-    async fn hearth_launch_client(self: &Arc<Self>, g: GroupId, instance: &str, port: u16, hosting: bool) -> Result<(), String> {
+    pub(crate) async fn hearth_launch_client(self: &Arc<Self>, g: GroupId, instance: &str, port: u16, hosting: bool) -> Result<(), String> {
         self.hearth.launcher().launch(self, instance, port).await?;
         self.hearth_watch(g, instance.to_string(), hosting);
         Ok(())
@@ -775,43 +632,6 @@ impl AppState {
         self.hearth.set_play(&g, None);
     }
 
-    /// Choix du groupe après une partie mal terminée : `wait` (ne rien faire), `checkpoint` (reprendre depuis son
-    /// dernier point de reprise) ou `last` (depuis la dernière version connue).
-    pub async fn hearth_unclean_choice(self: &Arc<Self>, id: &str, choice: &str) -> Result<(), String> {
-        self.hearth.require_enabled()?;
-        let g = gid(id)?;
-        let rt = self.hearth.clone();
-        if choice == "wait" {
-            return Ok(());
-        }
-        let Some(Decision::Unclean { holder, last_checkpoint }) = rt.decision(&g) else {
-            return Err("il n'y a pas de partie mal terminée à reprendre".into());
-        };
-        let base = match choice {
-            "checkpoint" => Some(last_checkpoint.ok_or("aucun point de reprise n'est connu")?),
-            "last" => None,
-            _ => return Err("choix inconnu".into()),
-        };
-        let instance = rt.instance_of(&g).ok_or("Installe d'abord le modpack de ce groupe.")?;
-        if !rt.try_begin_play(&g, HOST_STEPS) {
-            return Err("un lancement de ce serveur est déjà en cours".into());
-        }
-        rt.revoke_lease(&g, &holder);
-        let r = async {
-            if let Some(b) = base {
-                // Le point de reprise doit être rapatrié avant d'en repartir.
-                let v = rt.version(&g, &b).ok_or("le point de reprise est introuvable")?;
-                rt.fetch_version_user(g, &v, None).await?;
-            }
-            self.hearth_host(g, &instance, base).await
-        }
-        .await;
-        rt.settle_confirmation(&g, &r);
-        if r.is_err() {
-            rt.set_play(&g, None);
-        }
-        r
-    }
 }
 
 fn dir_bytes(root: &std::path::Path) -> u64 {

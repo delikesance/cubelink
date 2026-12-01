@@ -102,8 +102,8 @@ impl PackSource {
     }
 }
 
-/// Étape finale d'un transfert, une fois l'instance reçue (`String` : son identifiant), avant d'annoncer « terminé ».
-pub type Finish = Box<dyn FnOnce(Arc<AppState>, String) -> crate::p2p_backend::BoxFuture<'static, Result<(), String>> + Send>;
+/// Étape finale d'un transfert, une fois l'instance reçue (son identifiant et le manifeste reçu), avant d'annoncer « terminé ».
+pub type Finish = Box<dyn FnOnce(Arc<AppState>, String, Manifest) -> crate::p2p_backend::BoxFuture<'static, Result<(), String>> + Send>;
 
 /// Script KubeJS, exécuté par le jeu.
 fn is_script(path: &str) -> bool {
@@ -377,10 +377,11 @@ impl AppState {
         });
         tokio::spawn(async move {
             me.emit_event("transfer://progress", &progress(TransferPhase::Preparing));
+            let received = finish.as_ref().map(|_| hm.manifest.clone());
             let mut outcome = me.run_join(&src, hm, plan, cb, control, &last, &trusted_before).await;
-            if let (Ok(()), Some(finish)) = (&outcome, finish) {
+            if let (Ok(()), Some(finish), Some(m)) = (&outcome, finish, received) {
                 let id = lock(&me.last_join_instance).clone().unwrap_or_default();
-                outcome = finish(me.clone(), id).await;
+                outcome = finish(me.clone(), id, m).await;
             }
             // RAM choisie avant de rejoindre (aussi pour une instance invitée réutilisée : même ami, même pack).
             if outcome.is_ok() {

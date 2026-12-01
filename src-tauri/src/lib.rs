@@ -12,6 +12,7 @@ pub mod commands_friends;
 pub mod commands_game;
 pub mod commands_hearth;
 pub mod commands_hearth_pack;
+pub mod commands_hearth_play;
 pub mod commands_identity;
 pub mod commands_host;
 pub mod commands_instances;
@@ -156,6 +157,7 @@ macro_rules! commands {
             commands_hearth::hearth_play_from_version,
             commands_hearth::hearth_export_solo,
             commands_hearth::hearth_set_instance,
+            commands_hearth_pack::hearth_pack_link_local,
             commands_hearth_pack::hearth_pack_plan,
             commands_hearth_pack::hearth_pack_install,
             commands_hearth::hearth_add_member,

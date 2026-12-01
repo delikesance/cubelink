@@ -28,7 +28,7 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use p2p_lib::friend_code::{self, FriendCodePayload};
 use p2p_lib::friend_proto::{self, FriendConfig, FriendEvent, FriendService};
 use p2p_lib::friends_db::{FriendsDb, PeerAddr};
-use p2p_lib::manifest_channel::{fetch_manifest as p2p_fetch_manifest, ManifestServer};
+use p2p_lib::manifest_channel::{fetch_group_manifest as p2p_fetch_group_manifest, fetch_manifest as p2p_fetch_manifest, ManifestServer};
 use p2p_lib::invite::{send_invite as p2p_send_invite, InviteHandler, InviteMessage, INVITE_ALPN};
 use p2p_lib::join_request::{send_join_request as p2p_send_join_request, Decision, JoinAnswer, JoinPolicy, JoinRequestEvent, JoinRequestHandler, JOIN_REQUEST_ALPN};
 use p2p_lib::presence::PeerKey;
@@ -536,13 +536,20 @@ impl IrohBackend {
         let transport = Arc::new(
             IrohTransport::new(endpoint.clone(), st.paths.p2p.join("guest-blobs")).await.map_err(|e| user_msg(&e))?,
         );
-        let sh = share.clone();
-        let (control, blobs) = transport.handlers_dynamic(Arc::new(move || sh.current()));
+        // Modpacks des serveurs de groupe, servis aux membres même sans partie partagée (« Installer le modpack »).
+        let packs = crate::hearth_pack_serve::GroupPacks::new(st.hearth.clone(), st.instances.clone(), st.paths.p2p.join("share-snapshot"));
+        let (sh, gp) = (share.clone(), packs.clone());
+        let (control, blobs) = transport.handlers_multi(Arc::new(move || {
+            let mut hosts: Vec<Arc<Host>> = sh.current().into_iter().collect();
+            hosts.extend(gp.hosts());
+            hosts
+        }));
         let share_for_manifest: Arc<dyn Fn() -> bool + Send + Sync> = {
             let settings = st.settings.clone();
             Arc::new(move || lock(&settings).share_mods)
         };
         let manifest_srv = ManifestServer::new(Arc::new(HostAuthz { authz: authz.clone(), share_mods: share_for_manifest, share: share.clone() }));
+        manifest_srv.set_group_source(Arc::new(crate::hearth_pack_serve::GroupPackServer(packs)));
         let tunnel_authz: Arc<dyn TunnelAuthorizer> = authz.clone();
         let tunnel = HostTunnel::attach(tunnel_authz, TunnelConfig::default());
         let peers: Arc<Mutex<HashMap<String, EndpointAddr>>> = Arc::new(Mutex::new(stored.iter().cloned().collect()));
@@ -1009,6 +1016,17 @@ impl P2pBackend for IrohBackend {
                 e => user_msg(&e),
             })?;
             // p2p ne transporte pas d'indication de l'hôte : voir `find_unknown_mods` (côté invité, après réception).
+            Ok(HostManifest { manifest })
+        })
+    }
+
+    fn fetch_group_manifest(&self, member: String, group: [u8; 16]) -> BoxFuture<'_, std::result::Result<HostManifest, String>> {
+        Box::pin(async move {
+            let addr = self.addr_for(&member)?;
+            let manifest = p2p_fetch_group_manifest(&self.endpoint, addr, group).await.map_err(|e| match e {
+                Error::Other(m) => m,
+                e => user_msg(&e),
+            })?;
             Ok(HostManifest { manifest })
         })
     }

@@ -39,11 +39,11 @@ pub struct HearthEula {
     pub url: String,
 }
 
-fn gid(id: &str) -> Result<GroupId, String> {
+pub(crate) fn gid(id: &str) -> Result<GroupId, String> {
     HearthRuntime::parse_id(id)
 }
 
-fn key(k: &str) -> Result<PeerKey, String> {
+pub(crate) fn key(k: &str) -> Result<PeerKey, String> {
     parse_key(k).ok_or_else(|| "clé publique invalide".to_string())
 }
 
@@ -113,7 +113,7 @@ impl AppState {
     }
 
     /// L'instance locale correspond-elle au modpack du groupe ? Les mods sont figés : sinon le jeu ne se connecterait pas.
-    async fn hearth_check_pack(&self, g: &GroupId, instance_id: &str) -> Result<(), String> {
+    pub(crate) async fn hearth_check_pack(&self, g: &GroupId, instance_id: &str) -> Result<(), String> {
         let st = self.hearth.require_state(g)?;
         let pin = self.pack_pin_of(instance_id).await?;
         if pin == st.pack {

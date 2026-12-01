@@ -225,6 +225,10 @@ export const commands = {
 	hearthExportSolo: (id: string, versionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<HearthExport>("hearth_export_solo", { id, version_id: versionId }, options),
 	/**  Associe l'instance locale du modpack au groupe. */
 	hearthSetInstance: (id: string, instanceId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hearth_set_instance", { id, instance_id: instanceId }, options),
+	/**  Cherche un membre en ligne qui a le modpack du groupe (`pack_missing`) et rend son plan de réception. */
+	hearthPackPlan: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<HearthPackPlan_Serialize>("hearth_pack_plan", { id }, options),
+	/**  Reçoit le modpack du groupe depuis le membre `from` (plan montré, case de confiance), puis lie l'instance au groupe. */
+	hearthPackInstall: (id: string, from: string, manifestHash: string, acceptUnknown: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("hearth_pack_install", { id, from, manifest_hash: manifestHash, accept_unknown: acceptUnknown }, options),
 	/**  Propose d'ajouter un ami au groupe. */
 	hearthAddMember: (id: string, publicKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hearth_add_member", { id, public_key: publicKey }, options),
 	/**  Propose de retirer un membre du groupe. */
@@ -876,6 +880,21 @@ export type HearthOrphan_Serialize = {
 	/**  Numéro de la version dont la partie était partie (point de reprise le plus récent), si connue. */
 	base_number: number | null,
 	size_bytes: number,
+};
+
+/**  Plan d'installation du modpack d'un groupe : le membre qui l'envoie et ce qui sera reçu. */
+export type HearthPackPlan = HearthPackPlan_Serialize | HearthPackPlan_Deserialize;
+
+/**  Plan d'installation du modpack d'un groupe : le membre qui l'envoie et ce qui sera reçu. */
+export type HearthPackPlan_Deserialize = {
+	from: HearthMemberLite,
+	plan: JoinPlan_Deserialize,
+};
+
+/**  Plan d'installation du modpack d'un groupe : le membre qui l'envoie et ce qui sera reçu. */
+export type HearthPackPlan_Serialize = {
+	from: HearthMemberLite,
+	plan: JoinPlan_Serialize,
 };
 
 /**  Décision du groupe en attente de votes. */

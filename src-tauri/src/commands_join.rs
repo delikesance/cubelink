@@ -77,6 +77,33 @@ pub struct PendingConsent {
     pub friend_jars: Vec<String>,
 }
 
+/// D'où vient le modpack d'un transfert : un ami qui partage sa partie, ou un membre d'un serveur de groupe.
+#[derive(Debug, Clone)]
+pub enum PackSource {
+    Friend(String),
+    /// `label` : nom du membre, qui nomme l'instance reçue.
+    Member { key: String, group: [u8; 16], label: String },
+}
+
+impl PackSource {
+    pub fn key(&self) -> &str {
+        match self {
+            PackSource::Friend(k) | PackSource::Member { key: k, .. } => k,
+        }
+    }
+
+    /// Clé de l'accord en attente : un plan de modpack de groupe n'écrase pas celui d'un « Rejoindre ».
+    fn slot(&self) -> String {
+        match self {
+            PackSource::Friend(k) => k.clone(),
+            PackSource::Member { key, group, .. } => format!("hearth:{}:{key}", hex::encode(group)),
+        }
+    }
+}
+
+/// Étape finale d'un transfert, une fois l'instance reçue (`String` : son identifiant), avant d'annoncer « terminé ».
+pub type Finish = Box<dyn FnOnce(Arc<AppState>, String) -> crate::p2p_backend::BoxFuture<'static, Result<(), String>> + Send>;
+
 /// Script KubeJS, exécuté par le jeu.
 fn is_script(path: &str) -> bool {
     path.starts_with("kubejs/") && path.to_ascii_lowercase().ends_with(".js")
@@ -175,15 +202,25 @@ impl AppState {
         matches!(self.friends.get_friend(key), Ok(Some(f)) if f.trust == TrustLevel::Always)
     }
 
-    async fn host_plan(&self, key: &str) -> Result<(HostManifest, Plan), String> {
-        let hm = self.backend().fetch_manifest(key.to_string()).await.map_err(|e| sanitize(&e))?;
+    async fn host_plan(&self, src: &PackSource) -> Result<(HostManifest, Plan), String> {
+        let hm = match src {
+            PackSource::Friend(k) => self.backend().fetch_manifest(k.clone()).await,
+            PackSource::Member { key, group, .. } => self.backend().fetch_group_manifest(key.clone(), *group).await,
+        }
+        .map_err(|e| sanitize(&e))?;
         let plan = compute_plan(&hm.manifest, &DiskCache { index: &self.store, root: &self.paths.store }).map_err(|e| user_msg(&e))?;
         Ok((hm, plan))
     }
 
     pub async fn join_plan(&self, friend_public_key: &str) -> Result<JoinPlan, String> {
         self.check_friend(friend_public_key)?;
-        let (hm, plan) = self.host_plan(friend_public_key).await?;
+        self.plan_for(&PackSource::Friend(friend_public_key.to_string())).await
+    }
+
+    /// Plan du transfert depuis `src` : ce qui sera reçu, et ce qui demande l'accord (retenu pour `start_transfer`).
+    pub(crate) async fn plan_for(&self, src: &PackSource) -> Result<JoinPlan, String> {
+        let friend_public_key = src.key();
+        let (hm, plan) = self.host_plan(src).await?;
         let (cached, to_receive, to_receive_bytes) = to_join_summary(&plan);
         // Revendication de l'hôte (sha1 du manifeste), re-vérifiée à la réception puis localement
         // (`transfer://unknown_mods`, voir `run_join`). Échec réseau : liste vide + `unknown_unchecked`.
@@ -210,8 +247,7 @@ impl AppState {
         let needs: Vec<&String> = unknown_mods.iter().chain(&unknown_unchecked).chain(&unknown_scripts).collect();
         let needs_consent: Vec<String> = files.iter().filter(|f| needs.contains(&&f.path)).map(|f| f.sha256.clone()).collect();
         let manifest_hash = core_lib::manifest::manifest_hash(&hm.manifest);
-        lock(&self.pending_trust)
-            .insert(friend_public_key.to_string(), PendingConsent { manifest_hash: manifest_hash.clone(), needs_consent, friend_jars });
+        lock(&self.pending_trust).insert(src.slot(), PendingConsent { manifest_hash: manifest_hash.clone(), needs_consent, friend_jars });
         // Espace libre du disque qui porte le magasin (les instances sont en général sur le même volume ; approximation
         // assumée). Mesure impossible : pas d'avertissement.
         let profile = self.active_profile_offline_read();
@@ -236,13 +272,14 @@ impl AppState {
 
     /// Vérifie, côté Rust, que `join_start` part sur le manifeste montré par le dernier `join_plan` (`manifest_hash`) et
     /// que l'utilisateur a donné son accord (`accept_unknown`) s'il y avait des fichiers à accepter. Enregistre l'accord.
-    fn check_consent(&self, key: &str, hm: &HostManifest, manifest_hash: &str, accept_unknown: bool) -> Result<(), String> {
+    fn check_consent(&self, src: &PackSource, hm: &HostManifest, manifest_hash: &str, accept_unknown: bool) -> Result<(), String> {
+        let key = src.key();
         const CHANGED: &str = "La partie de ton ami a changé depuis l'affichage du plan : vérifie le nouveau plan avant de rejoindre.";
         let live = core_lib::manifest::manifest_hash(&hm.manifest);
         if !live.eq_ignore_ascii_case(manifest_hash) {
             return Err(CHANGED.into());
         }
-        let pending = lock(&self.pending_trust).get(key).cloned();
+        let pending = lock(&self.pending_trust).get(&src.slot()).cloned();
         let Some(pending) = pending.filter(|p| p.manifest_hash == live) else {
             return Err(CHANGED.into());
         };
@@ -282,17 +319,31 @@ impl AppState {
         if ram_mb != core_lib::instance::RAM_DEFAULT && !(core_lib::instance::MIN_RAM_MB..=core_lib::instance::MAX_RAM_MB).contains(&ram_mb) {
             return Err("mémoire invalide".into());
         }
+        self.start_transfer(PackSource::Friend(friend_public_key.to_string()), ram_mb, manifest_hash, accept_unknown, None).await
+    }
+
+    /// Démarre le transfert du plan montré (`manifest_hash`) depuis `src` : réception, instance invitée, installation,
+    /// puis `finish` s'il y en a une. Progression et issue par `transfer://progress`.
+    pub(crate) async fn start_transfer(
+        self: &Arc<Self>,
+        src: PackSource,
+        ram_mb: u32,
+        manifest_hash: &str,
+        accept_unknown: bool,
+        finish: Option<Finish>,
+    ) -> Result<(), String> {
         if lock(&self.join).is_some() {
             return Err("un transfert est déjà en cours".into());
         }
-        let (hm, plan) = self.host_plan(friend_public_key).await?;
+        let friend_public_key = src.key();
+        let (hm, plan) = self.host_plan(&src).await?;
         // Fichiers déjà acceptés AVANT ce « Rejoindre » : ne sont plus signalés après l'installation.
         let mut trusted_before: std::collections::HashSet<String> =
             hm.manifest.files.iter().filter(|f| self.trusted_mods.contains(&f.sha256)).map(|f| f.sha256.clone()).collect();
-        self.check_consent(friend_public_key, &hm, manifest_hash, accept_unknown)?;
+        self.check_consent(&src, &hm, manifest_hash, accept_unknown)?;
         // Jars dispensés d'accord par la confiance en cet ami : pas signalés non plus après l'installation.
         if self.friend_trusts_mods(friend_public_key) {
-            if let Some(p) = lock(&self.pending_trust).get(friend_public_key) {
+            if let Some(p) = lock(&self.pending_trust).get(&src.slot()) {
                 trusted_before.extend(p.friend_jars.iter().cloned());
             }
         }
@@ -307,7 +358,6 @@ impl AppState {
         }
         *lock(&self.last_join_instance) = None;
         let me = self.clone();
-        let key = friend_public_key.to_string();
         let (l2, me2) = (last.clone(), self.clone());
         // Les phases terminales (Done/Failed) de la réception ne sont pas les nôtres : l'installation suit.
         let cb: ProgressFn = Arc::new(move |mut p| {
@@ -321,7 +371,11 @@ impl AppState {
         });
         tokio::spawn(async move {
             me.emit_event("transfer://progress", &progress(TransferPhase::Preparing));
-            let outcome = me.run_join(&key, hm, plan, cb, control, &last, &trusted_before).await;
+            let mut outcome = me.run_join(&src, hm, plan, cb, control, &last, &trusted_before).await;
+            if let (Ok(()), Some(finish)) = (&outcome, finish) {
+                let id = lock(&me.last_join_instance).clone().unwrap_or_default();
+                outcome = finish(me.clone(), id).await;
+            }
             // RAM choisie avant de rejoindre (aussi pour une instance invitée réutilisée : même ami, même pack).
             if outcome.is_ok() {
                 if let Some(id) = lock(&me.last_join_instance).clone() {
@@ -345,7 +399,7 @@ impl AppState {
     #[allow(clippy::too_many_arguments)]
     async fn run_join(
         &self,
-        key: &str,
+        src: &PackSource,
         hm: HostManifest,
         plan: Plan,
         cb: ProgressFn,
@@ -353,6 +407,7 @@ impl AppState {
         last: &Arc<Mutex<Option<TransferProgress>>>,
         trusted_before: &std::collections::HashSet<String>,
     ) -> Result<(), String> {
+        let key = src.key();
         let manifest = hm.manifest;
         let mh = core_lib::manifest::manifest_hash(&manifest);
         let id = format!("{}-{}", &key[..16], &mh[..16]);
@@ -383,7 +438,10 @@ impl AppState {
             self.emit_event("transfer://progress", &TransferProgress { phase: ph, ..base });
         };
         phase(TransferPhase::Verifying);
-        let host_label = self.friends.get_friend(key).ok().flatten().map(|f| f.name).unwrap_or_else(|| "ami".into());
+        let host_label = match src {
+            PackSource::Member { label, .. } => label.clone(),
+            PackSource::Friend(_) => self.friends.get_friend(key).ok().flatten().map(|f| f.name).unwrap_or_else(|| "ami".into()),
+        };
         let inst = guest::create_guest_instance_from_host(&self.instances, &manifest, &host_label, key, &self.paths.store, &self.store)
             .map_err(|e| self.join_fail("Création de l'instance invitée", &format!("monde {:?}, minecraft {}", manifest.name, manifest.minecraft), &e, Stage::Install))?;
         if let Err(e) = guest::install_manifest_files(&self.instances, &inst, &manifest, &self.paths.store, &self.store) {

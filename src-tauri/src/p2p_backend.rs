@@ -146,6 +146,10 @@ pub trait P2pBackend: Send + Sync {
     }
     /// Récupère le manifeste du monde de l'ami.
     fn fetch_manifest(&self, friend_public_key: String) -> BoxFuture<'_, Result<HostManifest, String>>;
+    /// Manifeste du modpack du groupe `group` chez le membre `member` (« Installer le modpack » d'un serveur de groupe).
+    fn fetch_group_manifest(&self, _member: String, _group: [u8; 16]) -> BoxFuture<'_, Result<HostManifest, String>> {
+        Box::pin(async { Err("Le réseau entre amis n'est pas démarré.".to_string()) })
+    }
     /// Invité, APRÈS réception : mods (chemins) hors Modrinth, calculés sur les sha1 locaux des jars reçus.
     fn find_unknown_mods(&self, _files: Vec<ManifestFile>, _game_dir: PathBuf) -> BoxFuture<'_, Vec<String>> {
         Box::pin(async { vec![] })

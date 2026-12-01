@@ -30,6 +30,37 @@ pub struct ContentCheck {
 /// Versions essayées pour trouver la version recommandée.
 pub(super) const CONTENT_TRIES: usize = 8;
 
+/// Versions compatibles Minecraft / loader, la plus récente d'abord : (id de version, candidat ou raison).
+async fn version_candidates(
+    p: &Providers,
+    ctx: &Ctx<'_>,
+    source: BrowseSource,
+    project: &str,
+) -> Result<Vec<(String, std::result::Result<Cand, String>)>> {
+    let mc = ctx.mc;
+    let mut cands: Vec<(String, std::result::Result<Cand, String>)> = Vec::new();
+    match source {
+        BrowseSource::Modrinth => {
+            for v in browse::modrinth_versions(p, project, BrowseKind::Mod, Some(mc), ctx.loader_opt()).await? {
+                let c = browse::plan_modrinth(p, &v, ".jar")
+                    .map(|pl| Cand { pl, version: v.version_number.clone(), hints: mr_hints(&v) })
+                    .map_err(|e| e.to_string());
+                cands.push((v.id.clone(), c));
+            }
+        }
+        BrowseSource::Curseforge => {
+            let id: u64 = project.parse().map_err(|_| invalid("identifiant CurseForge invalide"))?;
+            for f in browse::cf_versions(p, project, BrowseKind::Mod, Some(mc), ctx.loader_opt()).await? {
+                let c = browse::plan_cf(p, &f, id, ".jar")
+                    .map(|pl| Cand { pl, version: f.display_name.clone(), hints: cf_hints(&f) })
+                    .map_err(|_| "L'auteur interdit le téléchargement par les applications.".to_string());
+                cands.push((f.id.to_string(), c));
+            }
+        }
+    }
+    Ok(cands)
+}
+
 /// Essaie les versions d'un mod dans le pack (simulation, rien n'est écrit dans l'instance) : version recommandée,
 /// verdict par version, fichiers déjà installés. `only` : ne juger que cette version.
 #[allow(clippy::too_many_arguments)]
@@ -69,27 +100,7 @@ pub async fn check_content(
         }
     }
 
-    // Versions compatibles Minecraft / loader, la plus récente d'abord : (id de version, candidat ou raison).
-    let mut cands: Vec<(String, std::result::Result<Cand, String>)> = Vec::new();
-    match source {
-        BrowseSource::Modrinth => {
-            for v in browse::modrinth_versions(p, project, BrowseKind::Mod, Some(mc), ctx.loader_opt()).await? {
-                let c = browse::plan_modrinth(p, &v, ".jar")
-                    .map(|pl| Cand { pl, version: v.version_number.clone(), hints: mr_hints(&v) })
-                    .map_err(|e| e.to_string());
-                cands.push((v.id.clone(), c));
-            }
-        }
-        BrowseSource::Curseforge => {
-            let id: u64 = project.parse().map_err(|_| invalid("identifiant CurseForge invalide"))?;
-            for f in browse::cf_versions(p, project, BrowseKind::Mod, Some(mc), ctx.loader_opt()).await? {
-                let c = browse::plan_cf(p, &f, id, ".jar")
-                    .map(|pl| Cand { pl, version: f.display_name.clone(), hints: cf_hints(&f) })
-                    .map_err(|_| "L'auteur interdit le téléchargement par les applications.".to_string());
-                cands.push((f.id.to_string(), c));
-            }
-        }
-    }
+    let mut cands = version_candidates(p, &ctx, source, project).await?;
     if let Some(o) = only {
         cands.retain(|(id, _)| id == o);
     }

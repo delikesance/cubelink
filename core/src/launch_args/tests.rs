@@ -1,6 +1,6 @@
 use super::*;
 use crate::loader::fabric::merge_with_vanilla;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::Path;
 
 fn vanilla(extra: Value) -> VersionJson {

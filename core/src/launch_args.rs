@@ -8,8 +8,6 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use serde_json::Value;
-
 use crate::loader::fabric::MergedVersion;
 use crate::mojang::libraries::{classpath, resolve, Arch, Os};
 use crate::mojang::versions::VersionJson;

@@ -79,6 +79,53 @@ fn snapshot(g: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// Monte sur le faux Modrinth deux versions du projet (chacune un vrai .mrpack) et les jars servis par le « CDN ».
+async fn mount_catalogue(mr: &MockServer, base: &str) {
+    let v1 = mrpack_bytes(
+        base,
+        "1.0.0",
+        &[("mods/a.jar", A1), ("mods/b.jar", B)],
+        &[("overrides/config/pack.toml", b"mode=normal\n")],
+    );
+    let v2 = mrpack_bytes(
+        base,
+        "1.1.0",
+        &[("mods/a.jar", A2), ("mods/c.jar", C)],
+        &[("overrides/config/pack.toml", b"mode=hard\n")],
+    );
+    for (name, bytes) in [("pack-1.0.0.mrpack", &v1), ("pack-1.1.0.mrpack", &v2)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/cdn/{name}")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone()))
+            .mount(mr)
+            .await;
+    }
+    for c in [A1, A2, B, C] {
+        Mock::given(method("GET"))
+            .and(path(format!("/cdn/{}", &sha512(c)[..16])))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec()))
+            .mount(mr)
+            .await;
+    }
+    let ver1 = version_json(base, "VER100", "1.0.0", "2026-01-01T00:00:00Z", "pack-1.0.0.mrpack", &v1);
+    let ver2 = version_json(base, "VER110", "1.1.0", "2026-03-01T00:00:00Z", "pack-1.1.0.mrpack", &v2);
+    Mock::given(method("GET"))
+        .and(path("/v2/version/VER100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&ver1))
+        .mount(mr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/version/VER110"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&ver2))
+        .mount(mr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/project/PACKPROJ/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([ver2, ver1])))
+        .mount(mr)
+        .await;
+}
+
 #[tokio::test]
 async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     let d = tempfile::tempdir().unwrap();
@@ -95,50 +142,7 @@ async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
         allow_loopback: true,
     };
 
-    // Catalogue : deux versions du projet, chacune un vrai .mrpack, plus les jars servis par le « CDN ».
-    let v1 = mrpack_bytes(
-        &base,
-        "1.0.0",
-        &[("mods/a.jar", A1), ("mods/b.jar", B)],
-        &[("overrides/config/pack.toml", b"mode=normal\n")],
-    );
-    let v2 = mrpack_bytes(
-        &base,
-        "1.1.0",
-        &[("mods/a.jar", A2), ("mods/c.jar", C)],
-        &[("overrides/config/pack.toml", b"mode=hard\n")],
-    );
-    for (name, bytes) in [("pack-1.0.0.mrpack", &v1), ("pack-1.1.0.mrpack", &v2)] {
-        Mock::given(method("GET"))
-            .and(path(format!("/cdn/{name}")))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone()))
-            .mount(&mr)
-            .await;
-    }
-    for c in [A1, A2, B, C] {
-        Mock::given(method("GET"))
-            .and(path(format!("/cdn/{}", &sha512(c)[..16])))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec()))
-            .mount(&mr)
-            .await;
-    }
-    let ver1 = version_json(&base, "VER100", "1.0.0", "2026-01-01T00:00:00Z", "pack-1.0.0.mrpack", &v1);
-    let ver2 = version_json(&base, "VER110", "1.1.0", "2026-03-01T00:00:00Z", "pack-1.1.0.mrpack", &v2);
-    Mock::given(method("GET"))
-        .and(path("/v2/version/VER100"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(&ver1))
-        .mount(&mr)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/v2/version/VER110"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(&ver2))
-        .mount(&mr)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/v2/project/PACKPROJ/version"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([ver2, ver1])))
-        .mount(&mr)
-        .await;
+    mount_catalogue(&mr, &base).await;
 
     let opts = ImportOptions {
         allowed_hosts: vec!["127.0.0.1".into()],

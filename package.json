@@ -16,7 +16,6 @@
     "test:scripts": "node --test scripts/check-size.test.mjs scripts/rust-scope.test.mjs scripts/canary-version.test.mjs scripts/scene-bench/stats.test.mjs scripts/scene-bench/command.test.mjs scripts/scene-bench/compositor.test.mjs",
     "bench:scene": "node scripts/scene-bench/bench.mjs",
     "size": "node scripts/check-size.mjs",
-    "size:update": "node scripts/check-size.mjs --update",
     "knip": "knip --no-progress",
     "dup": "jscpd"
   },

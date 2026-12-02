@@ -28,7 +28,7 @@ Le code le plus simple qui résout le besoin d'aujourd'hui. Supprimer vaut mieux
 
 ## Code
 - TDD : test rouge, code vert, nettoyage. Pas de feature sans test qui la prouve.
-- Un fichier, une responsabilité : viser moins de 200 lignes, jamais plus de 400 (`scripts/check-size.mjs`). Les fichiers hérités plus longs sont listés dans `scripts/size-budget.json` : ils rétrécissent, ne grossissent jamais, et se découpent dès qu'on y travaille (`npm run size:update` resserre le budget).
+- Un fichier, une responsabilité : viser moins de 200 lignes, jamais plus de 400 (`scripts/check-size.mjs` ; seul `src/services/bindings.ts`, généré, y échappe).
 - Rust : un module trop long devient `foo.rs` (racine courte, `pub use`) et `foo/<partie>.rs` ; ses tests unitaires vont dans `foo/tests.rs`. Fonctions de 100 lignes au plus, complexité cognitive de 25 au plus (lints du workspace). Erreurs typées (`thiserror`) dans les crates, `anyhow` à la frontière, pas d'`unwrap()` hors tests. Style : `rustfmt.toml` (120 colonnes).
 - TypeScript : `strict`, `noUnusedLocals`, `noUnusedParameters`, pas d'`any`, aucun export inutilisé (`knip`).
 - Noms explicites, fonctions courtes, types stricts : le code se comprend sans lire le reste du dépôt.

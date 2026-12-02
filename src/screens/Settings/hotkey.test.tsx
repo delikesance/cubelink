@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell } from "../../app/shell";
 import { createFakeServices } from "../../services/fake";
-import { validateHotkey } from "./index";
+import { validateHotkey } from "./settingsRules";
 
 beforeEach(() => { window.location.hash = "#/settings"; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

@@ -52,7 +52,6 @@ fn windows_total_mb() -> Option<u64> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -41,10 +41,18 @@ impl Reach {
         match self {
             Reach::Offline => "Ton ami n'est pas en ligne. Il doit ouvrir Cubelink.",
             Reach::NotFriend => "Ton ami ne t'a pas dans sa liste d'amis. Demande-lui de t'ajouter.",
-            Reach::NotInvited => "Ton ami ne t'a pas invité à cette partie. Demande-lui de t'inviter, ou demande à la rejoindre.",
-            Reach::SharingOff => "Ton ami a désactivé le partage de mods. Il doit l'activer dans les Réglages de Cubelink.",
-            Reach::NothingShared => "Ton ami n'a pas encore ouvert son monde : il doit lancer le jeu puis l'ouvrir au réseau local.",
-            Reach::Full => "Le serveur de ton ami est plein, ou tu as trop de connexions ouvertes. Réessaie dans un instant.",
+            Reach::NotInvited => {
+                "Ton ami ne t'a pas invité à cette partie. Demande-lui de t'inviter, ou demande à la rejoindre."
+            }
+            Reach::SharingOff => {
+                "Ton ami a désactivé le partage de mods. Il doit l'activer dans les Réglages de Cubelink."
+            }
+            Reach::NothingShared => {
+                "Ton ami n'a pas encore ouvert son monde : il doit lancer le jeu puis l'ouvrir au réseau local."
+            }
+            Reach::Full => {
+                "Le serveur de ton ami est plein, ou tu as trop de connexions ouvertes. Réessaie dans un instant."
+            }
         }
     }
 
@@ -104,7 +112,8 @@ mod tests {
 
     #[test]
     fn codes_roundtrip_and_messages_are_distinct() {
-        let all = [Reach::Offline, Reach::NotFriend, Reach::NotInvited, Reach::SharingOff, Reach::NothingShared, Reach::Full];
+        let all =
+            [Reach::Offline, Reach::NotFriend, Reach::NotInvited, Reach::SharingOff, Reach::NothingShared, Reach::Full];
         for r in all {
             if let Some(c) = r.close_code() {
                 assert_eq!(Reach::from_code(u64::from(c)), Some(r));

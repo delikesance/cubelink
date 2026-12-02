@@ -136,7 +136,21 @@ pub(super) fn present(s: &Shared) {
     let mut y = 0;
     while y < h {
         let n = rows.min(h - y);
-        if s.conn.put_image(ImageFormat::Z_PIXMAP, s.curtain, s.gc, w as u16, n as u16, 0, y as i16, 0, s.depth, &buf[y * row..(y + n) * row]).is_err() {
+        if s.conn
+            .put_image(
+                ImageFormat::Z_PIXMAP,
+                s.curtain,
+                s.gc,
+                w as u16,
+                n as u16,
+                0,
+                y as i16,
+                0,
+                s.depth,
+                &buf[y * row..(y + n) * row],
+            )
+            .is_err()
+        {
             return;
         }
         y += n;

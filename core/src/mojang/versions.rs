@@ -32,10 +32,7 @@ pub struct VersionManifest {
 impl VersionManifest {
     /// Cherche une version par identifiant.
     pub fn find(&self, id: &str) -> Result<&VersionEntry> {
-        self.versions
-            .iter()
-            .find(|v| v.id == id)
-            .ok_or_else(|| Error::NotFound(format!("version Minecraft {id}")))
+        self.versions.iter().find(|v| v.id == id).ok_or_else(|| Error::NotFound(format!("version Minecraft {id}")))
     }
 }
 
@@ -136,7 +133,8 @@ impl VersionsClient {
         if !actual.eq_ignore_ascii_case(&entry.sha1) {
             return Err(Error::Integrity { expected: entry.sha1.to_lowercase(), actual });
         }
-        serde_json::from_slice(&bytes).map_err(|e| Error::Network(format!("JSON de version {} invalide : {e}", entry.id)))
+        serde_json::from_slice(&bytes)
+            .map_err(|e| Error::Network(format!("JSON de version {} invalide : {e}", entry.id)))
     }
 }
 
@@ -251,7 +249,11 @@ mod tests {
     async fn version_found_and_verified() {
         let body = version_body();
         let (s, c) = setup(&sha1_hex(body.as_bytes())).await;
-        Mock::given(method("GET")).and(path("/v/1.21.1.json")).respond_with(ResponseTemplate::new(200).set_body_string(body)).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/v/1.21.1.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(&s)
+            .await;
         let m = c.fetch_manifest().await.unwrap();
         let v = c.fetch_version_json(m.find("1.21.1").unwrap()).await.unwrap();
         assert_eq!(v.id, "1.21.1");
@@ -270,7 +272,11 @@ mod tests {
     #[tokio::test]
     async fn wrong_sha1_is_rejected() {
         let (s, c) = setup(&"0".repeat(40)).await;
-        Mock::given(method("GET")).and(path("/v/1.21.1.json")).respond_with(ResponseTemplate::new(200).set_body_string(version_body())).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/v/1.21.1.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(version_body()))
+            .mount(&s)
+            .await;
         let m = c.fetch_manifest().await.unwrap();
         let err = c.fetch_version_json(m.find("1.21.1").unwrap()).await.unwrap_err();
         assert!(matches!(err, Error::Integrity { .. }), "{err:?}");
@@ -302,10 +308,17 @@ mod tests {
         })
         .to_string();
         let s = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/v.json")).respond_with(ResponseTemplate::new(200).set_body_string(body.clone())).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/v.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body.clone()))
+            .mount(&s)
+            .await;
         let entry = VersionEntry {
-            id: "1.8.9".into(), kind: "release".into(), url: format!("{}/v.json", s.uri()),
-            sha1: sha1_hex(body.as_bytes()).to_uppercase(), release_time: String::new(),
+            id: "1.8.9".into(),
+            kind: "release".into(),
+            url: format!("{}/v.json", s.uri()),
+            sha1: sha1_hex(body.as_bytes()).to_uppercase(),
+            release_time: String::new(),
         };
         let v = VersionsClient::new().fetch_version_json(&entry).await.unwrap();
         assert_eq!(v.minecraft_arguments.as_deref(), Some("--username ${auth_player_name}"));

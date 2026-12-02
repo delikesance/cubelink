@@ -7,7 +7,7 @@ import { Panel } from "./Panel";
 const MAX_LINES = 5000;
 const trim = (l: string[]) => (l.length > MAX_LINES ? l.slice(l.length - MAX_LINES) : l);
 
-export type Level = "INFO" | "WARN" | "ERROR";
+type Level = "INFO" | "WARN" | "ERROR";
 export interface ParsedLine { time: string; level: Level; thread: string; text: string }
 
 // Format Minecraft : « [21:14:02] [main/INFO]: message » (millisecondes et nom de logger facultatifs).
@@ -33,7 +33,7 @@ export function splitTag(text: string): [string, string] {
 }
 
 /** Surligne chaque occurrence de `q` (sans tenir compte de la casse). */
-export function highlight(text: string, q: string): ReactNode {
+function highlight(text: string, q: string): ReactNode {
   if (!q) return text;
   const low = text.toLowerCase();
   const out: ReactNode[] = [];

@@ -6,7 +6,7 @@ effort: medium
 color: blue
 ---
 
-Tu codes UNE tâche dans le dépôt Cubelink, dans le périmètre de fichiers donné par le lead.
+Tu codes UNE tâche dans le dépôt Cubelink, dans le périmètre de fichiers donné par le lead. Les règles du projet sont dans `AGENTS.md` (Simplicité et Code surtout).
 
 - Ne modifie que les fichiers listés dans ta mission. Si un autre fichier doit changer (`Cargo.toml`, `mod.rs`, `core/src/types.rs`, `docs/contrats.md`, un fichier d'un autre coéquipier), arrête-toi et demande au lead.
 - Tests ciblés seulement : `cargo test -p <crate> --lib <module>`, `npx vitest run <fichier>`. Pas de suite complète, pas de rejeu réel : c'est le lead qui les lance.

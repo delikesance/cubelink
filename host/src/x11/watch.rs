@@ -30,8 +30,13 @@ fn is_game_class(c: &str) -> bool {
 /// Demarre le fil des evenements.
 pub(super) fn start(s: &Arc<Shared>) -> Result<(), String> {
     let c = &s.conn;
-    c.change_window_attributes(s.root, &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY)).map_err(|e| e.to_string())?;
-    c.change_window_attributes(s.parent, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::FOCUS_CHANGE)).map_err(|e| e.to_string())?;
+    c.change_window_attributes(s.root, &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY))
+        .map_err(|e| e.to_string())?;
+    c.change_window_attributes(
+        s.parent,
+        &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::FOCUS_CHANGE),
+    )
+    .map_err(|e| e.to_string())?;
     c.flush().map_err(|e| e.to_string())?;
     let s2 = s.clone();
     std::thread::Builder::new()
@@ -90,13 +95,23 @@ fn handle(s: &Shared, ev: Event) {
             }
         }
         // le gestionnaire de fenetres rend le focus au launcher (pas a la fenetre fille reparentee) : le jeu le reprend
-        Event::FocusIn(e) if e.event == s.parent && e.mode == NotifyMode::NORMAL && matches!(e.detail, NotifyDetail::ANCESTOR | NotifyDetail::NONLINEAR) => {
+        Event::FocusIn(e)
+            if e.event == s.parent
+                && e.mode == NotifyMode::NORMAL
+                && matches!(e.detail, NotifyDetail::ANCESTOR | NotifyDetail::NONLINEAR) =>
+        {
             embedded::refocus(s);
         }
         Event::MapNotify(_) | Event::UnmapNotify(_) => {}
         Event::ReparentNotify(e) => {
-            if e.parent != s.stage && s.lock().adopted.contains(&e.window) && !s.lock().origin.get(&e.window).is_some_and(|o| o.transient) {
-                s.log(format!("le jeu a defait le rattachement de sa fenetre {:#x} (nouveau parent {:#x})", e.window, e.parent));
+            if e.parent != s.stage
+                && s.lock().adopted.contains(&e.window)
+                && !s.lock().origin.get(&e.window).is_some_and(|o| o.transient)
+            {
+                s.log(format!(
+                    "le jeu a defait le rattachement de sa fenetre {:#x} (nouveau parent {:#x})",
+                    e.window, e.parent
+                ));
                 embedded::reparented_away(s, e.window);
             }
         }
@@ -127,7 +142,10 @@ fn forget(s: &Shared, win: u32) {
 }
 
 fn subscribe(s: &Shared, win: u32) {
-    let _ = s.conn.change_window_attributes(win, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE));
+    let _ = s.conn.change_window_attributes(
+        win,
+        &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE),
+    );
     s.flush();
 }
 
@@ -173,7 +191,9 @@ pub(super) fn scan(s: &Shared, initial: bool) {
         if st.fell_back || st.pids.is_empty() {
             return;
         }
-        if !initial && (st.current.is_some() || st.scanned_at.is_some_and(|t| now.saturating_duration_since(t) < SCAN_EVERY)) {
+        if !initial
+            && (st.current.is_some() || st.scanned_at.is_some_and(|t| now.saturating_duration_since(t) < SCAN_EVERY))
+        {
             return;
         }
         st.scanned_at = Some(now);

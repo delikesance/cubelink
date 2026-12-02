@@ -10,7 +10,7 @@ import type { TransferProgress } from "../../services/types";
 type StepState = "todo" | "cur" | "done";
 const STEPS = ["Préparation", "Réception des fichiers", "Vérification d'intégrité", "Lancement"] as const;
 
-export const PHASE_TEXT: Record<TransferProgress["phase"], string> = {
+const PHASE_TEXT: Record<TransferProgress["phase"], string> = {
   preparing: "Préparation en cours",
   receiving: "Réception des fichiers",
   verifying: "Vérification d'intégrité",

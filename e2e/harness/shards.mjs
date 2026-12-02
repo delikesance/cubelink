@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const E2E = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Secondes cumulées par fichier (somme des tests, run CI 46265188074). À rafraîchir quand un fichier change beaucoup. */
-export const DURATIONS = {
+const DURATIONS = {
   '01-add-friend': 116,
   '02-join': 12,
   '03-install': 215,

@@ -20,7 +20,11 @@ pub async fn refresh_tokens(
     let xsts = xbox.authenticate(&token.access_token).await?;
     let session = mc.login(&xsts.uhs, &xsts.token).await?;
     Ok(StoredTokens {
-        ms_refresh_token: if token.refresh_token.is_empty() { old.ms_refresh_token.clone() } else { token.refresh_token },
+        ms_refresh_token: if token.refresh_token.is_empty() {
+            old.ms_refresh_token.clone()
+        } else {
+            token.refresh_token
+        },
         ms_expires_at: now + token.expires_in as i64,
         minecraft_token: session.access_token,
         minecraft_expires_at: now + session.expires_in as i64,
@@ -56,16 +60,28 @@ mod tests {
             ("GET", "/entitlements/mcstore", json!({"items":[{"name":"game_minecraft"}]})),
             ("GET", "/minecraft/profile", json!({"id":ID,"name":"Steve"})),
         ] {
-            Mock::given(method(m)).and(path(p)).respond_with(ResponseTemplate::new(200).set_body_json(body)).mount(s).await;
+            Mock::given(method(m))
+                .and(path(p))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(s)
+                .await;
         }
     }
 
     fn clients(s: &MockServer) -> (DeviceCodeClient, XboxClient, MinecraftClient) {
-        (DeviceCodeClient::with_base_url("cid", s.uri()), XboxClient::with_base_urls(s.uri(), s.uri()), MinecraftClient::with_base_url(s.uri()))
+        (
+            DeviceCodeClient::with_base_url("cid", s.uri()),
+            XboxClient::with_base_urls(s.uri(), s.uri()),
+            MinecraftClient::with_base_url(s.uri()),
+        )
     }
 
     async fn token(s: &MockServer, status: u16, body: serde_json::Value) {
-        Mock::given(method("POST")).and(path("/token")).respond_with(ResponseTemplate::new(status).set_body_json(body)).mount(s).await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
+            .mount(s)
+            .await;
     }
 
     #[tokio::test]

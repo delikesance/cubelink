@@ -1,0 +1,22 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "e2e/linux/*.mjs",
+    "tests-fixtures/**/*.mjs",
+    "scripts/**/*.mjs"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "e2e/**/*.{ts,mjs}",
+    "scripts/**/*.mjs",
+    "tests-fixtures/**/*.mjs"
+  ],
+  "ignore": [
+    "src/services/bindings.ts"
+  ],
+  "playwright": {
+    "config": [
+      "e2e/playwright.config.ts"
+    ]
+  }
+}

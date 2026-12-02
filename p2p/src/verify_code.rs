@@ -29,12 +29,7 @@ fn absorb(h: &mut Sha256, data: &[u8]) {
 /// Code de vérification de la paire (moi, ami). `nonce_a` accompagne `my_pub`,
 /// `nonce_b` accompagne `their_pub` : `verify_code(a, b, na, nb)` ==
 /// `verify_code(b, a, nb, na)`.
-pub fn verify_code(
-    my_pub: &[u8; 32],
-    their_pub: &[u8; 32],
-    nonce_a: &[u8],
-    nonce_b: &[u8],
-) -> VerifyCode {
+pub fn verify_code(my_pub: &[u8; 32], their_pub: &[u8; 32], nonce_a: &[u8], nonce_b: &[u8]) -> VerifyCode {
     let (first, second) = if my_pub <= their_pub {
         ((my_pub, nonce_a), (their_pub, nonce_b))
     } else {

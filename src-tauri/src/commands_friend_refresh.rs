@@ -18,7 +18,8 @@ impl AppState {
     /// Recontacte l'ami du code (déjà accepté) et renvoie son nom.
     pub fn friend_refresh_from_code(&self, code: &str) -> Result<String, String> {
         let (_payload, key) = self.parse_other_code(code)?;
-        let friend = self.friends.get_friend(&key).map_err(|e| user_msg(&e))?.ok_or_else(|| NOT_FRIEND_MSG.to_string())?;
+        let friend =
+            self.friends.get_friend(&key).map_err(|e| user_msg(&e))?.ok_or_else(|| NOT_FRIEND_MSG.to_string())?;
         self.backend().recontact_friend(key);
         Ok(friend.name)
     }
@@ -84,7 +85,9 @@ mod tests {
 
     fn add_friend(st: &AppState, byte: u8) -> String {
         let key = hex::encode([byte; 32]);
-        st.friends.add_friend(&Friend { public_key: key.clone(), name: "Alex".into(), trust: TrustLevel::Ask, added_at: 1 }).unwrap();
+        st.friends
+            .add_friend(&Friend { public_key: key.clone(), name: "Alex".into(), trust: TrustLevel::Ask, added_at: 1 })
+            .unwrap();
         key
     }
 

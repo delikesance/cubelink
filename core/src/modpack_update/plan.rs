@@ -16,24 +16,14 @@ pub(super) enum Probe {
 pub(super) fn probe(game_dir: &Path, rel: &str) -> Probe {
     let at = |r: &str| game_dir.join(r.split('/').collect::<PathBuf>());
     match std::fs::symlink_metadata(at(rel)) {
-        Ok(m) if m.is_file() => {
-            return Probe::File {
-                actual: rel.to_string(),
-                disabled: false,
-            }
-        }
+        Ok(m) if m.is_file() => return Probe::File { actual: rel.to_string(), disabled: false },
         Ok(_) => return Probe::Other,
         Err(_) => {}
     }
     if mrpack::mod_jar_name(rel).is_some() {
         let dis = format!("{rel}.disabled");
         match std::fs::symlink_metadata(at(&dis)) {
-            Ok(m) if m.is_file() => {
-                return Probe::File {
-                    actual: dis,
-                    disabled: true,
-                }
-            }
+            Ok(m) if m.is_file() => return Probe::File { actual: dis, disabled: true },
             Ok(_) => return Probe::Other,
             Err(_) => {}
         }
@@ -83,8 +73,17 @@ impl Plan {
 
 /// Compare l'ancien pack, le nouveau pack et le disque. Lit le disque (empreintes) ; ne modifie rien.
 pub(super) fn plan(old: &State, new: &State, game_dir: &Path) -> Result<Plan> {
-    let mut out = Plan::default();
     let mut kept: Vec<String> = Vec::new();
+    let planned = diff(old, new, game_dir, &mut kept)?;
+    let actions = settle_adds(planned, game_dir, &mut kept);
+    kept.sort();
+    kept.dedup();
+    Ok(Plan { actions, kept })
+}
+
+/// Actions brutes : ajout, remplacement ou retrait de chaque fichier, selon l'ancien pack, le nouveau et le disque.
+fn diff(old: &State, new: &State, game_dir: &Path, kept: &mut Vec<String>) -> Result<Vec<Action>> {
+    let mut actions: Vec<Action> = Vec::new();
     for (key, n) in &new.items {
         if protected(&n.path) {
             continue;
@@ -94,10 +93,7 @@ pub(super) fn plan(old: &State, new: &State, game_dir: &Path) -> Result<Plan> {
             continue; // inchangé entre les deux versions : le disque reste comme il est
         }
         match (probe(game_dir, &n.path), old_item) {
-            (Probe::Absent, _) => out.actions.push(Action::Add {
-                item: n.clone(),
-                dest: n.path.clone(),
-            }),
+            (Probe::Absent, _) => actions.push(Action::Add { item: n.clone(), dest: n.path.clone() }),
             (Probe::Other, _) => kept.push(n.path.clone()),
             (Probe::File { actual, disabled }, o) => {
                 let on_disk = disk_path(game_dir, &actual);
@@ -105,17 +101,11 @@ pub(super) fn plan(old: &State, new: &State, game_dir: &Path) -> Result<Plan> {
                     continue; // déjà la bonne version
                 }
                 match o {
-                    Some(o) if o.digest.disk_matches(&on_disk)? => {
-                        out.actions.push(Action::Replace {
-                            item: n.clone(),
-                            dest: actual.clone(),
-                            old: Old {
-                                actual,
-                                disabled,
-                                project: o.provenance.clone(),
-                            },
-                        })
-                    }
+                    Some(o) if o.digest.disk_matches(&on_disk)? => actions.push(Action::Replace {
+                        item: n.clone(),
+                        dest: actual.clone(),
+                        old: Old { actual, disabled, project: o.provenance.clone() },
+                    }),
                     // Modifié par le joueur, ou fichier du joueur au même chemin : il garde sa version.
                     _ => kept.push(n.path.clone()),
                 }
@@ -131,34 +121,28 @@ pub(super) fn plan(old: &State, new: &State, game_dir: &Path) -> Result<Plan> {
             Probe::Other => kept.push(o.path.clone()),
             Probe::File { actual, disabled } => {
                 if o.digest.disk_matches(&disk_path(game_dir, &actual))? {
-                    out.actions.push(Action::Remove {
-                        old: Old {
-                            actual,
-                            disabled,
-                            project: o.provenance.clone(),
-                        },
-                    });
+                    actions.push(Action::Remove { old: Old { actual, disabled, project: o.provenance.clone() } });
                 } else {
                     kept.push(o.path.clone());
                 }
             }
         }
     }
+    Ok(actions)
+}
 
+/// Ajuste les ajouts : un mod désactivé le reste, et un mod déjà présent sous une autre version n'est pas doublé.
+fn settle_adds(planned: Vec<Action>, game_dir: &Path, kept: &mut Vec<String>) -> Vec<Action> {
     // Un mod désactivé par le joueur reste désactivé dans sa nouvelle version (même projet, autre nom de fichier).
-    let disabled_projects: HashSet<Provenance> = out
-        .actions
+    let disabled_projects: HashSet<Provenance> = planned
         .iter()
         .filter_map(|a| match a {
-            Action::Remove { old } | Action::Replace { old, .. } if old.disabled => {
-                old.project.clone()
-            }
+            Action::Remove { old } | Action::Replace { old, .. } if old.disabled => old.project.clone(),
             _ => None,
         })
         .collect();
     // Noms (de base) des jars qui quittent `mods/` avec cette mise à jour.
-    let leaving: HashSet<String> = out
-        .actions
+    let leaving: HashSet<String> = planned
         .iter()
         .filter_map(|a| match a {
             Action::Remove { old } | Action::Replace { old, .. } => {
@@ -167,30 +151,25 @@ pub(super) fn plan(old: &State, new: &State, game_dir: &Path) -> Result<Plan> {
             _ => None,
         })
         .collect();
-    let mut actions = Vec::with_capacity(out.actions.len());
-    for a in std::mem::take(&mut out.actions) {
+    let mut actions = Vec::with_capacity(planned.len());
+    for a in planned {
         match a {
             Action::Add { item, dest } => {
                 let name = mrpack::mod_jar_name(&item.path).map(str::to_string);
                 if let (Some(name), Some(p)) = (&name, &item.provenance) {
                     // Le joueur a déjà une autre version de ce mod (installée depuis le catalogue, par exemple) : l'ajouter
                     // donnerait deux jars du même mod, que le jeu refuse. Il garde la sienne.
-                    let other = mods::files_of_project(game_dir, &p.source, &p.id)
-                        .into_iter()
-                        .find(|f| {
-                            f != name
-                                && !leaving.contains(f)
-                                && !matches!(probe(game_dir, &format!("mods/{f}")), Probe::Absent)
-                        });
+                    let other = mods::files_of_project(game_dir, &p.source, &p.id).into_iter().find(|f| {
+                        f != name
+                            && !leaving.contains(f)
+                            && !matches!(probe(game_dir, &format!("mods/{f}")), Probe::Absent)
+                    });
                     if let Some(other) = other {
                         kept.push(format!("mods/{other}"));
                         continue;
                     }
                     if disabled_projects.contains(p) {
-                        actions.push(Action::Add {
-                            item: item.clone(),
-                            dest: format!("{dest}.disabled"),
-                        });
+                        actions.push(Action::Add { item: item.clone(), dest: format!("{dest}.disabled") });
                         continue;
                     }
                 }
@@ -199,9 +178,5 @@ pub(super) fn plan(old: &State, new: &State, game_dir: &Path) -> Result<Plan> {
             other => actions.push(other),
         }
     }
-    out.actions = actions;
-    kept.sort();
-    kept.dedup();
-    out.kept = kept;
-    Ok(out)
+    actions
 }

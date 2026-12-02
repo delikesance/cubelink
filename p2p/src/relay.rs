@@ -14,7 +14,6 @@ use core_lib::types::{Error, Result};
 use iroh::endpoint::presets;
 use iroh::{Endpoint, RelayMode, SecretKey};
 
-
 /// Où l'endpoint publie ses adresses et cherche celles des pairs (le code ami n'en porte jamais).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lookup {
@@ -55,7 +54,12 @@ pub async fn build_endpoint(secret: SecretKey, alpns: Vec<Vec<u8>>, port: Option
 
 /// Comme [`build_endpoint`], avec la DHT Mainline si `dht` : nos adresses y sont publiées et celles d'un pair connu
 /// par sa seule clé y sont cherchées (voir [`crate::dht`]). Toujours aucun relais.
-pub async fn build_endpoint_with(secret: SecretKey, alpns: Vec<Vec<u8>>, port: Option<u16>, lookup: Lookup) -> Result<Endpoint> {
+pub async fn build_endpoint_with(
+    secret: SecretKey,
+    alpns: Vec<Vec<u8>>,
+    port: Option<u16>,
+    lookup: Lookup,
+) -> Result<Endpoint> {
     if let Some(p) = port.filter(|p| *p != 0) {
         // IPv6 seulement si le système en a (sinon la liaison explicite échoue), et une pause entre deux essais : une
         // liaison ratée libère ses sockets de façon asynchrone.
@@ -196,7 +200,13 @@ mod tests {
         for l in ["127.0.0.1", "::1", "0.0.0.0", "::", "ff02::1", "224.0.0.1"] {
             assert_eq!(c(l), Loopback, "{l}");
         }
-        assert!(Mapped < GlobalV6 && GlobalV6 < PublicV4 && PublicV4 < Private && Private < LinkLocal && LinkLocal < Loopback);
+        assert!(
+            Mapped < GlobalV6
+                && GlobalV6 < PublicV4
+                && PublicV4 < Private
+                && Private < LinkLocal
+                && LinkLocal < Loopback
+        );
         assert!(is_public("2001:db8::1".parse().unwrap()) && is_public("93.184.216.34".parse().unwrap()));
         assert!(!is_public("192.168.1.2".parse().unwrap()) && !is_public("fe80::1".parse().unwrap()));
     }

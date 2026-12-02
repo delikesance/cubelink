@@ -37,3 +37,6 @@ windows-sys = { version = "0.61", features = [
 # `randr` : moniteurs (RandR 1.5), pour le plein ecran et la restitution sur le moniteur du launcher.
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.14", features = ["shape", "randr"] }
+
+[lints]
+workspace = true

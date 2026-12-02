@@ -3,7 +3,7 @@
 // Rien ne s'affiche sur le bureau : le jeu ne vise que le compositeur du banc (voir command.mjs, gameEnv).
 //
 //   node scripts/scene-bench/bench.mjs --instance <id> --world <monde> [--configs wayland,x11] [--gpu intel,nvidia]
-//        [--runs 2] [--refresh 60] [--backend opengl|vulkan] [--log <latest.log>] [--out docs/rapports/scene-linux-mesures.md]
+//        [--runs 2] [--refresh 60] [--backend opengl|vulkan] [--log <latest.log>] [--out docs/scene-linux-mesures.md]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

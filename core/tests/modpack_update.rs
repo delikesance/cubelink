@@ -35,8 +35,10 @@ fn sha512(b: &[u8]) -> String {
 fn mrpack_bytes(server: &str, version: &str, files: &[(&str, &[u8])], overrides: &[(&str, &[u8])]) -> Vec<u8> {
     let files: Vec<_> = files
         .iter()
-        .map(|(p, c)| json!({"path": p, "hashes": {"sha512": sha512(c), "sha1": core_lib::unknown_mods::sha1_hex(c)},
-            "downloads": [format!("{server}/cdn/{}", &sha512(c)[..16])], "fileSize": c.len()}))
+        .map(|(p, c)| {
+            json!({"path": p, "hashes": {"sha512": sha512(c), "sha1": core_lib::unknown_mods::sha1_hex(c)},
+            "downloads": [format!("{server}/cdn/{}", &sha512(c)[..16])], "fileSize": c.len()})
+        })
         .collect();
     let index = json!({"formatVersion": 1, "game": "minecraft", "versionId": version, "name": "Pack Test", "files": files,
         "dependencies": {"minecraft": "1.21.1", "fabric-loader": "0.16.5"}});
@@ -77,6 +79,53 @@ fn snapshot(g: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// Monte sur le faux Modrinth deux versions du projet (chacune un vrai .mrpack) et les jars servis par le « CDN ».
+async fn mount_catalogue(mr: &MockServer, base: &str) {
+    let v1 = mrpack_bytes(
+        base,
+        "1.0.0",
+        &[("mods/a.jar", A1), ("mods/b.jar", B)],
+        &[("overrides/config/pack.toml", b"mode=normal\n")],
+    );
+    let v2 = mrpack_bytes(
+        base,
+        "1.1.0",
+        &[("mods/a.jar", A2), ("mods/c.jar", C)],
+        &[("overrides/config/pack.toml", b"mode=hard\n")],
+    );
+    for (name, bytes) in [("pack-1.0.0.mrpack", &v1), ("pack-1.1.0.mrpack", &v2)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/cdn/{name}")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone()))
+            .mount(mr)
+            .await;
+    }
+    for c in [A1, A2, B, C] {
+        Mock::given(method("GET"))
+            .and(path(format!("/cdn/{}", &sha512(c)[..16])))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec()))
+            .mount(mr)
+            .await;
+    }
+    let ver1 = version_json(base, "VER100", "1.0.0", "2026-01-01T00:00:00Z", "pack-1.0.0.mrpack", &v1);
+    let ver2 = version_json(base, "VER110", "1.1.0", "2026-03-01T00:00:00Z", "pack-1.1.0.mrpack", &v2);
+    Mock::given(method("GET"))
+        .and(path("/v2/version/VER100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&ver1))
+        .mount(mr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/version/VER110"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&ver2))
+        .mount(mr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/project/PACKPROJ/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([ver2, ver1])))
+        .mount(mr)
+        .await;
+}
+
 #[tokio::test]
 async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     let d = tempfile::tempdir().unwrap();
@@ -87,22 +136,13 @@ async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     let mr = MockServer::start().await;
     let cf = MockServer::start().await;
     let base = mr.uri();
-    let p = Providers { modrinth: ModrinthClient::with_base_url(format!("{base}/v2"), "test"), cf: CfApi::with_base(cf.uri(), "k"), allow_loopback: true };
+    let p = Providers {
+        modrinth: ModrinthClient::with_base_url(format!("{base}/v2"), "test"),
+        cf: CfApi::with_base(cf.uri(), "k"),
+        allow_loopback: true,
+    };
 
-    // Catalogue : deux versions du projet, chacune un vrai .mrpack, plus les jars servis par le « CDN ».
-    let v1 = mrpack_bytes(&base, "1.0.0", &[("mods/a.jar", A1), ("mods/b.jar", B)], &[("overrides/config/pack.toml", b"mode=normal\n")]);
-    let v2 = mrpack_bytes(&base, "1.1.0", &[("mods/a.jar", A2), ("mods/c.jar", C)], &[("overrides/config/pack.toml", b"mode=hard\n")]);
-    for (name, bytes) in [("pack-1.0.0.mrpack", &v1), ("pack-1.1.0.mrpack", &v2)] {
-        Mock::given(method("GET")).and(path(format!("/cdn/{name}"))).respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.clone())).mount(&mr).await;
-    }
-    for c in [A1, A2, B, C] {
-        Mock::given(method("GET")).and(path(format!("/cdn/{}", &sha512(c)[..16]))).respond_with(ResponseTemplate::new(200).set_body_bytes(c.to_vec())).mount(&mr).await;
-    }
-    let ver1 = version_json(&base, "VER100", "1.0.0", "2026-01-01T00:00:00Z", "pack-1.0.0.mrpack", &v1);
-    let ver2 = version_json(&base, "VER110", "1.1.0", "2026-03-01T00:00:00Z", "pack-1.1.0.mrpack", &v2);
-    Mock::given(method("GET")).and(path("/v2/version/VER100")).respond_with(ResponseTemplate::new(200).set_body_json(&ver1)).mount(&mr).await;
-    Mock::given(method("GET")).and(path("/v2/version/VER110")).respond_with(ResponseTemplate::new(200).set_body_json(&ver2)).mount(&mr).await;
-    Mock::given(method("GET")).and(path("/v2/project/PACKPROJ/version")).respond_with(ResponseTemplate::new(200).set_body_json(json!([ver2, ver1]))).mount(&mr).await;
+    mount_catalogue(&mr, &base).await;
 
     let opts = ImportOptions {
         allowed_hosts: vec!["127.0.0.1".into()],
@@ -112,13 +152,22 @@ async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     };
     let dl = DlOptions::default();
     let progress = |_: u32, _: u32, _: &str| {};
-    let input = |v: &str| BrowseInstallInput { source: BrowseSource::Modrinth, id: "PACKPROJ".into(), kind: BrowseKind::Modpack, version_id: Some(v.into()), instance_id: None, ram_mb: None };
+    let input = |v: &str| BrowseInstallInput {
+        source: BrowseSource::Modrinth,
+        id: "PACKPROJ".into(),
+        kind: BrowseKind::Modpack,
+        version_id: Some(v.into()),
+        instance_id: None,
+        ram_mb: None,
+    };
 
     // Installation de la v1 comme « Parcourir » : récupération, import, origine enregistrée.
     let tmp = d.path().join("tmp");
-    let (f1, origin1) = browse::fetch_modpack(&p, &input("VER100"), &store, &index, &tmp.join("a"), &dl, &progress).await.unwrap();
+    let (f1, origin1) =
+        browse::fetch_modpack(&p, &input("VER100"), &store, &index, &tmp.join("a"), &dl, &progress).await.unwrap();
     assert_eq!(origin1.version_id, "VER100");
-    let inst = mrpack::import(&f1, &instances, &store, &index, &opts, None, Arc::new(AtomicBool::new(false))).await.unwrap();
+    let inst =
+        mrpack::import(&f1, &instances, &store, &index, &opts, None, Arc::new(AtomicBool::new(false))).await.unwrap();
     let inst = instances.set_pack(&inst.id, Some(origin1)).unwrap();
     let g = instances.game_dir(&inst.id).unwrap();
     assert_eq!(std::fs::read(g.join("mods/a.jar")).unwrap(), A1);
@@ -135,9 +184,27 @@ async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     let before = snapshot(&g);
 
     // Mise à jour.
-    let (old_file, _) = browse::fetch_modpack(&p, &input("VER100"), &store, &index, &tmp.join("old"), &dl, &progress).await.unwrap();
-    let (new_file, new_origin) = browse::fetch_modpack(&p, &input(&up.version_id), &store, &index, &tmp.join("new"), &dl, &progress).await.unwrap();
-    let r = modpack_update::apply(&instances, &inst.id, Some(&old_file), &new_file, new_origin.clone(), &core_lib::providers::curseforge::CfResolver::new(), &store, &index, &opts, None, Arc::new(AtomicBool::new(false))).await.unwrap();
+    let (old_file, _) =
+        browse::fetch_modpack(&p, &input("VER100"), &store, &index, &tmp.join("old"), &dl, &progress).await.unwrap();
+    let (new_file, new_origin) =
+        browse::fetch_modpack(&p, &input(&up.version_id), &store, &index, &tmp.join("new"), &dl, &progress)
+            .await
+            .unwrap();
+    let r = modpack_update::apply(
+        &instances,
+        &inst.id,
+        Some(&old_file),
+        &new_file,
+        new_origin.clone(),
+        &core_lib::providers::curseforge::CfResolver::new(),
+        &store,
+        &index,
+        &opts,
+        None,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
     assert_eq!((r.added, r.removed, r.replaced), (1, 1, 2), "{r:?}"); // c ajouté ; b retiré ; a et pack.toml remplacés
     assert!(r.kept.is_empty());
     assert_eq!(std::fs::read(g.join("mods/a.jar")).unwrap(), A2);
@@ -150,9 +217,12 @@ async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     let updated = instances.get(&inst.id).unwrap();
     assert_eq!(updated.pack, Some(new_origin));
     assert_eq!(updated.mod_count, 3); // a, c, perso
-    // Le pack est à jour : plus de proposition (la liste du faux catalogue est triée, VER110 en tête).
+                                      // Le pack est à jour : plus de proposition (la liste du faux catalogue est triée, VER110 en tête).
     assert_eq!(modpack_update::check(&p, &updated).await.unwrap(), None);
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("instances").join(&inst.id).join("instance.json")).unwrap()).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(d.path().join("instances").join(&inst.id).join("instance.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(raw["pack"]["version_id"], "VER110");
 
     // Annulation : arbre identique octet pour octet, ancienne origine revenue, la proposition réapparaît.
@@ -160,6 +230,8 @@ async fn catalogue_modpack_is_detected_updated_and_undone_on_a_real_disk() {
     assert_eq!(snapshot(&g), before);
     assert_eq!(back.pack.unwrap().version_id, "VER100");
     assert!(modpack_update::check(&p, &instances.get(&inst.id).unwrap()).await.unwrap().is_some());
-    let leftovers: Vec<PathBuf> = std::fs::read_dir(g.join(modpack_update::BACKUP_DIR)).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    let leftovers: Vec<PathBuf> = std::fs::read_dir(g.join(modpack_update::BACKUP_DIR))
+        .map(|r| r.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }

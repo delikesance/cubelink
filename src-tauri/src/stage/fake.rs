@@ -21,7 +21,14 @@ pub(crate) struct FakeHost(Arc<Mutex<Inner>>);
 
 impl FakeHost {
     pub(crate) fn new() -> FakeHost {
-        FakeHost(Arc::new(Mutex::new(Inner { m: Machine::new(), now: Instant::now(), ready: false, calls: Vec::new(), scale: None, rect: None })))
+        FakeHost(Arc::new(Mutex::new(Inner {
+            m: Machine::new(),
+            now: Instant::now(),
+            ready: false,
+            calls: Vec::new(),
+            scale: None,
+            rect: None,
+        })))
     }
 
     /// Une Scene de test pilotee par ce faux hote (reglage « Jeu integre » actif, comme par defaut).
@@ -233,7 +240,9 @@ fn ancien_jeu_encore_la_abort_ne_le_detache_pas() {
 fn echec_entre_begin_et_la_fin_normale_le_rideau_se_rouvre_toujours() {
     let p = Path::new("x");
     // chaque sortie anticipee de la tache de jeu, reperee par l'etape atteinte quand elle s'arrete
-    for (step, from_switch) in [(0, false), (1, false), (2, false), (3, false), (0, true), (1, true), (2, true), (3, true)] {
+    for (step, from_switch) in
+        [(0, false), (1, false), (2, false), (3, false), (0, true), (1, true), (2, true), (3, true)]
+    {
         let (stage, fake) = FakeHost::stage();
         if from_switch {
             switch_pending(&stage, &fake);

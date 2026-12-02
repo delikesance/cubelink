@@ -26,7 +26,10 @@ static WATCH_TID: AtomicU32 = AtomicU32::new(0);
 /// Demarre le fil de surveillance et attend qu'il soit pret a recevoir `set_hooks`.
 pub(super) fn start() -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<bool>();
-    std::thread::Builder::new().name("cubelink-host-watch".into()).spawn(move || watch_thread(tx)).map_err(|e| e.to_string())?;
+    std::thread::Builder::new()
+        .name("cubelink-host-watch".into())
+        .spawn(move || watch_thread(tx))
+        .map_err(|e| e.to_string())?;
     if !rx.recv_timeout(Duration::from_secs(5)).unwrap_or(false) {
         return Err("fil de surveillance des fenetres : delai depasse".into());
     }
@@ -53,9 +56,25 @@ fn watch_thread(ready: mpsc::Sender<bool>) {
                 }
                 let pid = msg.wParam as u32;
                 if pid != 0 {
-                    hooks[0] = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, null_mut(), Some(win_event), pid, 0, 0 /* OUTOFCONTEXT */);
+                    hooks[0] = SetWinEventHook(
+                        EVENT_OBJECT_CREATE,
+                        EVENT_OBJECT_SHOW,
+                        null_mut(),
+                        Some(win_event),
+                        pid,
+                        0,
+                        0, /* OUTOFCONTEXT */
+                    );
                     // le jeu se recentre lui-meme apres l'adoption : on remet sa fenetre a sa place des qu'elle bouge
-                    hooks[1] = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, null_mut(), Some(win_loc), pid, 0, 0);
+                    hooks[1] = SetWinEventHook(
+                        EVENT_OBJECT_LOCATIONCHANGE,
+                        EVENT_OBJECT_LOCATIONCHANGE,
+                        null_mut(),
+                        Some(win_loc),
+                        pid,
+                        0,
+                        0,
+                    );
                     let posed = hooks.iter().all(|h| !h.is_null());
                     if !posed {
                         // Sans le hook de creation, la fenetre du jeu ne serait vue que par le balayage lent, donc APRES avoir ete
@@ -70,7 +89,11 @@ fn watch_thread(ready: mpsc::Sender<bool>) {
                             s.log(format!("hooks poses sur le processus {pid}"));
                         } else if s.lock().pids.contains(&pid) {
                             s.log(format!("ECHEC de la pose des hooks sur le processus {pid}"));
-                            fallback(s, FallbackReason::HookFailed, format!("SetWinEventHook refuse pour le processus {pid}"));
+                            fallback(
+                                s,
+                                FallbackReason::HookFailed,
+                                format!("SetWinEventHook refuse pour le processus {pid}"),
+                            );
                         }
                     }
                 } else {
@@ -174,10 +197,26 @@ pub(super) fn rescue_hidden(pids: HashSet<u32>, gen: u64) {
 
 /// Hors ecran, sans attendre le jeu (au cas ou la fenetre serait affichee avant son adoption).
 pub(super) unsafe fn park_offscreen(hwnd: HWND) {
-    SetWindowPos(hwnd, null_mut(), -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    SetWindowPos(
+        hwnd,
+        null_mut(),
+        -32000,
+        -32000,
+        0,
+        0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+    );
 }
 
-unsafe extern "system" fn win_loc(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND, id_object: i32, _idc: i32, _tid: u32, _time: u32) {
+unsafe extern "system" fn win_loc(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    _idc: i32,
+    _tid: u32,
+    _time: u32,
+) {
     if id_object != 0 || hwnd.is_null() {
         return;
     }
@@ -185,7 +224,15 @@ unsafe extern "system" fn win_loc(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND,
     embedded::on_moved(s, hwnd);
 }
 
-unsafe extern "system" fn win_event(_hook: HWINEVENTHOOK, event: u32, hwnd: HWND, id_object: i32, _idc: i32, _tid: u32, _time: u32) {
+unsafe extern "system" fn win_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    _idc: i32,
+    _tid: u32,
+    _time: u32,
+) {
     if id_object != 0 || hwnd.is_null() || (event != EVENT_OBJECT_CREATE && event != EVENT_OBJECT_SHOW) {
         return;
     }
@@ -334,7 +381,15 @@ mod tests {
             assert!(is_game_class(c), "{c}");
         }
         // fenetres techniques de SDL 3 (« message seulement »), et tout le reste
-        for c in ["SDLHelperWindowInputCatcher", "SDL_HIDAPI_DEVICE_DETECTION", "GLFW3 Helper", "SunAwtFrame", "IME", "MSCTFIME UI", ""] {
+        for c in [
+            "SDLHelperWindowInputCatcher",
+            "SDL_HIDAPI_DEVICE_DETECTION",
+            "GLFW3 Helper",
+            "SunAwtFrame",
+            "IME",
+            "MSCTFIME UI",
+            "",
+        ] {
             assert!(!is_game_class(c), "{c}");
         }
         assert!(super::is_helper_title("GLFW message window"));

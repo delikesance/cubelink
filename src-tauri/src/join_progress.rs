@@ -41,7 +41,15 @@ mod tests {
     use core_lib::types::TransferPhase;
 
     fn p(bytes_done: u64, bytes_total: u64, files_done: u32, files_total: u32) -> TransferProgress {
-        TransferProgress { phase: TransferPhase::Receiving, files_done, files_total, bytes_done, bytes_total, speed_bps: 7, error: None }
+        TransferProgress {
+            phase: TransferPhase::Receiving,
+            files_done,
+            files_total,
+            bytes_done,
+            bytes_total,
+            speed_bps: 7,
+            error: None,
+        }
     }
 
     const FIRST: Shown = Shown { bytes: 120, files: 5, bytes_total: 120, files_total: 5 };

@@ -32,7 +32,10 @@ async fn l_ami_revient_en_ligne_apres_redemarrage() {
     wait_for("demande chez B", 20, || b.st.friend_requests(0, 10, None).unwrap().total == 1).await;
     b.st.friend_accept(&a.key()).await.unwrap();
     // B (l'accepteur) connaît déjà l'adresse du demandeur dès le retour de l'acceptation.
-    assert!(b.st.friends.get_friend_addr(&a.key()).unwrap().is_some(), "adresse du demandeur mémorisée à l'acceptation");
+    assert!(
+        b.st.friends.get_friend_addr(&a.key()).unwrap().is_some(),
+        "adresse du demandeur mémorisée à l'acceptation"
+    );
     wait_for("ami chez A", 20, || a.st.friends.is_friend(&b_key).unwrap()).await;
     wait_for("B en ligne chez A", 20, || a.sees_online(&b_key)).await;
 
@@ -73,7 +76,8 @@ async fn l_ami_qui_redemarre_nous_rafraichit_son_adresse() {
     b.be.shutdown().await;
     drop(b);
     // Occupe l'ancien port de B (l'OS le redonnerait sinon) : B doit se relier sur un autre port.
-    let old_ports: Vec<u16> = old.addrs.iter().filter_map(|a| a.parse::<std::net::SocketAddr>().ok()).map(|a| a.port()).collect();
+    let old_ports: Vec<u16> =
+        old.addrs.iter().filter_map(|a| a.parse::<std::net::SocketAddr>().ok()).map(|a| a.port()).collect();
     let _held: Vec<std::net::UdpSocket> = old_ports
         .iter()
         .flat_map(|p| [format!("0.0.0.0:{p}"), format!("[::]:{p}")])

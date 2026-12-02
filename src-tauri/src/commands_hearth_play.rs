@@ -17,7 +17,8 @@ use crate::hearth::{CONFIRM_HOST, EULA_REQUIRED, HOST_STEPS};
 use crate::state::AppState;
 
 /// Sans instance liée, rien ne se lance : le modpack s'installe depuis la carte.
-pub const NO_PACK: &str = "Installe d'abord le modpack du groupe : bouton « Installer le modpack » sur la carte du serveur.";
+pub const NO_PACK: &str =
+    "Installe d'abord le modpack du groupe : bouton « Installer le modpack » sur la carte du serveur.";
 const FORK: &str = "Deux versions du monde existent : choisis laquelle garder depuis la page du serveur.";
 const RUNNING: &str = "le serveur de ce groupe tourne déjà";
 
@@ -137,7 +138,8 @@ impl AppState {
                     waited_for = Some(peer);
                     rt.pull_from(g, peer).await?;
                     // Tout ce que ce membre annonce : sa tête n'a pas forcément encore son contenu.
-                    let versions: Vec<_> = rt.announced_by(&g, &peer).iter().filter_map(|id| rt.version(&g, id)).collect();
+                    let versions: Vec<_> =
+                        rt.announced_by(&g, &peer).iter().filter_map(|id| rt.version(&g, id)).collect();
                     let versions = if versions.is_empty() { rt.heads_of(&g).unwrap_or_default() } else { versions };
                     for v in versions {
                         rt.fetch_version_user(g, &v, Some(peer)).await?;
@@ -148,7 +150,8 @@ impl AppState {
                 Step::AskAlone => {
                     let clean = |s: String| s.replace(['|', ';'], " ");
                     let names: Vec<String> = round.unreachable.iter().map(|k| clean(rt.name_of(k))).collect();
-                    let unclean = rt.unclean_holder(&g).map(|k| format!("|{}", clean(rt.name_of(&k)))).unwrap_or_default();
+                    let unclean =
+                        rt.unclean_holder(&g).map(|k| format!("|{}", clean(rt.name_of(&k)))).unwrap_or_default();
                     return Err(format!("{CONFIRM_HOST}|alone|{}{unclean}", names.join(";")));
                 }
                 Step::Unclean(holder) => {
@@ -172,7 +175,9 @@ impl AppState {
         if rt.world_complete(&head) || rt.online_member_has_world(&g, &head).await {
             return Err("Le monde de la dernière version est de nouveau disponible : clique sur Jouer.".into());
         }
-        let prev = rt.complete_head(&g).ok_or("aucune version complète sur ce PC pour repartir : il faut attendre l'auteur")?;
+        let prev = rt
+            .complete_head(&g)
+            .ok_or("aucune version complète sur ce PC pour repartir : il faut attendre l'auteur")?;
         self.hearth_host(g, instance, Some(prev.id())).await
     }
 
@@ -184,7 +189,10 @@ impl AppState {
         }
         let v = rt.version(&g, &vid).ok_or("cette version n'existe plus")?;
         if !rt.world_complete(&v) {
-            return Err(format!("Le contenu de la version {} n'est plus sur ce PC : elle ne peut pas servir de départ.", v.header.number));
+            return Err(format!(
+                "Le contenu de la version {} n'est plus sur ce PC : elle ne peut pas servir de départ.",
+                v.header.number
+            ));
         }
         if rt.head(&g).is_some_and(|h| h.id() == vid) {
             return Err("C'est déjà la version actuelle : clique sur Jouer.".into());

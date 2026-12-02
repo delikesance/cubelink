@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isWin = process.platform === 'win32';
 
 function run(cmd, args, env = {}) {
@@ -30,7 +30,7 @@ export function binaryPath({ release = false, targetDir } = {}) {
   return path.join(dir, release ? 'release' : 'debug', isWin ? 'cubelink.exe' : 'cubelink');
 }
 
-export function build({ release = false, skipFront = false, skipCargo = false } = {}) {
+function build({ release = false, skipFront = false, skipCargo = false } = {}) {
   const targetDir = process.env.CUBELINK_E2E_TARGET_DIR ?? path.join(ROOT, 'target', 'E0.4');
   if (!skipFront) run('npm', ['run', 'build']);
   if (!skipCargo) {

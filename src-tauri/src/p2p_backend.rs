@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use std::path::PathBuf;
 
-use core_lib::unknown_mods::UnknownReport;
 use core_lib::types::{Error, Friend, Manifest, ManifestFile, Presence, TransferProgress, VerifyCode};
-use p2p_lib::transfer::plan::Plan;
+use core_lib::unknown_mods::UnknownReport;
 use p2p_lib::friend_code::FriendCodePayload;
 use p2p_lib::invite::InviteMessage;
 use p2p_lib::join_request::JoinAnswer;
+use p2p_lib::transfer::plan::Plan;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type ProgressFn = Arc<dyn Fn(TransferProgress) + Send + Sync>;

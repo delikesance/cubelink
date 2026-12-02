@@ -23,12 +23,7 @@ impl Drop for KillOnDrop {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn meme_mod_modrinth_puis_curseforge_reste_installe() {
-    if Command::new("node")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .status()
-        .is_err()
-    {
+    if Command::new("node").arg("--version").stdout(Stdio::null()).status().is_err() {
         eprintln!("node absent : test ignoré");
         return;
     }
@@ -43,10 +38,7 @@ async fn meme_mod_modrinth_puis_curseforge_reste_installe() {
     let _server = KillOnDrop(child);
     let mut line = String::new();
     BufReader::new(stdout).read_line(&mut line).unwrap();
-    let base = serde_json::from_str::<serde_json::Value>(&line).unwrap()["base"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let base = serde_json::from_str::<serde_json::Value>(&line).unwrap()["base"].as_str().unwrap().to_string();
     for (k, v) in [
         ("CUBELINK_TEST_MODE", "1"),
         ("CUBELINK_TEST_MODRINTH_API", base.as_str()),
@@ -59,24 +51,12 @@ async fn meme_mod_modrinth_puis_curseforge_reste_installe() {
     let st = &alex.st;
     let inst = st
         .instances
-        .create(
-            "Monde de test",
-            "1.21.1",
-            LoaderSpec {
-                loader: Loader::Fabric,
-                version: "0.16.0".into(),
-            },
-            2048,
-        )
+        .create("Monde de test", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() }, 2048)
         .unwrap();
     let mods = st.instances.game_dir(&inst.id).unwrap().join("mods");
     let list = || {
         let mut v: Vec<String> = std::fs::read_dir(&mods)
-            .map(|d| {
-                d.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
+            .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
             .unwrap_or_default();
         v.sort();
         v
@@ -89,22 +69,10 @@ async fn meme_mod_modrinth_puis_curseforge_reste_installe() {
         instance_id: Some(inst.id.clone()),
         ram_mb: None,
     };
-    st.browse_install(install(BrowseSource::Modrinth, "mod-0"))
-        .await
-        .unwrap();
+    st.browse_install(install(BrowseSource::Modrinth, "mod-0")).await.unwrap();
     eprintln!("après Modrinth : {:?}", list());
-    let r = st
-        .browse_install(install(BrowseSource::Curseforge, "1001"))
-        .await;
-    eprintln!(
-        "après CurseForge : {:?} -> {:?}",
-        list(),
-        r.as_ref().map(|_| ())
-    );
+    let r = st.browse_install(install(BrowseSource::Curseforge, "1001")).await;
+    eprintln!("après CurseForge : {:?} -> {:?}", list(), r.as_ref().map(|_| ()));
     r.unwrap();
-    assert!(
-        list().iter().any(|f| f.starts_with("mod-1-1.0.0")),
-        "{:?}",
-        list()
-    );
+    assert!(list().iter().any(|f| f.starts_with("mod-1-1.0.0")), "{:?}", list());
 }

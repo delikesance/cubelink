@@ -18,8 +18,8 @@ use p2p_lib::reach::Reach;
 use p2p_lib::transfer::send::{Host, PeerAuthorizer, ServeIndex, ServeLimits};
 
 use crate::hearth::{parse_key, HearthRuntime};
-use p2p_lib::presence::PeerKey;
 use crate::state::lock;
+use p2p_lib::presence::PeerKey;
 
 /// Durée pendant laquelle un modpack servi reste prêt sans nouvelle demande de manifeste.
 pub const IDLE: Duration = Duration::from_secs(2 * 3600);
@@ -96,13 +96,7 @@ pub struct GroupPacks {
 
 impl GroupPacks {
     pub fn new(view: Arc<dyn GroupView>, instances: Arc<InstanceStore>, snap_root: PathBuf) -> Arc<Self> {
-        Arc::new(Self {
-            view,
-            instances,
-            snap_root,
-            entries: Mutex::default(),
-            building: tokio::sync::Mutex::new(()),
-        })
+        Arc::new(Self { view, instances, snap_root, entries: Mutex::default(), building: tokio::sync::Mutex::new(()) })
     }
 
     /// Hôtes des modpacks servis en ce moment (les modpacks inactifs depuis [`IDLE`] sont oubliés).
@@ -144,7 +138,8 @@ impl GroupPacks {
         let (manifest, index) = tokio::task::spawn_blocking(move || build_group_manifest(&store, &i2, &snap, &p2))
             .await
             .map_err(|_| Reach::NothingShared)??;
-        let host = Host::new(index, Arc::new(MemberAuthz { view: self.view.clone(), group: g }), ServeLimits::default());
+        let host =
+            Host::new(index, Arc::new(MemberAuthz { view: self.view.clone(), group: g }), ServeLimits::default());
         let weak = Arc::downgrade(self);
         // Un fichier a changé depuis le manifeste : le prochain membre qui demande obtient un manifeste recalculé.
         host.set_on_drift(Arc::new(move || {
@@ -160,7 +155,12 @@ impl GroupPacks {
 
 /// Manifeste servi (mods et configs, nommé comme le groupe) et index des fichiers, si l'instance a encore le modpack
 /// épinglé par le groupe (`pack_pin_hash` : sans configs, sans nom).
-fn build_group_manifest(store: &InstanceStore, instance: &str, snap: &Path, pack: &GroupPack) -> Result<(Manifest, ServeIndex), Reach> {
+fn build_group_manifest(
+    store: &InstanceStore,
+    instance: &str,
+    snap: &Path,
+    pack: &GroupPack,
+) -> Result<(Manifest, ServeIndex), Reach> {
     let refused = |e: core_lib::types::Error| {
         tracing::warn!("modpack de groupe non servi : {e}");
         Reach::NothingShared
@@ -228,7 +228,9 @@ mod tests {
     /// Instance avec un mod et une config ; renvoie (magasin, instance, empreinte du modpack).
     fn setup(dir: &Path) -> (Arc<InstanceStore>, String, String) {
         let store = Arc::new(InstanceStore::new(dir.join("instances")));
-        let inst = store.create("Pack", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.5".into() }, 2048).unwrap();
+        let inst = store
+            .create("Pack", "1.21.1", LoaderSpec { loader: Loader::Fabric, version: "0.16.5".into() }, 2048)
+            .unwrap();
         let gd = store.game_dir(&inst.id).unwrap();
         std::fs::create_dir_all(gd.join("mods")).unwrap();
         std::fs::create_dir_all(gd.join("config")).unwrap();

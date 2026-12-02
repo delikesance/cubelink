@@ -21,15 +21,9 @@ pub(super) struct Digest {
 impl Digest {
     pub(super) fn of_index(f: &MrpackFile) -> Digest {
         if f.sha512.is_empty() {
-            Digest {
-                alg: Alg::Sha1,
-                hex: f.sha1.to_ascii_lowercase(),
-            }
+            Digest { alg: Alg::Sha1, hex: f.sha1.to_ascii_lowercase() }
         } else {
-            Digest {
-                alg: Alg::Sha512,
-                hex: f.sha512.to_ascii_lowercase(),
-            }
+            Digest { alg: Alg::Sha512, hex: f.sha512.to_ascii_lowercase() }
         }
     }
 
@@ -69,9 +63,7 @@ pub(super) fn hash_overrides(
 ) -> Result<Vec<String>> {
     let mut out = Vec::with_capacity(entries.len());
     for e in entries {
-        let entry = archive
-            .by_index(e.index)
-            .map_err(|x| invalid(format!("{} : {x}", e.rel)))?;
+        let entry = archive.by_index(e.index).map_err(|x| invalid(format!("{} : {x}", e.rel)))?;
         let declared = entry.size();
         let mut reader = entry.take(declared + 1);
         let mut h = Sha512::new();
@@ -86,10 +78,7 @@ pub(super) fn hash_overrides(
             h.update(&buf[..n]);
         }
         if total > declared {
-            return Err(invalid(format!(
-                "{} : taille réelle supérieure à celle déclarée (zip bomb)",
-                e.rel
-            )));
+            return Err(invalid(format!("{} : taille réelle supérieure à celle déclarée (zip bomb)", e.rel)));
         }
         out.push(hex::encode(h.finalize()));
     }

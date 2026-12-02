@@ -16,7 +16,12 @@ pub const PERSONAL_FILES: &[&str] = &["options.txt", "optionsof.txt", "optionssh
 
 /// Copie les réglages personnels de la dernière instance invitée comparable vers `new_id`.
 /// Rend l'id de l'instance source, `None` s'il n'y en a aucune.
-pub fn carry_personal_settings(store: &InstanceStore, new_id: &str, host_key: &str, manifest: &Manifest) -> Result<Option<String>> {
+pub fn carry_personal_settings(
+    store: &InstanceStore,
+    new_id: &str,
+    host_key: &str,
+    manifest: &Manifest,
+) -> Result<Option<String>> {
     let Some(src_id) = previous_guest(store, new_id, host_key, manifest) else { return Ok(None) };
     let (src, dst) = (store.game_dir(&src_id)?, store.game_dir(new_id)?);
     std::fs::create_dir_all(&dst)?;
@@ -40,7 +45,11 @@ fn previous_guest(store: &InstanceStore, new_id: &str, host_key: &str, manifest:
         .filter(|i| store.kind(&i.id).ok() == Some(InstanceKind::Guest))
         .filter_map(|i| {
             let meta = read_meta(store, &i.id).ok()?;
-            let same_pack = if meta.pack.is_empty() { i.name.to_lowercase().starts_with(&pack_prefix) } else { meta.pack == manifest.name };
+            let same_pack = if meta.pack.is_empty() {
+                i.name.to_lowercase().starts_with(&pack_prefix)
+            } else {
+                meta.pack == manifest.name
+            };
             let options = store.game_dir(&i.id).ok()?.join("options.txt");
             let changed = modified(&options)?;
             let same_host = !host_key.is_empty() && meta.host_key == host_key;
@@ -78,7 +87,13 @@ mod tests {
     }
 
     fn pack(name: &str, mc: &str) -> Manifest {
-        Manifest { name: name.into(), minecraft: mc.into(), loader: LoaderSpec { loader: Loader::NeoForge, version: "21.1.77".into() }, java_major: 21, files: vec![] }
+        Manifest {
+            name: name.into(),
+            minecraft: mc.into(),
+            loader: LoaderSpec { loader: Loader::NeoForge, version: "21.1.77".into() },
+            java_major: 21,
+            files: vec![],
+        }
     }
 
     fn guest(e: &Env, m: &Manifest, host: &str, options: Option<&str>) -> String {

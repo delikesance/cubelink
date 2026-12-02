@@ -181,7 +181,11 @@ pub async fn fetch_manifest(endpoint: &Endpoint, peer: impl Into<EndpointAddr>) 
 
 /// Côté membre : récupère le manifeste du modpack du groupe `group` chez le membre `peer`. Mêmes échecs que
 /// [`fetch_manifest`] ; le membre qui n'a pas le modpack répond comme « rien d'ouvert ».
-pub async fn fetch_group_manifest(endpoint: &Endpoint, peer: impl Into<EndpointAddr>, group: [u8; 16]) -> Result<Manifest> {
+pub async fn fetch_group_manifest(
+    endpoint: &Endpoint,
+    peer: impl Into<EndpointAddr>,
+    group: [u8; 16],
+) -> Result<Manifest> {
     let mut req = vec![REQUEST_GROUP];
     req.extend_from_slice(&group);
     request(endpoint, peer.into(), &req, GROUP_TIMEOUT).await
@@ -213,7 +217,8 @@ async fn request(endpoint: &Endpoint, peer: EndpointAddr, req: &[u8], limit: Dur
         };
         conn.close(0u32.into(), b"done");
         let bytes = res?;
-        let m: Manifest = serde_json::from_slice(&bytes).map_err(|e| Error::Invalid(format!("manifeste illisible : {e}")))?;
+        let m: Manifest =
+            serde_json::from_slice(&bytes).map_err(|e| Error::Invalid(format!("manifeste illisible : {e}")))?;
         validate_manifest(&m)?;
         Ok(m)
     };
@@ -234,7 +239,13 @@ mod tests {
             minecraft: "1.21.1".into(),
             loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() },
             java_major: 21,
-            files: vec![ManifestFile { path: "mods/a.jar".into(), size: 3, sha256: "a".repeat(64), sha1: None, cf_fingerprint: None }],
+            files: vec![ManifestFile {
+                path: "mods/a.jar".into(),
+                size: 3,
+                sha256: "a".repeat(64),
+                sha1: None,
+                cf_fingerprint: None,
+            }],
         }
     }
 
@@ -264,10 +275,14 @@ mod tests {
         let _router = Router::builder(host.clone()).accept(MANIFEST_ALPN, srv.handler()).spawn();
 
         // Rien de partagé : refusé même pour un pair autorisé, avec une raison distincte.
-        assert!(matches!(fetch_manifest(&guest, host.addr()).await, Err(Error::Other(m)) if m == Reach::NothingShared.message()));
+        assert!(
+            matches!(fetch_manifest(&guest, host.addr()).await, Err(Error::Other(m)) if m == Reach::NothingShared.message())
+        );
         srv.set(Some(&manifest())).unwrap();
         assert_eq!(fetch_manifest(&guest, host.addr()).await.unwrap(), manifest());
-        assert!(matches!(fetch_manifest(&stranger, host.addr()).await, Err(Error::Other(m)) if m == Reach::NotFriend.message()));
+        assert!(
+            matches!(fetch_manifest(&stranger, host.addr()).await, Err(Error::Other(m)) if m == Reach::NotFriend.message())
+        );
         // Fin du partage.
         srv.set(None).unwrap();
         assert!(fetch_manifest(&guest, host.addr()).await.is_err());
@@ -281,7 +296,13 @@ mod tests {
     impl GroupPackSource for OnlyGroup {
         fn group_manifest(&self, peer: &str, group: [u8; 16]) -> GroupPackFuture {
             let ok = peer == self.member && group == self.group;
-            Box::pin(async move { if ok { Ok(manifest()) } else { Err(Reach::NotInvited) } })
+            Box::pin(async move {
+                if ok {
+                    Ok(manifest())
+                } else {
+                    Err(Reach::NotInvited)
+                }
+            })
         }
     }
 
@@ -294,11 +315,17 @@ mod tests {
         let _router = Router::builder(host.clone()).accept(MANIFEST_ALPN, srv.handler()).spawn();
         let g = [7u8; 16];
         // Sans source : comme « rien d'ouvert ».
-        assert!(matches!(fetch_group_manifest(&member, host.addr(), g).await, Err(Error::Other(m)) if m == Reach::NothingShared.message()));
+        assert!(
+            matches!(fetch_group_manifest(&member, host.addr(), g).await, Err(Error::Other(m)) if m == Reach::NothingShared.message())
+        );
         srv.set_group_source(Arc::new(OnlyGroup { member: member.id().to_string(), group: g }));
         assert_eq!(fetch_group_manifest(&member, host.addr(), g).await.unwrap(), manifest());
-        assert!(matches!(fetch_group_manifest(&member, host.addr(), [8u8; 16]).await, Err(Error::Other(m)) if m == Reach::NotInvited.message()));
-        assert!(matches!(fetch_group_manifest(&other, host.addr(), g).await, Err(Error::Other(m)) if m == Reach::NotInvited.message()));
+        assert!(
+            matches!(fetch_group_manifest(&member, host.addr(), [8u8; 16]).await, Err(Error::Other(m)) if m == Reach::NotInvited.message())
+        );
+        assert!(
+            matches!(fetch_group_manifest(&other, host.addr(), g).await, Err(Error::Other(m)) if m == Reach::NotInvited.message())
+        );
         // La partie solo reste fermée au membre.
         assert!(fetch_manifest(&member, host.addr()).await.is_err());
     }

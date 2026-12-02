@@ -6,7 +6,7 @@ import type { Services } from "../../services/types";
 const PALETTE = ["#8EC5E8", "#F0A080", "#C8A8E0", "#B8DC8C", "#8CB4F0", "#F2C98A", "#E8A0C0", "#8ED8C4"];
 
 /** Couleur d'avatar stable pour un nom (aplat pastel, texte sombre). */
-export function avatarColor(name: string): string {
+function avatarColor(name: string): string {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
   return PALETTE[h % PALETTE.length]!;

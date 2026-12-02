@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell } from "../../app/shell";
 import { createFakeServices } from "../../services/fake";
 import type { Services } from "../../services/types";
-import { describeDetected, validateName } from "./index";
+import { describeDetected, validateName } from "./createRules";
 
 beforeEach(() => { window.location.hash = "#/create"; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

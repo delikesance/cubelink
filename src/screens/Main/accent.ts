@@ -1,24 +1,24 @@
 /** Couleur d'avatar d'une instance (pastille du rail, initiale). L'accent de l'interface reste UN SEUL cyan (tokens.css). */
 
-export type RGB = [number, number, number];
+type RGB = [number, number, number];
 
 export const INK_DARK = "#06222E";
-export const INK_LIGHT = "#FFFFFF";
+const INK_LIGHT = "#FFFFFF";
 
-export function parseHex(h: string | null | undefined): RGB | null {
+function parseHex(h: string | null | undefined): RGB | null {
   const m = /^#([0-9a-f]{6})$/i.exec((h ?? "").trim());
   if (!m) return null;
   const n = parseInt(m[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export function toHex([r, g, b]: RGB): string {
+function toHex([r, g, b]: RGB): string {
   const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
   return `#${c(r)}${c(g)}${c(b)}`.toUpperCase();
 }
 
 const chan = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
-export function luminance(hex: string): number {
+function luminance(hex: string): number {
   const [r, g, b] = parseHex(hex) ?? [0, 0, 0];
   return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
 }
@@ -30,7 +30,7 @@ export function contrastRatio(a: string, b: string): number {
 }
 
 /** Mélange linéaire : t=0 -> a, t=1 -> b. */
-export function mix(a: string, b: string, t: number): string {
+function mix(a: string, b: string, t: number): string {
   const x = parseHex(a) ?? [0, 0, 0], y = parseHex(b) ?? [0, 0, 0];
   return toHex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);
 }
@@ -58,7 +58,7 @@ export function hashHue(name: string): number {
   return (h >>> 0) % 360;
 }
 
-export function hslToHex(h: number, s: number, l: number): string {
+function hslToHex(h: number, s: number, l: number): string {
   const a = s * Math.min(l, 1 - l);
   const f = (n: number) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
   return toHex([f(0) * 255, f(8) * 255, f(4) * 255]);

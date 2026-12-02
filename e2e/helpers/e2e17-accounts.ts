@@ -11,9 +11,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const ROOT = path.resolve(HERE, '..', '..');
+const ROOT = path.resolve(HERE, '..', '..');
 const FIXTURES = path.join(ROOT, 'tests-fixtures');
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -158,7 +158,7 @@ function authKey(authDir: string): Buffer {
   return fs.readFileSync(f);
 }
 
-export function encryptBlob(authDir: string, plain: object): Buffer {
+function encryptBlob(authDir: string, plain: object): Buffer {
   const nonce = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', authKey(authDir), nonce);
   c.setAAD(MAGIC);

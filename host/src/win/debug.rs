@@ -34,7 +34,12 @@ pub(super) mod stats {
             return;
         }
         let secs = t.elapsed().as_secs_f32();
-        let (ticks, frames, us, max) = (TICKS.swap(0, Relaxed), FRAMES.swap(0, Relaxed), RENDER_US.swap(0, Relaxed), RENDER_MAX_US.swap(0, Relaxed));
+        let (ticks, frames, us, max) = (
+            TICKS.swap(0, Relaxed),
+            FRAMES.swap(0, Relaxed),
+            RENDER_US.swap(0, Relaxed),
+            RENDER_MAX_US.swap(0, Relaxed),
+        );
         *l = Some(Instant::now());
         super::dbg(&format!(
             "mesures : {:.1} reveils/s, {frames} images rideau, rendu moyen {:.2} ms, max {:.2} ms, trou max en animation {:.0} ms",

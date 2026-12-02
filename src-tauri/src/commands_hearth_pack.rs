@@ -61,7 +61,8 @@ impl AppState {
             return Err(NOBODY.into());
         }
         for m in members {
-            let src = PackSource::Member { key: m.public_key.clone(), group: g.0, label: m.name.clone(), pin: pin.clone() };
+            let src =
+                PackSource::Member { key: m.public_key.clone(), group: g.0, label: m.name.clone(), pin: pin.clone() };
             match self.plan_for(&src).await {
                 Ok(plan) => return Ok(HearthPackPlan { from: m, plan }),
                 Err(e) => tracing::info!("modpack du groupe {} non obtenu de {} : {e}", g.to_hex(), m.name),
@@ -82,7 +83,8 @@ impl AppState {
             }
             if self.pack_pin_of(&inst.id).await.is_ok_and(|p| p == pin) {
                 // Le hachage prend du temps : un transfert a pu lier une instance, ou le groupe changer de modpack.
-                let still = self.hearth.instance_of(&g).is_none() && self.hearth.state(&g).is_some_and(|s| s.pack == pin);
+                let still =
+                    self.hearth.instance_of(&g).is_none() && self.hearth.state(&g).is_some_and(|s| s.pack == pin);
                 if !still {
                     return Ok(None);
                 }
@@ -95,15 +97,28 @@ impl AppState {
 
     /// Reçoit le modpack montré par `hearth_pack_plan` (`from`, `manifest_hash`) ; `accept_unknown` : la case de
     /// confiance. À la fin, l'instance reçue est liée au groupe si elle a bien le modpack épinglé par le groupe.
-    pub async fn hearth_pack_install(self: &Arc<Self>, id: &str, from: &str, manifest_hash: &str, accept_unknown: bool) -> Result<(), String> {
+    pub async fn hearth_pack_install(
+        self: &Arc<Self>,
+        id: &str,
+        from: &str,
+        manifest_hash: &str,
+        accept_unknown: bool,
+    ) -> Result<(), String> {
         let (g, _) = self.pack_missing(id)?;
         let k = key(from)?;
         let st = self.hearth.require_state(&g)?;
         if k == self.hearth.me() || !st.members.contains(&k) {
             return Err("ce membre ne fait pas partie du groupe".into());
         }
-        let src = PackSource::Member { key: key_hex(&k), group: g.0, label: self.hearth.name_of(&k), pin: st.pack.manifest_hash.clone() };
-        let finish: Finish = Box::new(move |app, instance, manifest| Box::pin(async move { app.hearth_link_received(g, &instance, &manifest).await }));
+        let src = PackSource::Member {
+            key: key_hex(&k),
+            group: g.0,
+            label: self.hearth.name_of(&k),
+            pin: st.pack.manifest_hash.clone(),
+        };
+        let finish: Finish = Box::new(move |app, instance, manifest| {
+            Box::pin(async move { app.hearth_link_received(g, &instance, &manifest).await })
+        });
         self.start_transfer(src, core_lib::instance::RAM_DEFAULT, manifest_hash, accept_unknown, Some(finish)).await
     }
 
@@ -120,7 +135,10 @@ impl AppState {
             return Ok(());
         }
         if pack_pin_hash(manifest) != st.pack.manifest_hash {
-            tracing::warn!("modpack reçu pour le groupe {} refusé : le groupe a changé de modpack pendant le transfert", g.to_hex());
+            tracing::warn!(
+                "modpack reçu pour le groupe {} refusé : le groupe a changé de modpack pendant le transfert",
+                g.to_hex()
+            );
             self.drop_unlinked_guest(Some(instance));
             return Err(MISMATCH.into());
         }
@@ -158,7 +176,13 @@ pub async fn hearth_pack_plan(state: S<'_>, id: String) -> Result<HearthPackPlan
 /// Reçoit le modpack du groupe depuis le membre `from` (plan montré, case de confiance), puis lie l'instance au groupe.
 #[tauri::command(rename_all = "snake_case")]
 #[specta::specta(rename_all = "snake_case")]
-pub async fn hearth_pack_install(state: S<'_>, id: String, from: String, manifest_hash: String, accept_unknown: bool) -> Result<(), String> {
+pub async fn hearth_pack_install(
+    state: S<'_>,
+    id: String,
+    from: String,
+    manifest_hash: String,
+    accept_unknown: bool,
+) -> Result<(), String> {
     state.inner().hearth_pack_install(&id, &from, &manifest_hash, accept_unknown).await
 }
 

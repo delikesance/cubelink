@@ -4,7 +4,12 @@ use super::*;
 
 /// Zip CurseForge lu (mods résolus par `cf`, overrides et contenu effectif), avec les options propres à ce format
 /// (CDN CurseForge autorisés) et les mods que `cf` n'a pas pu décrire (libellé, projet).
-async fn read_pack(path: &Path, cf: &CfResolver, opts: &ImportOptions, cancel: &Arc<AtomicBool>) -> Result<(NewPack, ImportOptions, Vec<(String, Provenance)>)> {
+async fn read_pack(
+    path: &Path,
+    cf: &CfResolver,
+    opts: &ImportOptions,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(NewPack, ImportOptions, Vec<(String, Provenance)>)> {
     let mut zip = mrpack::open_zip(path)?;
     let cfpack = crate::cf_pack::read(&mut zip, cf, opts, cancel).await?;
     let over = mrpack::plan_overrides(&mut zip, &cfpack.opts, &cfpack.layout)?;

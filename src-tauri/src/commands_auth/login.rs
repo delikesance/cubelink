@@ -5,8 +5,8 @@ use core_lib::auth::device::DeviceCode;
 use core_lib::auth::tokens::StoredTokens;
 use core_lib::types::Profile;
 
-use super::DeviceCodeInfo;
 use super::clients::{mc_client, ms_client, ms_client_id, xbox_client};
+use super::DeviceCodeInfo;
 use crate::error::user_msg;
 use crate::state::{lock, now_secs, AppState};
 

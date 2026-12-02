@@ -1,4 +1,3 @@
-
 #[test]
 fn file_with_null_server_pack_and_release_type_is_read() {
     let f: CfFile = serde_json::from_value(serde_json::json!({

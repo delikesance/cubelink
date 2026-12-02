@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { ShellContext, type ShellContextValue } from "../../app/context";
 import { createFakeServices } from "../../services/fake";
 import type { Services } from "../../services";
-import Main, { playingKeysOf } from "./index";
+import Main from "./index";
+import { playingKeysOf } from "./sessions";
 
 afterEach(cleanup);
 

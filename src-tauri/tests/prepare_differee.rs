@@ -55,7 +55,10 @@ async fn creation_garde_l_instance_quand_la_preparation_echoue() {
     let dir = tempfile::tempdir().unwrap();
     let (st, ev) = etat(dir.path());
 
-    let inst = st.instances_create("Survie".into(), "1.21.1".into(), vanilla(), 4096).await.expect("la création réussit malgré l'échec de préparation");
+    let inst = st
+        .instances_create("Survie".into(), "1.21.1".into(), vanilla(), 4096)
+        .await
+        .expect("la création réussit malgré l'échec de préparation");
 
     assert_eq!(st.instances_list().len(), 1, "l'instance est conservée");
     assert_eq!(st.instances_list()[0].id, inst.id);
@@ -65,7 +68,10 @@ async fn creation_garde_l_instance_quand_la_preparation_echoue() {
     assert!(!deferred[0]["message"].as_str().unwrap_or("").is_empty());
     // La progression n'est plus muette : la première étape de la préparation est annoncée.
     let prog = noms(&ev, "import://progress");
-    assert!(prog.iter().any(|p| p["message"].as_str().is_some_and(|m| !m.is_empty())), "progression absente : {prog:?}");
+    assert!(
+        prog.iter().any(|p| p["message"].as_str().is_some_and(|m| !m.is_empty())),
+        "progression absente : {prog:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -76,13 +82,23 @@ async fn import_garde_l_instance_et_ses_fichiers_quand_la_preparation_echoue() {
     let zip = zip_brut(pack.path(), &[("mods/a.jar", b"contenu du mod A"), ("config/x.txt", b"reglage")]);
 
     let inst = st
-        .instances_import_mrpack(&zip.display().to_string(), Some("Pack".into()), Some("1.21.1".into()), Some(vanilla()), None)
+        .instances_import_mrpack(
+            &zip.display().to_string(),
+            Some("Pack".into()),
+            Some("1.21.1".into()),
+            Some(vanilla()),
+            None,
+        )
         .await
         .expect("l'import réussit malgré l'échec de préparation");
 
     assert_eq!(st.instances_list().len(), 1, "l'instance importée est conservée");
     let game = st.instances.game_dir(&inst.id).unwrap();
-    assert_eq!(std::fs::read(game.join("mods/a.jar")).unwrap(), b"contenu du mod A", "les mods déjà installés sont intacts");
+    assert_eq!(
+        std::fs::read(game.join("mods/a.jar")).unwrap(),
+        b"contenu du mod A",
+        "les mods déjà installés sont intacts"
+    );
     assert!(game.join("config/x.txt").exists());
     let deferred = noms(&ev, "import://deferred");
     assert_eq!(deferred.len(), 1);

@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { Button, Field, Input, RamPicker, useDefaultRam, useSystemRam } from "../../ui";
 import { useServices } from "../../app/context";
-import { validateName } from "../Create";
+import { validateName } from "../Create/createRules";
 import type { Instance, InstancePatch } from "../../services";
 import { ICONS, Icon } from "../../ui";
 import { Panel } from "./Panel";

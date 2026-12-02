@@ -110,6 +110,7 @@ export function useHearthRun(services: Services): {
           <p>
             Aucun autre membre n'est joignable pour l'instant{ask.info.offline.length > 0 ? ` (${ask.info.offline.join(", ")})` : ""}.
             Vérifie aussi ta connexion à Internet : si elle est coupée, personne ne pourra rejoindre.
+            {ask.info.unclean ? ` La partie de ${ask.info.unclean} ne s'est pas terminée proprement : tu repars de la dernière version reçue, et si ${ask.info.unclean} publie sa fin plus tard, le groupe choisira la version à garder.` : ""}
           </p>
         ) : (
           <p>

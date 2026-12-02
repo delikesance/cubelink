@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use core_lib::types::{Error, Presence, Loader, LoaderSpec, Manifest, ManifestFile};
+use core_lib::types::{Error, Loader, LoaderSpec, Manifest, ManifestFile, Presence};
 use iroh::endpoint::presets;
 use iroh::protocol::Router;
 use iroh::{Endpoint, RelayMode, SecretKey};
@@ -97,7 +97,13 @@ async fn one_router_carries_every_protocol() {
         minecraft: "1.21.1".into(),
         loader: LoaderSpec { loader: Loader::Fabric, version: "0.16.0".into() },
         java_major: 21,
-        files: vec![ManifestFile { path: "mods/a.jar".into(), size: data.len() as u64, sha256: sha(&data), sha1: None, cf_fingerprint: None }],
+        files: vec![ManifestFile {
+            path: "mods/a.jar".into(),
+            size: data.len() as u64,
+            sha256: sha(&data),
+            sha1: None,
+            cf_fingerprint: None,
+        }],
     };
 
     let transport = IrohTransport::new(host.ep.clone(), host.dir_path.join("host-blobs")).await.unwrap();
@@ -127,7 +133,10 @@ async fn one_router_carries_every_protocol() {
 
     // Code ami de l'hôte : sa clé seule. L'invité trouve son adresse par la découverte (ici un annuaire en mémoire,
     // la DHT en production).
-    let payload = friend_code::FriendCodePayload { public_key: host.ident.public_key().to_bytes(), token: host.friends.code_token() };
+    let payload = friend_code::FriendCodePayload {
+        public_key: host.ident.public_key().to_bytes(),
+        token: host.friends.code_token(),
+    };
     let code = friend_code::encode(&payload);
     let book = iroh::address_lookup::MemoryLookup::new();
     book.add_endpoint_info(host.ep.addr());

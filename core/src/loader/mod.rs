@@ -1,7 +1,9 @@
-pub mod neoforge;
 pub mod fabric;
-pub mod quilt;
 pub mod forge;
+mod installer_zip;
+pub mod neoforge;
+mod profile_install;
+pub mod quilt;
 
 use std::path::{Path, PathBuf};
 

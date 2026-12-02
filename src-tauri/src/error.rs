@@ -85,7 +85,8 @@ fn path_start(c: &[char], i: usize, prefixes: &[String]) -> Option<(usize, bool)
     if at(0) == Some('\\') && at(1) == Some('\\') {
         // Préfixe verbatim (`\\?\C:\...`, produit par `canonicalize`) : sauter aussi la lettre de lecteur.
         if matches!(at(2), Some('?' | '.')) && at(3) == Some('\\') {
-            let drive = at(4).is_some_and(|x| x.is_ascii_alphabetic()) && at(5) == Some(':') && at(6).is_some_and(is_sep);
+            let drive =
+                at(4).is_some_and(|x| x.is_ascii_alphabetic()) && at(5) == Some(':') && at(6).is_some_and(is_sep);
             return Some((i + if drive { 7 } else { 4 }, false));
         }
         return Some((i + 2, false));
@@ -247,10 +248,16 @@ mod tests {
 
     #[test]
     fn masque_prefixe_verbatim_noms_multiples_et_parentheses() {
-        assert_eq!(sanitize("introuvable : \\\\?\\C:\\Users\\Jean Dupont\\AppData\\Roaming\\x.json"), "introuvable : <chemin>");
+        assert_eq!(
+            sanitize("introuvable : \\\\?\\C:\\Users\\Jean Dupont\\AppData\\Roaming\\x.json"),
+            "introuvable : <chemin>"
+        );
         assert_eq!(sanitize("C:\\Users\\Jean Marie Dupont\\AppData\\x.json ok"), "<chemin> ok");
         assert_eq!(sanitize("C:\\Users\\Jean (perso)\\x"), "<chemin>");
-        assert_eq!(sanitize("fichier C:\\a\\b Introuvable dans le dossier"), "fichier <chemin> Introuvable dans le dossier");
+        assert_eq!(
+            sanitize("fichier C:\\a\\b Introuvable dans le dossier"),
+            "fichier <chemin> Introuvable dans le dossier"
+        );
     }
 
     #[test]

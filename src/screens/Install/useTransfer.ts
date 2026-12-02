@@ -4,7 +4,7 @@ import type { TransferErrorDetails, TransferProgress } from "../../services/type
 import { smoothSpeed } from "./format";
 
 /** Étape (0..4) correspondant à une phase ; en pause/échec on reste sur la dernière étape atteinte. */
-export function stepIndex(phase: TransferProgress["phase"], resumeAt: number): number {
+function stepIndex(phase: TransferProgress["phase"], resumeAt: number): number {
   switch (phase) {
     case "preparing": return 0;
     case "receiving": return 1;

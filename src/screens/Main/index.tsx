@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import "./main.css";
 import { useScreenTitle, useShell } from "../../app/context";
 import { peekImportWarning, peekPrepareDeferred, setImportWarning, setPrepareDeferred } from "../../app/importWarning";
-import type { FriendWithPresence, HostState, Instance, Invite } from "../../services";
+import type { FriendWithPresence, Instance, Invite } from "../../services";
 import { errMsg, useLaunch } from "../../app/useLaunch";
 import { Button, IconButton } from "../../ui";
 import { Avatar } from "./ArtParts";
@@ -19,49 +19,17 @@ import { useModCheckGate } from "../../app/useModCheck";
 import { Modal } from "./Modal";
 import { HearthSection } from "../Hearth/HearthSection";
 import { RemoveFriendDialog } from "../Friends/RemoveFriend";
-
-const LOADERS: Record<string, string> = {
-  vanilla: "Vanilla", neoforge: "NeoForge", fabric: "Fabric", quilt: "Quilt", forge: "Forge",
-};
-const loaderLabel = (i: Instance) => LOADERS[i.loader.loader] ?? i.loader.loader;
-
-export function badgeText(total: number): string {
-  return total > 99 ? "99+" : String(total);
-}
-
-/** Parties en cours : une par ami qui héberge (invitation non expirée la plus récente). */
-export function sessionsFrom(invites: Invite[], nowSec = Math.floor(Date.now() / 1000)): Invite[] {
-  const byFriend = new Map<string, Invite>();
-  for (const i of invites) {
-    if (i.expires_at <= nowSec) continue;
-    const cur = byFriend.get(i.public_key);
-    if (!cur || i.received_at > cur.received_at) byFriend.set(i.public_key, i);
-  }
-  return [...byFriend.values()].sort((a, b) => b.received_at - a.received_at);
-}
-
-/** Amis « en partie » : invitation active ou ami en ligne dont Minecraft tourne (sans invitation, on peut le demander). */
-export function playingKeysOf(friends: FriendWithPresence[], sessions: Invite[]): Set<string> {
-  const keys = new Set(sessions.map((g) => g.public_key));
-  for (const f of friends) if (f.presence === "online" && f.in_game) keys.add(f.friend.public_key);
-  return keys;
-}
-
-const shortMeta = (i: Instance) => `${i.minecraft} · ${loaderLabel(i)}`;
-const friendsHere = (n: number) => (n === 1 ? "1 ami y joue" : `${badgeText(n)} amis y jouent`);
-const TABS = ["En partie", "En ligne", "Tous"] as const;
+import { badgeText, sessionsFrom, playingKeysOf } from "./sessions";
+import { shortMeta, friendsHere, TABS } from "./homeLabels";
+import { useHomeData } from "./useHomeData";
+import { HomeNotices } from "./HomeNotices";
 
 export default function Main() {
   const { services, navigate } = useShell();
-  const [instances, setInstances] = useState<Instance[] | null>(null);
   const { launch, error: launchError, play: startGame, kill: stopGame, clearError } = useLaunch(services);
   /** Dernier modpack lancé depuis l'accueil : nomme l'échec quand l'appel de lancement lui-même est rejeté. */
   /** Événement d'échec que l'utilisateur a fermé (comparé par identité). */
   const [dismissed, setDismissed] = useState<unknown>(null);
-  const [requests, setRequests] = useState<number | null>(null);
-  const [friends, setFriends] = useState<FriendWithPresence[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [host, setHost] = useState<HostState | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   /** Onglet de la colonne d'amis : 0 En partie, 1 En ligne, 2 Tous. */
   const [tab, setTab] = useState(2);
@@ -86,38 +54,7 @@ export default function Main() {
   useEffect(() => services.onImportDeferred((e) => setDeferred(e.message)), [services]);
   useEffect(() => services.onImportWarning((e) => { if (e.missing.length) setWarning(e.missing); }), [services]);
 
-  useEffect(() => {
-    let alive = true;
-    services.instancesList().then(
-      (list) => { if (alive) setInstances(list); },
-      (e: unknown) => { if (alive) { setInstances([]); setLoadError(e instanceof Error ? e.message : String(e)); } },
-    );
-    services.friendRequests({ offset: 0, limit: 1 }).then(
-      (p) => { if (alive) setRequests(p.total); },
-      () => {},
-    );
-    services.friendList().then((l) => { if (alive) setFriends(l); }, () => {});
-    return () => { alive = false; };
-  }, [services]);
-
-  useEffect(() => services.onFriendPresence((e) => {
-    const now = Math.floor(Date.now() / 1000);
-    setFriends((l) => l.map((f) => (f.friend.public_key === e.public_key ? { ...f, presence: e.presence, in_game: e.in_game, last_seen: now } : f)));
-  }), [services]);
-  useEffect(() => {
-    let alive = true;
-    services.hostState().then((h) => { if (alive) setHost(h); }, () => {});
-    const off = services.onHostState((h) => setHost(h));
-    return () => { alive = false; off(); };
-  }, [services]);
-  useEffect(() => services.onFriendAccepted(() => {
-    services.friendList().then((l) => setFriends(l), () => {});
-  }), [services]);
-  useEffect(() => services.onFriendRequest(() => setRequests((n) => (n ?? 0) + 1)), [services]);
-  // Demande expirée ou annulée : on relit le total plutôt que de décrémenter à l'aveugle.
-  useEffect(() => services.onFriendRequestRemoved(() => {
-    services.friendRequests({ offset: 0, limit: 1 }).then((p) => setRequests(p.total), () => {});
-  }), [services]);
+  const { instances, setInstances, requests, friends, setFriends, loadError, host } = useHomeData(services);
 
   const homeRef = useRef<HTMLDivElement>(null);
   // Focus cohérent au retour sur l'accueil : première tuile une fois chargé, sauf si le focus est déjà ailleurs.
@@ -256,35 +193,9 @@ export default function Main() {
   return (
     <div className="home" ref={homeRef}>
       <div className="home-main">
-        {failedId && (
-          <div className="home-fail enter" role="alert">
-            <span className="home-fail-ic" aria-hidden="true"><Icon d={ICONS.alert} size={20} /></span>
-            <div className="home-fail-txt">
-              <div className="t">Échec du lancement{failInst ? ` de ${failInst.name}` : ""}</div>
-              {failMsg && <div className="m">{failMsg}</div>}
-            </div>
-            <Button variant="secondary" onClick={() => navigate("instance", { id: failedId, tab: "logs" })}>Voir les logs</Button>
-            <Button variant="secondary" onClick={() => { clearError(); setDismissed(launch); }}>Ignorer</Button>
-          </div>
-        )}
-        {actionError && <p className="home-err" role="alert">{actionError}</p>}
-        {deferred && instances && instances.length > 0 && (
-          <div className="home-warn enter" role="status">
-            <span>
-              Modpack ajouté, mais le jeu n'a pas pu être préparé ({deferred}). Il sera téléchargé au premier lancement.
-            </span>
-            <Button variant="secondary" onClick={() => setDeferred(null)}>Ignorer</Button>
-          </div>
-        )}
-        {warning && instances && instances.length > 0 && (
-          <div className="home-warn enter" role="status">
-            <span>
-              Import terminé, mais {warning.length} mod{warning.length > 1 ? "s" : ""} introuvable{warning.length > 1 ? "s" : ""} :{" "}
-              {warning.slice(0, 5).join(", ")}{warning.length > 5 ? `… (+${warning.length - 5})` : ""}.
-            </span>
-            <Button variant="secondary" onClick={() => setWarning(null)}>Ignorer</Button>
-          </div>
-        )}
+        <HomeNotices failedId={failedId} failMsg={failMsg} failInst={failInst} navigate={navigate} onIgnoreFail={() => { clearError(); setDismissed(launch); }}
+          actionError={actionError} deferred={deferred} onIgnoreDeferred={() => setDeferred(null)} warning={warning} onIgnoreWarning={() => setWarning(null)}
+          hasInstances={!!instances && instances.length > 0} />
 
         <section className="home-friends" aria-label="Parties">
           <div className="home-head">

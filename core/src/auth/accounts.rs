@@ -207,8 +207,8 @@ impl<K: KeyProvider> AccountStore<K> {
             Err(e) => return Err(e.into()),
         };
         let plain = decrypt_blob(&self.keys, &data)?;
-        let file: AccountsFile =
-            serde_json::from_slice(&plain).map_err(|_| Error::Auth("contenu du fichier des comptes illisible".into()))?;
+        let file: AccountsFile = serde_json::from_slice(&plain)
+            .map_err(|_| Error::Auth("contenu du fichier des comptes illisible".into()))?;
         if file.version > ACCOUNTS_VERSION {
             return Err(Error::Auth("fichier des comptes d'une version plus récente".into()));
         }
@@ -278,7 +278,10 @@ mod tests {
 
     #[test]
     fn serialisation_info() {
-        let v = serde_json::to_value(AccountEntry::offline(Profile::Offline { name: "Bob".into(), uuid: "u".into() }).info()).unwrap();
+        let v = serde_json::to_value(
+            AccountEntry::offline(Profile::Offline { name: "Bob".into(), uuid: "u".into() }).info(),
+        )
+        .unwrap();
         assert_eq!(v, serde_json::json!({"id":"u","kind":"offline","name":"Bob","uuid":"u"}));
     }
 }

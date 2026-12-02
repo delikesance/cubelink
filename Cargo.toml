@@ -1,12 +1,17 @@
 [workspace]
 resolver = "2"
 members = ["core", "p2p", "src-tauri", "host"]
-exclude = ["spike/p2p-tunnel"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+# Fonctions courtes et lisibles (AGENTS.md, « Code ») : plus de 100 lignes ou une complexité cognitive au-delà de 25
+# sont refusées par clippy -D warnings.
+[workspace.lints.clippy]
+too_many_lines = "warn"
+cognitive_complexity = "warn"
 
 [workspace.dependencies]
 anyhow = "1"

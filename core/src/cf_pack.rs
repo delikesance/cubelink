@@ -1,7 +1,7 @@
 //! Lecture d'un zip de modpack CurseForge : `manifest.json`, loader, et résolution des mods (URL et SHA-1 avec la
 //! clé de développeur, sinon redirection sans clé). Partagé par l'import et par la mise à jour d'un modpack.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,10 +13,9 @@ use zip::ZipArchive;
 
 use crate::mods::Provenance;
 use crate::mrpack::{
-    check_url, validate_file_path, validate_rel, ImportOptions, Layout, MrpackFile, MrpackIndex,
-    MAX_INDEX_BYTES,
+    check_url, validate_file_path, validate_rel, ImportOptions, Layout, MrpackFile, MrpackIndex, MAX_INDEX_BYTES,
 };
-use crate::providers::curseforge::{CfDownload, CfResolver, CDN_HOSTS};
+use crate::providers::curseforge::{CfApiFile, CfDownload, CfResolver, CDN_HOSTS};
 use crate::types::{Error, Loader, LoaderSpec, Result};
 
 fn invalid(m: impl Into<String>) -> Error {
@@ -69,20 +68,11 @@ pub(crate) fn read_cf_manifest(archive: &mut ZipArchive<File>) -> Option<CfManif
 }
 
 fn cf_loader(m: &CfMinecraft) -> Result<LoaderSpec> {
-    let Some(l) = m
-        .mod_loaders
-        .iter()
-        .find(|l| l.primary)
-        .or(m.mod_loaders.first())
-    else {
-        return Ok(LoaderSpec {
-            loader: Loader::Vanilla,
-            version: String::new(),
-        });
+    let Some(l) = m.mod_loaders.iter().find(|l| l.primary).or(m.mod_loaders.first()) else {
+        return Ok(LoaderSpec { loader: Loader::Vanilla, version: String::new() });
     };
     let (name, version) =
-        l.id.split_once('-')
-            .ok_or_else(|| invalid(format!("loader CurseForge invalide : {:?}", l.id)))?;
+        l.id.split_once('-').ok_or_else(|| invalid(format!("loader CurseForge invalide : {:?}", l.id)))?;
     let loader = match name.to_ascii_lowercase().as_str() {
         "forge" => Loader::Forge,
         "neoforge" => Loader::NeoForge,
@@ -93,17 +83,13 @@ fn cf_loader(m: &CfMinecraft) -> Result<LoaderSpec> {
     if version.is_empty() {
         return Err(invalid("version du loader vide"));
     }
-    Ok(LoaderSpec {
-        loader,
-        version: version.to_string(),
-    })
+    Ok(LoaderSpec { loader, version: version.to_string() })
 }
 
 /// Loader déclaré par le `manifest.json` d'un zip CurseForge (sans rien résoudre ni télécharger).
 pub fn manifest_loader(zip_path: &std::path::Path) -> Result<LoaderSpec> {
     let mut archive = crate::mrpack::open_zip(zip_path)?;
-    let m = read_cf_manifest(&mut archive)
-        .ok_or_else(|| invalid("manifest.json CurseForge invalide"))?;
+    let m = read_cf_manifest(&mut archive).ok_or_else(|| invalid("manifest.json CurseForge invalide"))?;
     cf_loader(&m.minecraft)
 }
 
@@ -127,14 +113,9 @@ pub(crate) async fn read(
     opts: &ImportOptions,
     cancel: &Arc<AtomicBool>,
 ) -> Result<CfPack> {
-    let m =
-        read_cf_manifest(archive).ok_or_else(|| invalid("manifest.json CurseForge invalide"))?;
+    let m = read_cf_manifest(archive).ok_or_else(|| invalid("manifest.json CurseForge invalide"))?;
     let loader = cf_loader(&m.minecraft)?;
-    let overrides = if m.overrides.is_empty() {
-        "overrides".to_string()
-    } else {
-        m.overrides.clone()
-    };
+    let overrides = if m.overrides.is_empty() { "overrides".to_string() } else { m.overrides.clone() };
     validate_rel(&overrides)?;
 
     let mut entries: Vec<(u64, u64)> = Vec::new();
@@ -146,8 +127,7 @@ pub(crate) async fn read(
     }
 
     let mut opts = opts.clone();
-    opts.allowed_hosts
-        .extend(CDN_HOSTS.iter().map(|h| h.to_string()));
+    opts.allowed_hosts.extend(CDN_HOSTS.iter().map(|h| h.to_string()));
     // Beaucoup de petits fichiers : la latence domine, on parallélise davantage (résolution et téléchargement).
     opts.concurrency = opts.concurrency.max(16);
     let mut missing: Vec<String> = Vec::new();
@@ -176,41 +156,7 @@ pub(crate) async fn read(
             if cancel_ref.load(Ordering::SeqCst) {
                 return ((p, f), Err(Error::Cancelled));
             }
-            let r = async {
-                let (downloads, file_name, sha1, size) = match batch_ref.get(&f) {
-                    Some(b) => {
-                        let direct = match &b.url {
-                            Some(url) => Some(CfDownload {
-                                url: url.clone(),
-                                file_name: b.file_name.clone(),
-                            }),
-                            // Distribution tierce interdite : la redirection web peut encore répondre, sinon le fichier
-                            // reste dans l'index sans URL (nom et SHA-1 connus) et sera « introuvable » au téléchargement.
-                            None => cf.resolve(p, f).await.ok(),
-                        };
-                        match direct {
-                            Some(d) => (vec![d.url], d.file_name, b.sha1.clone(), b.size),
-                            None => (Vec::new(), b.file_name.clone(), b.sha1.clone(), b.size),
-                        }
-                    }
-                    None => {
-                        let d = cf.resolve(p, f).await?;
-                        (vec![d.url], d.file_name, String::new(), 0)
-                    }
-                };
-                for url in &downloads {
-                    check_url(url, opts_ref)?;
-                }
-                let dir = if file_name.to_ascii_lowercase().ends_with(".zip") {
-                    "resourcepacks"
-                } else {
-                    "mods"
-                };
-                let path = format!("{dir}/{file_name}");
-                validate_file_path(&path)?;
-                Ok::<_, Error>((path, downloads, sha1, size))
-            }
-            .await;
+            let r = resolve_one(cf, batch_ref, opts_ref, p, f).await;
             ((p, f), r)
         })
         .buffer_unordered(opts.concurrency.max(1));
@@ -220,22 +166,13 @@ pub(crate) async fn read(
             Err(e) => {
                 tracing::warn!("mod CurseForge {p}/{f} non résolu : {e}");
                 let label = format!("projet {p} / fichier {f}");
-                unresolved.push((
-                    label.clone(),
-                    Provenance {
-                        source: "curseforge".into(),
-                        id: p.to_string(),
-                    },
-                ));
+                unresolved.push((label.clone(), Provenance { source: "curseforge".into(), id: p.to_string() }));
                 missing.push(label);
             }
             Ok((path, downloads, sha1, size)) => {
                 if seen_paths.insert(path.to_ascii_lowercase()) {
                     let unverified = sha1.is_empty();
-                    let provenance = Some(Provenance {
-                        source: "curseforge".into(),
-                        id: p.to_string(),
-                    });
+                    let provenance = Some(Provenance { source: "curseforge".into(), id: p.to_string() });
                     files.push(MrpackFile {
                         path,
                         sha1,
@@ -262,15 +199,41 @@ pub(crate) async fn read(
         loader,
         files,
     };
-    let layout = Layout {
-        common: format!("{overrides}/"),
-        client: None,
+    let layout = Layout { common: format!("{overrides}/"), client: None };
+    Ok(CfPack { index: pack, layout, missing, unresolved, opts })
+}
+
+/// Résout un mod : URLs de téléchargement, SHA-1 et taille (lot, sinon redirection), puis chemin de destination validé.
+async fn resolve_one(
+    cf: &CfResolver,
+    batch: &HashMap<u64, CfApiFile>,
+    opts: &ImportOptions,
+    p: u64,
+    f: u64,
+) -> Result<(String, Vec<String>, String, u64)> {
+    let (downloads, file_name, sha1, size) = match batch.get(&f) {
+        Some(b) => {
+            let direct = match &b.url {
+                Some(url) => Some(CfDownload { url: url.clone(), file_name: b.file_name.clone() }),
+                // Distribution tierce interdite : la redirection web peut encore répondre, sinon le fichier
+                // reste dans l'index sans URL (nom et SHA-1 connus) et sera « introuvable » au téléchargement.
+                None => cf.resolve(p, f).await.ok(),
+            };
+            match direct {
+                Some(d) => (vec![d.url], d.file_name, b.sha1.clone(), b.size),
+                None => (Vec::new(), b.file_name.clone(), b.sha1.clone(), b.size),
+            }
+        }
+        None => {
+            let d = cf.resolve(p, f).await?;
+            (vec![d.url], d.file_name, String::new(), 0)
+        }
     };
-    Ok(CfPack {
-        index: pack,
-        layout,
-        missing,
-        unresolved,
-        opts,
-    })
+    for url in &downloads {
+        check_url(url, opts)?;
+    }
+    let dir = if file_name.to_ascii_lowercase().ends_with(".zip") { "resourcepacks" } else { "mods" };
+    let path = format!("{dir}/{file_name}");
+    validate_file_path(&path)?;
+    Ok((path, downloads, sha1, size))
 }

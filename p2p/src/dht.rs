@@ -19,15 +19,6 @@ pub use iroh_mainline_address_lookup::DhtAddressLookup;
 
 use crate::relay::{classify, AddrClass};
 
-/// Pur : vrai pour une adresse d'interface virtuelle (pont Docker, k3s, VM) : IPv4 privée en `.0` ou `.1`, adresse que
-/// prend la machine sur le pont qu'elle crée. Une machine sur un vrai réseau local reçoit une autre adresse de la box.
-pub fn is_bridge_addr(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => classify(ip) == AddrClass::Private && matches!(v4.octets()[3], 0 | 1),
-        IpAddr::V6(_) => false,
-    }
-}
-
 /// Pur : adresse publiable, c'est-à-dire joignable depuis Internet : IPv6 globale (hors IPv4 encapsulée et plages
 /// spéciales) ou IPv4 publique (dont l'adresse ouverte sur la box). Jamais d'adresse de réseau local, de VPN ni de
 /// CGNAT : l'enregistrement est lisible par tout nœud de la DHT, elles n'y ont rien à faire.
@@ -41,21 +32,13 @@ pub fn is_publishable(addr: &SocketAddr) -> bool {
 /// Filtre des adresses publiées dans la DHT (jamais de relais).
 pub fn publish_filter() -> AddrFilter {
     AddrFilter::new(|addrs| {
-        Cow::Owned(
-            addrs
-                .iter()
-                .filter(|a| matches!(a, TransportAddr::Ip(s) if is_publishable(s)))
-                .cloned()
-                .collect(),
-        )
+        Cow::Owned(addrs.iter().filter(|a| matches!(a, TransportAddr::Ip(s) if is_publishable(s))).cloned().collect())
     })
 }
 
 /// Service à donner au constructeur de l'endpoint : publie nos adresses (clé de l'endpoint) et résout celles des pairs.
 pub fn address_lookup() -> iroh_mainline_address_lookup::Builder {
-    DhtAddressLookup::builder()
-        .addr_filter(publish_filter())
-        .republish_delay(REPUBLISH_DELAY)
+    DhtAddressLookup::builder().addr_filter(publish_filter()).republish_delay(REPUBLISH_DELAY)
 }
 
 /// Republication : le service ne réessaie une publication ratée (réseau pas encore prêt au démarrage) qu'à ce rythme ;
@@ -121,21 +104,14 @@ mod tests {
         let start = Instant::now();
         // La publication de A attend l'amorçage de sa DHT : on réessaie jusqu'à 3 minutes.
         let conn = loop {
-            match tokio::time::timeout(
-                Duration::from_secs(20),
-                b.connect(iroh::EndpointAddr::new(a.id()), ALPN),
-            )
-            .await
+            match tokio::time::timeout(Duration::from_secs(20), b.connect(iroh::EndpointAddr::new(a.id()), ALPN)).await
             {
                 Ok(Ok(c)) => break c,
                 r if start.elapsed() < Duration::from_secs(180) => {
                     eprintln!("pas encore ({:?}) : {r:?}", start.elapsed());
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
-                r => panic!(
-                    "A introuvable par la DHT après {:?} : {r:?}",
-                    start.elapsed()
-                ),
+                r => panic!("A introuvable par la DHT après {:?} : {r:?}", start.elapsed()),
             }
         };
         eprintln!("joint par la DHT en {:?}", start.elapsed());

@@ -11,7 +11,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ i
   return <input ref={ref} className={["cl-input", className].filter(Boolean).join(" ")} aria-invalid={invalid || undefined} {...rest} />;
 });
 
-export interface FieldControlProps { id: string; "aria-describedby"?: string; invalid?: boolean }
+interface FieldControlProps { id: string; "aria-describedby"?: string; invalid?: boolean }
 export interface FieldProps {
   label: string;
   hint?: string;

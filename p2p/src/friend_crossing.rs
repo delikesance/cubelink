@@ -41,14 +41,8 @@ mod tests {
 
     #[test]
     fn une_demande_qui_compose_cede_toujours() {
-        assert_eq!(
-            crossing(Some(false), &[1; 32], &[2; 32]),
-            Crossing::StopDialing
-        );
-        assert_eq!(
-            crossing(Some(false), &[2; 32], &[1; 32]),
-            Crossing::StopDialing
-        );
+        assert_eq!(crossing(Some(false), &[1; 32], &[2; 32]), Crossing::StopDialing);
+        assert_eq!(crossing(Some(false), &[2; 32], &[1; 32]), Crossing::StopDialing);
     }
 
     #[test]

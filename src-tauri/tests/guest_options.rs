@@ -14,7 +14,9 @@ async fn join_done(guest: &Node, host_key: &str) {
     let plan = guest.st.join_plan(host_key).await.unwrap();
     guest.st.join_start(host_key, None, &plan.manifest_hash, true).await.unwrap();
     for _ in 0..300 {
-        if let Some(t) = guest.progress()[before..].iter().find(|p| matches!(p.phase, TransferPhase::Done | TransferPhase::Failed)) {
+        if let Some(t) =
+            guest.progress()[before..].iter().find(|p| matches!(p.phase, TransferPhase::Done | TransferPhase::Failed))
+        {
             assert_eq!(t.phase, TransferPhase::Done, "{t:?}");
             return;
         }
@@ -42,7 +44,11 @@ async fn rejoindre_de_nouveau_garde_les_touches_et_options() {
     let ids: Vec<String> = guest.st.instances.list().into_iter().map(|i| i.id).collect();
     for i in &ids {
         let options = std::fs::read_to_string(guest.st.instances.game_dir(i).unwrap().join("options.txt"));
-        assert_eq!(options.ok().as_deref(), Some("key_key.jump:key.keyboard.v\nfov:0.5\n"), "instance {i} parmi {ids:?}");
+        assert_eq!(
+            options.ok().as_deref(),
+            Some("key_key.jump:key.keyboard.v\nfov:0.5\n"),
+            "instance {i} parmi {ids:?}"
+        );
     }
     host.be.shutdown().await;
     guest.be.shutdown().await;

@@ -6,9 +6,7 @@ use crate::mod_meta;
 
 /// Modids déclarés par un jar (minuscules). Vide si le jar est illisible ou sans métadonnées.
 fn modids(path: &Path) -> HashSet<String> {
-    mod_meta::jar_meta(path)
-        .map(|m| m.mods.iter().map(|x| x.id.to_ascii_lowercase()).collect())
-        .unwrap_or_default()
+    mod_meta::jar_meta(path).map(|m| m.mods.iter().map(|x| x.id.to_ascii_lowercase()).collect()).unwrap_or_default()
 }
 
 /// Jars de `mods/` (activés ou désactivés) absents des deux packs : ceux du joueur. Chemin relatif -> modids.
@@ -53,10 +51,7 @@ pub(super) fn drop_player_duplicates(
         let (Action::Add { item, .. } | Action::Replace { item, .. }) = a else {
             return true;
         };
-        let Some(ids) = mrpack::mod_jar_name(&item.path)
-            .and_then(|_| jar_of(item))
-            .map(|p| modids(&p))
-        else {
+        let Some(ids) = mrpack::mod_jar_name(&item.path).and_then(|_| jar_of(item)).map(|p| modids(&p)) else {
             return true;
         };
         let twin = players.iter().find(|(_, theirs)| !theirs.is_disjoint(&ids));

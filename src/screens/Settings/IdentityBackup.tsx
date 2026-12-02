@@ -4,7 +4,7 @@ import { Button, Card, Field, Input } from "../../ui";
 import { messageOf } from "../Login/useDeviceLogin";
 
 const EXTENSION = "cubelink-id";
-export const MIN_PASSPHRASE = 8;
+const MIN_PASSPHRASE = 8;
 
 type Mode = "none" | "export" | "import";
 type Done = { kind: "exported" | "staged"; key: string };

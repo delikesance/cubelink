@@ -4,7 +4,7 @@ export const ROUTES = [
   "login", "main", "instance", "create", "join", "settings", "error", "legal", "browse", "hearth",
 ] as const;
 export type RouteName = (typeof ROUTES)[number];
-export const DEFAULT_ROUTE: RouteName = "login";
+const DEFAULT_ROUTE: RouteName = "login";
 
 export interface Location {
   route: RouteName;

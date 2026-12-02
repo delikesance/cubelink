@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 
 use core_lib::browse::{BrowseInstallInput, BrowseKind, BrowseSource};
 use core_lib::modpack_update::{needs_old_pack, RECORD_FILE};
+use cubelink_app::state::AppState;
 
 mod common;
 use common::Node;
@@ -69,8 +70,15 @@ async fn modpack_installe_mis_a_jour_avec_le_releve_puis_annule() {
     }
     let alex = Node::start(&tmp.path().join("data"), "Alex").await;
     let st = &alex.st;
+    let (id, game) = modrinth_installe_et_joueur_modifie(st).await;
+    modrinth_met_a_jour_puis_annule(st, &id, &game).await;
+    modrinth_menu_des_versions(st, &id, &game).await;
+    curseforge(st).await;
+}
 
-    // Installation de la v1 depuis le catalogue : le relevé est écrit et daté de l'origine du pack.
+/// Installation de la v1 depuis le catalogue : le relevé est écrit et daté de l'origine du pack ; le joueur modifie des
+/// fichiers. Rend l'identifiant de l'instance et son dossier de jeu.
+async fn modrinth_installe_et_joueur_modifie(st: &AppState) -> (String, PathBuf) {
     let input = BrowseInstallInput {
         source: BrowseSource::Modrinth,
         id: "modpack-7".into(),
@@ -90,55 +98,62 @@ async fn modpack_installe_mis_a_jour_avec_le_releve_puis_annule() {
     put(&game.join("mods/perso.jar"), "perso");
     put(&game.join("options.txt"), "fov:90");
     put(&game.join("saves/Monde/level.dat"), "niveau");
+    (inst.id, game)
+}
 
-    let up = st.modpack_update_check(&inst.id).await.unwrap().expect("la 1.1.0 doit être proposée");
+/// Mise à jour vers la 1.1.0 (fichiers du joueur gardés), puis annulation : la mise à jour est de nouveau proposée.
+async fn modrinth_met_a_jour_puis_annule(st: &AppState, id: &str, game: &Path) {
+    let inst_id = id;
+    let up = st.modpack_update_check(inst_id).await.unwrap().expect("la 1.1.0 doit être proposée");
     assert_eq!((up.version_id.as_str(), up.version_number.as_str()), ("modpack-7-v2", "1.1.0"));
 
-    let r = st.modpack_update_apply(&inst.id, &up.version_id).await.unwrap();
+    let r = st.modpack_update_apply(inst_id, &up.version_id).await.unwrap();
     assert_eq!(read(&game.join("config/added.txt")), "ajoute en 1.1.0");
     assert_eq!(read(&game.join("config/hello.txt")), "hello du joueur");
     assert!(r.kept.contains(&"config/hello.txt".to_string()), "{:?}", r.kept);
     assert_eq!(read(&game.join("mods/perso.jar")), "perso");
     assert_eq!(read(&game.join("options.txt")), "fov:90");
     assert_eq!(read(&game.join("saves/Monde/level.dat")), "niveau");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "modpack-7-v2");
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "modpack-7-v2");
     // Relevé réécrit pour la v2 : la prochaine mise à jour s'en servira.
-    assert!(!needs_old_pack(&st.instances, &inst.id).unwrap());
+    assert!(!needs_old_pack(&st.instances, inst_id).unwrap());
     assert!(read(&game.join(RECORD_FILE)).contains("config/added.txt"));
 
     // Annulation : retour exact, relevé de la v1 remis, la mise à jour est de nouveau proposée.
-    st.modpack_update_undo(&inst.id, &r.backup_id).await.unwrap();
+    st.modpack_update_undo(inst_id, &r.backup_id).await.unwrap();
     assert!(!game.join("config/added.txt").exists());
     assert_eq!(read(&game.join("config/hello.txt")), "hello du joueur");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "modpack-7-v1");
-    assert!(!needs_old_pack(&st.instances, &inst.id).unwrap());
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "modpack-7-v1");
+    assert!(!needs_old_pack(&st.instances, inst_id).unwrap());
     assert!(!read(&game.join(RECORD_FILE)).contains("config/added.txt"));
-    let again = st.modpack_update_check(&inst.id).await.unwrap();
+    let again = st.modpack_update_check(inst_id).await.unwrap();
     assert_eq!(again.map(|u| u.version_id), Some("modpack-7-v2".to_string()));
+}
 
+/// Menu des versions : on passe à la v2 puis on REVIENT à la v1, et ce retour s'annule comme une mise à jour.
+async fn modrinth_menu_des_versions(st: &AppState, id: &str, game: &Path) {
+    let inst_id = id;
     // Menu des versions : toutes les versions, la v1 marquée installée ; on passe à la v2 puis on REVIENT à la v1.
-    let list = st.modpack_versions(&inst.id).await.unwrap();
+    let list = st.modpack_versions(inst_id).await.unwrap();
     let ids: Vec<(&str, bool)> = list.iter().map(|v| (v.version_id.as_str(), v.installed)).collect();
     assert_eq!(ids, [("modpack-7-v2", false), ("modpack-7-v1", true)]);
-    st.modpack_update_apply(&inst.id, "modpack-7-v2").await.unwrap();
-    assert!(st.modpack_versions(&inst.id).await.unwrap().iter().any(|v| v.version_id == "modpack-7-v2" && v.installed));
-    let down = st.modpack_update_apply(&inst.id, "modpack-7-v1").await.unwrap();
+    st.modpack_update_apply(inst_id, "modpack-7-v2").await.unwrap();
+    assert!(st.modpack_versions(inst_id).await.unwrap().iter().any(|v| v.version_id == "modpack-7-v2" && v.installed));
+    let down = st.modpack_update_apply(inst_id, "modpack-7-v1").await.unwrap();
     assert!(!game.join("config/added.txt").exists(), "fichier de la 1.1.0 retiré au retour à la 1.0.0");
     assert_eq!(read(&game.join("config/hello.txt")), "hello du joueur");
     assert_eq!(read(&game.join("mods/perso.jar")), "perso");
     assert_eq!(read(&game.join("saves/Monde/level.dat")), "niveau");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "modpack-7-v1");
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "modpack-7-v1");
     // Le retour en arrière s'annule comme une mise à jour.
-    st.modpack_update_undo(&inst.id, &down.backup_id).await.unwrap();
+    st.modpack_update_undo(inst_id, &down.backup_id).await.unwrap();
     assert_eq!(read(&game.join("config/added.txt")), "ajoute en 1.1.0");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "modpack-7-v2");
-
-    curseforge(st).await;
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "modpack-7-v2");
 }
 
 /// CurseForge (projet 5000 du faux catalogue) : le pack serveur plus récent est ignoré, le mod non redistribuable est
 /// signalé sans bloquer, le relevé évite l'ancien zip.
-async fn curseforge(st: &cubelink_app::state::AppState) {
+async fn curseforge(st: &AppState) {
     let input = BrowseInstallInput {
         source: BrowseSource::Curseforge,
         id: "5000".into(),
@@ -153,11 +168,16 @@ async fn curseforge(st: &cubelink_app::state::AppState) {
     assert!(game.join("mods/cf-mod-a-1.jar").is_file());
     put(&game.join("config/cf-keep.txt"), "keep du joueur");
     put(&game.join("mods/perso.jar"), "perso");
+    curseforge_met_a_jour_puis_annule(st, &inst.id, &game).await;
+    curseforge_menu_des_versions(st, &inst.id, &game).await;
+}
 
-    let up = st.modpack_update_check(&inst.id).await.unwrap().expect("la 1.1.0 doit être proposée");
+async fn curseforge_met_a_jour_puis_annule(st: &AppState, id: &str, game: &Path) {
+    let inst_id = id;
+    let up = st.modpack_update_check(inst_id).await.unwrap().expect("la 1.1.0 doit être proposée");
     assert_eq!(up.version_id, "5002", "le pack serveur 5003 ne doit pas être proposé");
 
-    let r = st.modpack_update_apply(&inst.id, &up.version_id).await.unwrap();
+    let r = st.modpack_update_apply(inst_id, &up.version_id).await.unwrap();
     assert!(!game.join("mods/cf-mod-a-1.jar").exists());
     assert!(game.join("mods/cf-mod-a-2.jar").is_file());
     assert!(game.join("mods/cf-mod-b.jar").is_file());
@@ -166,24 +186,27 @@ async fn curseforge(st: &cubelink_app::state::AppState) {
     assert_eq!(read(&game.join("config/added-cf.txt")), "ajoute en 1.1.0");
     assert_eq!(read(&game.join("config/cf-keep.txt")), "keep du joueur");
     assert_eq!(read(&game.join("mods/perso.jar")), "perso");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "5002");
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "5002");
 
-    st.modpack_update_undo(&inst.id, &r.backup_id).await.unwrap();
+    st.modpack_update_undo(inst_id, &r.backup_id).await.unwrap();
     assert!(game.join("mods/cf-mod-a-1.jar").is_file());
     assert!(!game.join("mods/cf-mod-a-2.jar").exists());
     assert_eq!(read(&game.join("config/cf-upd.txt")), "upd v1");
     assert_eq!(read(&game.join("config/cf-keep.txt")), "keep du joueur");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "5001");
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "5001");
+}
 
+async fn curseforge_menu_des_versions(st: &AppState, id: &str, game: &Path) {
+    let inst_id = id;
     // Menu des versions : sans le pack serveur ; on passe à 5002 puis on revient à 5001.
-    let ids: Vec<String> = st.modpack_versions(&inst.id).await.unwrap().into_iter().map(|v| v.version_id).collect();
+    let ids: Vec<String> = st.modpack_versions(inst_id).await.unwrap().into_iter().map(|v| v.version_id).collect();
     assert_eq!(ids, ["5002", "5001"]);
-    st.modpack_update_apply(&inst.id, "5002").await.unwrap();
-    st.modpack_update_apply(&inst.id, "5001").await.unwrap();
+    st.modpack_update_apply(inst_id, "5002").await.unwrap();
+    st.modpack_update_apply(inst_id, "5001").await.unwrap();
     assert!(game.join("mods/cf-mod-a-1.jar").is_file());
     assert!(!game.join("mods/cf-mod-a-2.jar").exists());
     assert!(!game.join("config/added-cf.txt").exists());
     assert_eq!(read(&game.join("config/cf-upd.txt")), "upd v1");
     assert_eq!(read(&game.join("config/cf-keep.txt")), "keep du joueur");
-    assert_eq!(st.instances.get(&inst.id).unwrap().pack.unwrap().version_id, "5001");
+    assert_eq!(st.instances.get(inst_id).unwrap().pack.unwrap().version_id, "5001");
 }
